@@ -15,31 +15,59 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m unittest discover -s benchmark -p "test_*.py" -v
 ```
 
-4. Download one or more local models with Ollama, for example `ollama pull dolphin3:8b`.
-5. Launch `start.cmd`. HEXAI opens in a native WebView2 window; if that fails, it falls back to the browser.
+4. Download local models with Ollama, for example `ollama pull dolphin3:8b`, `ollama pull huihui_ai/qwen3-abliterated:8b`, and `ollama pull qwen2.5vl:3b`.
+5. Launch `start.cmd`.
 
-The launcher stores chat history under the repository's `data/` folder. Ollama models can be stored elsewhere by setting `OLLAMA_MODELS` before starting Ollama. The application server binds only to `127.0.0.1`.
+Chat history, memories, attachments and generated images are stored locally under `data/`. Ollama model storage is configured separately. The application binds only to `127.0.0.1`.
 
-## Local-only mode
+## Local privacy
 
-To disable Ollama cloud features, set `OLLAMA_NO_CLOUD=1` or put `{"disable_ollama_cloud": true}` in `%USERPROFILE%\.ollama\server.json`, then restart Ollama. Keep the model tags local; HEXAI currently uses only the local Ollama API and does not implement cloud providers.
+- Ollama cloud features are disabled in the local server configuration.
+- No cloud model providers are configured.
+- The application server binds to loopback only.
+- Uploaded files and conversations remain in the local data directory.
+- Chat history search and saved memory are local SQLite operations.
+- No shell commands are executed from model output.
 
 ## Features
 
-- Local Ollama adapter with streaming responses.
-- Model selection and per-chat system persona.
-- SQLite chat history.
+- Local Ollama adapter with streaming responses and model selection.
+- SQLite chat history and authenticated loopback API.
+- Per-chat system persona.
+- Editable long-term memory, shared across chats; explicit `Запомни:` messages can save facts.
+- Safe Markdown rendering, inline formatting, lists, links and syntax-coloured code blocks.
+- Code copy controls.
+- Search through chat titles and message content.
+- Local attachments: PNG, JPEG, WEBP, GIF, TXT, Markdown, CSV, JSON, source files, PDF and DOCX.
+- Image attachments are passed to vision-capable Ollama models such as Qwen2.5-VL.
+- PDF text extraction via pypdf; DOCX text extraction via the standard library.
+- Offline Russian speech-to-text via Vosk small model.
+- Local system speech playback through Windows/WebView speech synthesis.
+- ComfyUI integration for local image generation. Install a checkpoint in `tools/ComfyUI/models/checkpoints/` to enable it.
 - Black Ice interface.
-- Model benchmark in `benchmark/` (11 prompts, JSON/CSV/Markdown reports).
-- No automatic execution of shell commands.
 
-## Current limitations
+## Local model setup
 
-Markdown rendering, code highlighting, chat search/export, editable long-term memory, image generation and controlled app integrations are not yet implemented. Real model quality and GPU performance depend on the selected model, quantization and context length.
+Ollama models can be stored outside the repository by setting `OLLAMA_MODELS`. Keep `OLLAMA_NO_CLOUD=1` enabled or set `{"disable_ollama_cloud": true}` in `%USERPROFILE%\.ollama\server.json`.
 
-## Run tests
+For Russian dictation, the Vosk model is stored under `voice_models/vosk/`. On Windows, if the project path contains non-ASCII characters, configure `HEXAI_VOSK_MODEL` to an ASCII path to the model. The bundled launcher uses `K:\HEXAI_VOICE\vosk-model-small-ru-0.22`.
+
+For image generation, ComfyUI runs locally on `127.0.0.1:8188`. A compatible checkpoint must be installed manually in its `models/checkpoints` folder. The generator is disabled until a checkpoint is present.
+
+## Tests
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 .\.venv\Scripts\python.exe -m unittest discover -s benchmark -p "test_*.py" -v
+node --check hxai/web/app.js
 ```
+
+## Current limitations
+
+- Automatic memory extraction is explicit-command based; HEXAI does not silently store arbitrary conversation details.
+- Image generation requires a separately downloaded checkpoint; ComfyUI runtime is installed but no checkpoint is bundled.
+- The current Vosk Russian model is compact and may be less accurate than larger speech models.
+- Voice playback uses local system voices available to WebView.
+- PDF text extraction does not perform OCR on scanned pages.
+- DOCX extraction reads document text, not complex layout, comments or embedded objects.
+- No cloud services or remote inference providers are implemented.
