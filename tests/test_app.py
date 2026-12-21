@@ -161,6 +161,15 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.server.store.get_attachments(self.create(), [item["id"]])
 
+    def test_voice_transcription_endpoint(self):
+        import base64
+        from unittest.mock import patch
+        payload = {"data": base64.b64encode(b"fake audio").decode(), "mime": "audio/webm"}
+        with patch("hxai.voice.transcribe", return_value={"text": "Привет, HEXAI", "language": "ru", "duration": 1.2}) as mocked:
+            result = self.call("/api/voice/transcribe", "POST", payload)
+        self.assertEqual(result["text"], "Привет, HEXAI")
+        mocked.assert_called_once()
+
     def test_memory_api_auth_and_validation(self):
         request = Request(self.server.url + "/api/memory",
                           headers={"X-HX-Token": self.token})
