@@ -370,6 +370,19 @@ class Tests(unittest.TestCase):
             self.call("/api/tools/open-url", "POST", {"url": "javascript:alert(1)"})
         self.assertEqual(ctx.exception.code, 400)
 
+    def test_automatic_backup_is_atomic_and_skips_active_generation(self):
+        import zipfile
+        from hxai.server import write_auto_backup
+        path = write_auto_backup(self.server, keep=2)
+        self.assertTrue(path.is_file())
+        with zipfile.ZipFile(path) as archive:
+            self.assertIn("database.sqlite3", archive.namelist())
+        self.server.active.add("busy-chat")
+        try:
+            self.assertIsNone(write_auto_backup(self.server, keep=2))
+        finally:
+            self.server.active.discard("busy-chat")
+
     def test_backup_export_and_restore_roundtrip(self):
         import base64
         import io
