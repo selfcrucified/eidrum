@@ -97,7 +97,7 @@ def create_backup_bytes(store):
         source.close()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
         archive.writestr("database.sqlite3", database)
-        for folder_name in ("attachments", "generated"):
+        for folder_name in ("attachments", "generated", "agent_workspace"):
             folder = data_dir / folder_name
             if folder.exists():
                 for path in folder.rglob("*"):
@@ -117,7 +117,7 @@ def restore_backup_bytes(store, payload):
         total = sum(item.file_size for item in infos)
         if total > 512 * 1024 * 1024:
             raise ValueError("Распакованный архив превышает 512 МБ")
-        allowed = {"database.sqlite3", "attachments", "generated"}
+        allowed = {"database.sqlite3", "attachments", "generated", "agent_workspace"}
         for item in infos:
             name = item.filename.replace("\\", "/")
             parts = Path(name).parts
@@ -183,7 +183,7 @@ def restore_backup_bytes(store, payload):
             moved_folders = []
             old_database = rollback / store.path.name
             try:
-                for folder_name in ("attachments", "generated"):
+                for folder_name in ("attachments", "generated", "agent_workspace"):
                     target = data_dir / folder_name
                     old_target = rollback / folder_name
                     if target.exists():
