@@ -74,6 +74,10 @@
       <header class="dialog-header"><h2>Генерация изображений</h2><button id="image-close" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
       <label for="image-prompt">Описание изображения</label>
       <textarea id="image-prompt" rows="4" maxlength="5000" placeholder="Например: мрачный подводный мир, затонувшая немецкая подлодка, лучи света..."></textarea>
+      <label for="image-reference">Изображение-референс (необязательно)</label>
+      <input id="image-reference" type="file" accept="image/png,image/jpeg,image/webp">
+      <label for="image-strength">Сила изменения референса: <span id="image-strength-value">55%</span></label>
+      <input id="image-strength" type="range" min="20" max="85" step="5" value="55">
       <label for="image-negative">Негативный промпт</label>
       <textarea id="image-negative" rows="2" maxlength="2000" placeholder="Что исключить из изображения..."></textarea>
       <div class="image-settings">
