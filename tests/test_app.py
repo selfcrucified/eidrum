@@ -161,6 +161,15 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.server.store.get_attachments(self.create(), [item["id"]])
 
+    def test_image_generation_endpoint(self):
+        from unittest.mock import patch
+        fake = {"filename": "test.png", "data": "aGVsbG8=", "width": 512, "height": 512, "model": "mock.safetensors"}
+        with patch("hxai.image.generate_image", return_value=fake) as mocked:
+            result = self.call("/api/image/generate", "POST",
+                               {"prompt": "A red submarine", "width": 512, "height": 512, "steps": 20})
+        self.assertEqual(result["filename"], "test.png")
+        mocked.assert_called_once()
+
     def test_voice_transcription_endpoint(self):
         import base64
         from unittest.mock import patch
