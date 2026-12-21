@@ -174,7 +174,7 @@ async function newChat(){
 async function send(){
   if(busy){aborter?.abort();return;}
   const text=$("prompt").value.trim(), model=$("models").value;
-  if(!text||!model||!online)return;
+  if((!text&&!pendingFiles.length)||!model||!online)return;
   busy=true; controls();
   if(!current){
     try{
@@ -191,7 +191,7 @@ async function send(){
       uploaded.push(result.id);
     }
   }catch(e){busy=false;aborter=null;controls();notice(e.message);return;}
-  const attachmentLabel=pendingFiles.length?"\\n\\nВложения: "+pendingFiles.map(file=>file.name).join(", "):"";
+  const attachmentLabel=pendingFiles.length?"\n\nВложения: "+pendingFiles.map(file=>file.name).join(", "):"";
   pendingFiles=[];renderPendingFiles();
   $("empty").hidden=true; message("user",text+attachmentLabel); $("prompt").value="";
   const result=message("assistant",""); $("metrics").textContent="Генерация ответа…"; $("metrics").classList.add("generating"); scrollDown();
