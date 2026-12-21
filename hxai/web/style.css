@@ -23,6 +23,15 @@ button:focus-visible, select:focus-visible, textarea:focus-visible { outline:2px
 .new-chat span { color:var(--red); font-size:20px; line-height:14px; }
 .history-heading { padding:24px 10px 10px; color:var(--muted); font-size:10px; letter-spacing:1.75px; font-weight:650; }
 #chats { overflow-y:auto; flex:1; min-height:0; }
+.history-search { width:100%; min-width:0; margin:0 0 9px; padding:10px 11px; border:1px solid var(--line); border-radius:9px; background:#0d0f14; color:var(--text); outline:none; font:inherit; font-size:12px; }
+.history-search::placeholder { color:#737b89; }
+.history-search:focus { border-color:#a44c50; }
+.search-results { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:5px; }
+.search-result { display:flex; flex-direction:column; align-items:flex-start; gap:5px; width:100%; padding:10px; text-align:left; border:1px solid transparent; border-radius:8px; }
+.search-result:hover { background:#191c23; border-color:var(--line); }
+.search-result strong { width:100%; font-size:12px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.search-result span,.search-empty { color:var(--muted); font-size:11px; line-height:1.45; }
+.search-empty { padding:12px 8px; }
 .chat-entry { display:flex; align-items:center; border-radius:9px; gap:3px; margin:4px 0; border-left:2px solid transparent; }
 .chat-entry:hover { background:#181b22; }
 .chat-entry.active { background:#1b1e26; border-left-color:var(--red); }
@@ -62,6 +71,22 @@ select option { background:#15181e; color:var(--text); }
 .message-role { font-size:11px; font-weight:650; color:var(--muted); }
 .message.assistant .message-role { color:var(--red); }
 .message-content { white-space:pre-wrap; overflow-wrap:anywhere; font-size:15px; line-height:1.65; }
+.message-content p { margin:0 0 12px; }
+.message-content p:last-child { margin-bottom:0; }
+.message-content h1,.message-content h2,.message-content h3,.message-content h4 { line-height:1.25; margin:18px 0 9px; letter-spacing:-.35px; }
+.message-content h1 { font-size:1.45em; }.message-content h2 { font-size:1.28em; }.message-content h3 { font-size:1.12em; }
+.message-content ul,.message-content ol { margin:7px 0 13px; padding-left:24px; }
+.message-content li { padding-left:3px; margin:4px 0; }
+.message-content blockquote { margin:12px 0; padding:8px 13px; border-left:2px solid var(--red); background:#151820; color:#b9bfca; border-radius:0 8px 8px 0; }
+.message-content a { color:#e87578; text-decoration:underline; text-underline-offset:3px; }
+.inline-code { padding:2px 5px; border:1px solid var(--line); border-radius:5px; background:#171a21; color:#f0b5b6; font: .9em Consolas,monospace; white-space:normal; }
+.code-block { overflow:hidden; margin:12px 0; border:1px solid #303541; border-radius:10px; background:#0b0d11; }
+.code-head { display:flex; align-items:center; justify-content:space-between; padding:7px 10px; border-bottom:1px solid #272b34; background:#14171d; color:var(--muted); font:10px Consolas,monospace; text-transform:uppercase; letter-spacing:.8px; }
+.copy-code { padding:5px 9px; border:1px solid #343a46; border-radius:6px; color:#c6cbd4; font:11px Inter,"Segoe UI",sans-serif; text-transform:none; letter-spacing:0; }
+.copy-code:hover { border-color:var(--red); color:#fff; }
+.code-block pre { margin:0; padding:13px 15px; overflow:auto; white-space:pre; tab-size:4; }
+.code-block pre code { color:#d7dbe3; font:12px/1.65 Consolas,"Cascadia Code",monospace; }
+.tok-keyword { color:#e47b80; }.tok-string { color:#b8c98c; }.tok-number { color:#d9ad78; }.tok-comment { color:#737d8d; font-style:italic; }
 .message.user .message-content { max-width:87%; background:#1c2028; border:1px solid var(--line); padding:12px 16px; border-radius:13px 13px 3px 13px; }
 .message.assistant .message-content { padding:0 1px; }
 .composer-area { width:min(780px,100%); margin:0 auto; padding:14px 26px 26px; }
