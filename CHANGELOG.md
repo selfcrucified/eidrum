@@ -8,6 +8,7 @@
 - Added local ComfyUI image-to-image generation using uploaded reference images.
 - Added ZIP backup and restore with archive validation, schema migration and rollback-safe data replacement.
 - Added automatic daily local backups with seven-copy retention.
+- Added a backup archive manager to list and download automatic and pre-restore snapshots.
 - Added local Windows diagnostics, process listing and explicitly confirmed allowlisted app/link actions.
 - Added optional Ollama native tool-calling agent mode.
 - Added sandboxed read-only agent tools for system status, process inspection, project search, project file reading and safe arithmetic.
