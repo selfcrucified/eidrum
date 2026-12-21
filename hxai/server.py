@@ -21,7 +21,7 @@ import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit, parse_qs
+from urllib.parse import urlsplit, parse_qs, unquote
 from .agent_tools import AGENT_TOOL_DEFINITIONS, execute_agent_tool, infer_project_search
 from .provider import OllamaProvider
 from .storage import Store, DEFAULT_PERSONA
@@ -408,6 +408,30 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 raise RequestError(500, "Ошибка распознавания речи: " + str(exc))
             self.json(result)
+            return
+        if path == "/api/workspace" and method == "GET":
+            if self.headers.get("X-HX-Token") != self.server.token:
+                raise RequestError(403, "Запрос не авторизован")
+            workspace = self.server.store.path.parent / "agent_workspace"
+            files = []
+            if workspace.exists():
+                for item in sorted(workspace.iterdir(), key=lambda entry: entry.stat().st_mtime, reverse=True):
+                    if item.is_file() and item.suffix.lower() in {".md", ".txt", ".json", ".csv"}:
+                        files.append({"name": item.name, "size": item.stat().st_size,
+                                      "updated": item.stat().st_mtime})
+            self.json({"files": files})
+            return
+        workspace_match = re.fullmatch(r"/api/workspace/([^/]+)", path)
+        if workspace_match and method == "GET":
+            if self.headers.get("X-HX-Token") != self.server.token:
+                raise RequestError(403, "Запрос не авторизован")
+            filename = unquote(workspace_match.group(1))
+            if Path(filename).name != filename or Path(filename).suffix.lower() not in {".md", ".txt", ".json", ".csv"}:
+                raise RequestError(400, "Недопустимое имя файла")
+            target = self.server.store.path.parent / "agent_workspace" / filename
+            if not target.is_file() or target.stat().st_size > 50000:
+                raise RequestError(404, "Материал не найден")
+            self.json({"name": filename, "content": target.read_text(encoding="utf-8", errors="replace")})
             return
         if path == "/api/tools/status" and method == "GET":
             if self.headers.get("X-HX-Token") != self.server.token:
