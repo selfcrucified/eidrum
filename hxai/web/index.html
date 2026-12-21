@@ -30,7 +30,7 @@
           <div class="model-group"><label for="models">МОДЕЛЬ</label><div class="select-wrap"><select id="models" disabled><option>Проверка...</option></select><span class="select-chevron" aria-hidden="true">⌄</span></div></div>
           <button id="refresh" class="icon-btn" title="Обновить список моделей" aria-label="Обновить список моделей">⟳</button>
         </div>
-        <div class="topbar-actions"><button id="image-open" class="secondary">Изображение</button><button id="memory-open" class="secondary">Память</button><button id="settings" class="secondary" disabled>Характер</button></div>
+        <div class="topbar-actions"><button id="backup-open" class="secondary">Бэкап</button><button id="image-open" class="secondary">Изображение</button><button id="memory-open" class="secondary">Память</button><button id="settings" class="secondary" disabled>Характер</button></div>
       </header>
       <section id="conversation" class="conversation" aria-live="polite">
         <div id="empty" class="empty">
@@ -51,6 +51,19 @@
       </div>
     </main>
   </div>
+  <dialog id="backup-dialog">
+    <form id="backup-form" method="dialog">
+      <header class="dialog-header"><h2>Резервная копия HEXAI</h2><button id="backup-close" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
+      <p class="memory-help">Архив содержит историю, память, персонажей, вложения и сгенерированные изображения. Модели Ollama и ComfyUI в архив не входят.</p>
+      <button id="backup-export" type="button" class="primary">Создать и скачать ZIP</button>
+      <div class="backup-restore">
+        <label for="backup-file">Восстановить из ZIP</label>
+        <input id="backup-file" type="file" accept=".zip,application/zip">
+        <button id="backup-import" type="button" class="secondary">Восстановить архив</button>
+      </div>
+      <p id="backup-status" class="image-status"></p>
+    </form>
+  </dialog>
   <dialog id="persona-dialog">
     <form id="persona-form" method="dialog">
       <header class="dialog-header"><h2>Персонажи HEXAI</h2><button id="close-settings" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
