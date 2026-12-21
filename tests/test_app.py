@@ -123,7 +123,7 @@ class Tests(unittest.TestCase):
     def test_image_attachment_api_and_vision_context(self):
         import base64
         chat = self.create()
-        png = b"\\x89PNG\\r\\n\\x1a\\nHEXAI"
+        png = b"\x89PNG\r\n\x1a\nHEXAI"
         uploaded = self.call("/api/chats/" + chat + "/attachments", "POST",
                              {"filename": "pixel.png", "data": base64.b64encode(png).decode()})
         self.assertEqual(uploaded["mime"], "image/png")
