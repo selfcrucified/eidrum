@@ -29,8 +29,9 @@ The current tool set is read-only:
 - search within source/documentation files in the repository
 - read a bounded text file inside the repository
 - arithmetic evaluated through a restricted AST interpreter
+- create-only Markdown, text, JSON and CSV artifacts in an isolated `data/agent_workspace` directory
 
-Excluded paths include Git metadata, virtual environments, dependency trees, local data, ComfyUI, hidden directories, backups and credential-like files. Path resolution is checked against the repository root. No model-generated shell execution or filesystem writes are available.
+Excluded paths include Git metadata, virtual environments, dependency trees, local data, ComfyUI, hidden directories, backups and credential-like files. Path resolution is checked against the repository root. No model-generated shell execution, source-tree writes, overwrites or deletions are available. The sole write tool creates new files in the isolated agent workspace.
 
 ## Persistence and recovery
 
