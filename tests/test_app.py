@@ -344,10 +344,10 @@ class Tests(unittest.TestCase):
 
     def test_agent_workspace_api_lists_and_reads_artifacts(self):
         from hxai.agent_tools import execute_agent_tool
-        root = self.path.parent.parent
+        root = Path(__file__).resolve().parent.parent
         created = execute_agent_tool("create_workspace_file",
                                      {"filename": "api-report.md", "content": "# API report"},
-                                     root)
+                                     root, self.path.parent / "agent_workspace")
         self.assertTrue(created["created"])
         request = Request(self.server.url + "/api/workspace",
                           headers={"X-HX-Token": self.token})
