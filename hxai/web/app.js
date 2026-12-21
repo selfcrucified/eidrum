@@ -118,7 +118,7 @@ function message(role,content){
   node.className="message "+role;
   const head=document.createElement("div");head.className="message-head";
   const label=document.createElement("div");
-  label.className="message-role";label.textContent=role==="user"?"Ты":"HEXAI";
+  label.className="message-role";label.textContent=role==="user"?"Ты":role==="tool"?"Локальный инструмент":"HEXAI";
   head.append(label);
   if(role==="assistant"){
     const speak=document.createElement("button");speak.type="button";speak.className="speak-message";speak.textContent="Озвучить";
@@ -222,7 +222,7 @@ async function send(){
   try {
     const response=await fetch("/api/chats/"+current.id+"/send",{
       method:"POST",headers:{"Content-Type":"application/json","X-HX-Token":token},
-      body:JSON.stringify({message:text,model,attachments:uploaded}),signal:aborter.signal
+      body:JSON.stringify({message:text,model,attachments:uploaded,agent:$("agent-mode").checked}),signal:aborter.signal
     });
     if(!response.ok)throw new Error((await response.json()).error||"Ошибка генерации");
     const reader=response.body.getReader(), decoder=new TextDecoder();
@@ -236,6 +236,11 @@ async function send(){
         if(!line)continue;
         const frame=JSON.parse(line);
         if(frame.type==="delta"){result.textContent+=frame.text;scrollDown();}
+        else if(frame.type==="tool"){
+          const details={tool:frame.name,arguments:frame.arguments,result:frame.result};
+          message("tool",JSON.stringify(details,null,2).slice(0,8000));
+          scrollDown();
+        }
         else if(frame.type==="error")throw new Error(frame.message);
         else if(frame.type==="done"){
           finished=true;
