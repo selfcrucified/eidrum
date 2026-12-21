@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0-dev
+## 0.5.0-dev
 
 - Added user-approved long-term memory suggestions.
 - Added reusable named persona profiles.
