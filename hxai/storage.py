@@ -22,6 +22,9 @@ class Store:
             CREATE TABLE IF NOT EXISTS chats (
               id TEXT PRIMARY KEY, title TEXT NOT NULL, model TEXT NOT NULL,
               persona TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS memories (
+              id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'Общее',
+              created REAL NOT NULL, updated REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS messages (
               id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
               role TEXT NOT NULL CHECK(role IN ('user','assistant')),
@@ -135,6 +138,40 @@ class Store:
                     item["role"] = "title"
                 results.append(item)
             return results
+
+
+    def list_memories(self):
+        with self.connect() as db:
+            return [dict(row) for row in db.execute(
+                "SELECT id,content,category,created,updated FROM memories ORDER BY updated DESC,id DESC"
+            )]
+
+    def add_memory(self, content, category="Общее"):
+        now = time.time()
+        with self.connect() as db:
+            cursor = db.execute(
+                "INSERT INTO memories(content,category,created,updated) VALUES(?,?,?,?)",
+                (content.strip(), category.strip() or "Общее", now, now),
+            )
+            memory_id = cursor.lastrowid
+        return next(item for item in self.list_memories() if item["id"] == memory_id)
+
+    def update_memory(self, memory_id, content=None, category=None):
+        with self.connect() as db:
+            if db.execute("SELECT id FROM memories WHERE id=?", (memory_id,)).fetchone() is None:
+                raise KeyError("Запись памяти не найдена")
+            fields = [(key, value) for key, value in (("content", content), ("category", category)) if value is not None]
+            if fields:
+                db.execute(
+                    "UPDATE memories SET " + ",".join(key + "=?" for key, _ in fields) + ",updated=? WHERE id=?",
+                    [value for _, value in fields] + [time.time(), memory_id],
+                )
+        return next(item for item in self.list_memories() if item["id"] == memory_id)
+
+    def delete_memory(self, memory_id):
+        with self.connect() as db:
+            if not db.execute("DELETE FROM memories WHERE id=?", (memory_id,)).rowcount:
+                raise KeyError("Запись памяти не найдена")
 
     def delete(self, chat_id):
         with self.connect() as db:
