@@ -144,6 +144,21 @@ class Tests(unittest.TestCase):
                        "attachments": [uploaded["id"]]}, raw=True)
         self.assertEqual(ctx.exception.code, 400)
 
+    def test_docx_attachment_text_extraction(self):
+        import base64
+        import io
+        import zipfile
+        chat = self.create()
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("word/document.xml",
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                '<w:body><w:p><w:r><w:t>HEXAI local document test</w:t></w:r></w:p></w:body></w:document>')
+        uploaded = self.call("/api/chats/" + chat + "/attachments", "POST",
+                             {"filename": "test.docx", "data": base64.b64encode(buffer.getvalue()).decode()})
+        stored = self.server.store.get_attachments(chat, [uploaded["id"]])
+        self.assertIn("HEXAI local document test", stored[0]["extracted_text"])
+
     def test_attachment_storage_and_chat_context(self):
         import base64
         import tempfile
