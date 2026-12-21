@@ -501,6 +501,36 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(503, "Windows не подтвердил открытие ссылки")
             self.json({"ok": True})
             return
+        if path == "/api/backup/list" and method == "GET":
+            if self.headers.get("X-HX-Token") != self.server.token:
+                raise RequestError(403, "Запрос не авторизован")
+            folder = self.server.store.path.parent / "backups"
+            files = []
+            if folder.exists():
+                for item in sorted(folder.glob("*.zip"), key=lambda entry: entry.stat().st_mtime, reverse=True):
+                    files.append({"name": item.name, "size": item.stat().st_size,
+                                  "updated": item.stat().st_mtime})
+            self.json({"files": files})
+            return
+        backup_match = re.fullmatch(r"/api/backup/download/([^/]+)", path)
+        if backup_match and method == "GET":
+            if self.headers.get("X-HX-Token") != self.server.token:
+                raise RequestError(403, "Запрос не авторизован")
+            filename = unquote(backup_match.group(1))
+            if Path(filename).name != filename or not re.fullmatch(r"[A-Za-z0-9._-]+\\.zip", filename):
+                raise RequestError(400, "Недопустимое имя резервной копии")
+            target = self.server.store.path.parent / "backups" / filename
+            if not target.is_file() or target.stat().st_size > 512 * 1024 * 1024:
+                raise RequestError(404, "Резервная копия не найдена")
+            payload = target.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", 'attachment; filename="' + filename + '"')
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         if path == "/api/backup/export" and method == "GET":
             if self.headers.get("X-HX-Token") != self.server.token:
                 raise RequestError(403, "Запрос не авторизован")
