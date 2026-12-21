@@ -44,28 +44,28 @@ def release_comfyui_memory():
 def memory_candidates(prompt):
     """Conservative, non-sensitive candidates; never writes directly to saved memory."""
     sensitive = re.compile(
-        r"\\b(диабет|инсулин|болезн|диагноз|лекарств|здоров|религи|политическ|партия|"
-        r"сексуальн|ориентац|парол|токен|api.?key|паспорт|банковск|номер карты)\\b",
+        r"\b(диабет|инсулин|болезн|диагноз|лекарств|здоров|религи|политическ|партия|"
+        r"сексуальн|ориентац|парол|токен|api.?key|паспорт|банковск|номер карты)\b",
         re.IGNORECASE,
     )
     if sensitive.search(prompt):
         return []
     patterns = [
-        (r"\\bя предпочитаю\\s+(.+)", "Предпочтения", "Пользователь предпочитает"),
-        (r"\\bмне нравится\\s+(.+)", "Предпочтения", "Пользователю нравится"),
-        (r"\\bя люблю\\s+(.+)", "Предпочтения", "Пользователь любит"),
-        (r"\\bя не люблю\\s+(.+)", "Предпочтения", "Пользователь не любит"),
-        (r"\\bмне не нравится\\s+(.+)", "Предпочтения", "Пользователю не нравится"),
-        (r"\\bмне важно\\s+(.+)", "Ценности", "Для пользователя важно"),
-        (r"\\bя работаю\\s+(.+)", "Работа", "Пользователь работает"),
-        (r"\\bмой проект\\s+(.+)", "Проекты", "Проект пользователя"),
+        (r"\bя предпочитаю\s+(.+)", "Предпочтения", "Пользователь предпочитает"),
+        (r"\bмне нравится\s+(.+)", "Предпочтения", "Пользователю нравится"),
+        (r"\bя люблю\s+(.+)", "Предпочтения", "Пользователь любит"),
+        (r"\bя не люблю\s+(.+)", "Предпочтения", "Пользователь не любит"),
+        (r"\bмне не нравится\s+(.+)", "Предпочтения", "Пользователю не нравится"),
+        (r"\bмне важно\s+(.+)", "Ценности", "Для пользователя важно"),
+        (r"\bя работаю\s+(.+)", "Работа", "Пользователь работает"),
+        (r"\bмой проект\s+(.+)", "Проекты", "Проект пользователя"),
     ]
     found = []
     for pattern, category, prefix in patterns:
         match = re.search(pattern, prompt, re.IGNORECASE)
         if not match:
             continue
-        detail = re.split(r"[\\n.!?;]", match.group(1), maxsplit=1)[0].strip(" ,:—-")
+        detail = re.split(r"[\n.!?;]", match.group(1), maxsplit=1)[0].strip(" ,:—-")
         if 5 <= len(detail) <= 180:
             found.append((prefix + " " + detail, category))
         if len(found) >= 2:
@@ -227,7 +227,7 @@ class Handler(BaseHTTPRequestHandler):
             self.json({"memories": self.server.store.list_memories(),
                        "suggestions": self.server.store.list_memory_suggestions()})
             return
-        suggestion_match = re.fullmatch(r"/api/memory/suggestions/(\\d+)", path)
+        suggestion_match = re.fullmatch(r"/api/memory/suggestions/(\d+)", path)
         if suggestion_match and method in ("POST", "DELETE"):
             suggestion_id = int(suggestion_match.group(1))
             self.body()
@@ -373,6 +373,9 @@ class Handler(BaseHTTPRequestHandler):
             remember = re.match(r"^(?:запомни|сохрани в память)\s*[:,—-]?\s*(.+)$", prompt, re.IGNORECASE | re.DOTALL)
             if remember and remember.group(1).strip():
                 self.server.store.add_memory(remember.group(1).strip(), "Из чата")
+            elif prompt:
+                for candidate, category in memory_candidates(prompt):
+                    self.server.store.suggest_memory(candidate, category, chat_id)
 
             # Snapshot existing history before storing this turn. The current
             # prompt is appended exactly once to the model context.
