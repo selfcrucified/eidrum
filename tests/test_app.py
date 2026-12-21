@@ -111,6 +111,7 @@ class Tests(unittest.TestCase):
         frames = [json.loads(line) for line in raw.splitlines()]
         self.assertTrue(any(frame["type"] == "tool" and frame["name"] == "calculate" for frame in frames))
         self.assertEqual(self.server.provider.asserted_result["result"], 96)
+        self.assertEqual(next(item for item in self.server.provider.last_messages if item["role"] == "tool")["tool_name"], "calculate")
         self.assertEqual(self.server.provider.calls, 2)
         self.assertTrue(self.server.provider.received_tools)
         self.assertIn("96", "".join(frame.get("text", "") for frame in frames if frame["type"] == "delta"))
