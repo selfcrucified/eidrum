@@ -135,7 +135,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(400, "Память не может быть пустой")
             self.json(self.server.store.add_memory(content, category), 201)
             return
-        memory_match = re.fullmatch(r"/api/memory/(\\d+)", path)
+        memory_match = re.fullmatch(r"/api/memory/(\d+)", path)
         if memory_match and method in ("PATCH", "DELETE"):
             memory_id = int(memory_match.group(1))
             if method == "DELETE":
