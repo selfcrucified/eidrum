@@ -38,7 +38,7 @@ Chat history, memories, attachments and generated images are stored locally unde
 - SQLite chat history and authenticated loopback API.
 - Per-chat system persona.
 - Optional agent mode using Ollama native tool calling, with bounded multi-step loops and transparent execution traces.
-- Sandboxed, read-only local agent tools: system status, process list, project search, project file reading and safe arithmetic. No shell or write access.
+- Sandboxed, read-only local agent tools: system status, process list, project search, project file reading, safe arithmetic and isolated workspace artifact creation. No shell or source-tree write access.
 - Editable long-term memory, shared across chats; conservative non-sensitive suggestions require explicit approval; `Запомни:` is an explicit immediate-save command.
 - Reusable named character/persona profiles with create, edit, delete, and per-chat application.
 - Safe Markdown rendering, inline formatting, lists, links and syntax-coloured code blocks.
