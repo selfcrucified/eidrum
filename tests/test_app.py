@@ -286,6 +286,31 @@ class Tests(unittest.TestCase):
         self.assertEqual(Path(restored[0]["path"]).read_text(encoding="utf-8"), "backup attachment")
         self.assertEqual((generated / "test.png").read_bytes(), b"image-data")
 
+    def test_restore_migrates_legacy_backup_schema(self):
+        import base64
+        import io
+        import sqlite3
+        import zipfile
+        legacy = self.path.parent / "legacy.sqlite3"
+        db = sqlite3.connect(legacy)
+        db.executescript("""
+            CREATE TABLE chats (id TEXT PRIMARY KEY, title TEXT NOT NULL, model TEXT NOT NULL,
+              persona TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL);
+            CREATE TABLE messages (id INTEGER PRIMARY KEY, chat_id TEXT, role TEXT, content TEXT, created REAL);
+            CREATE TABLE memories (id INTEGER PRIMARY KEY, content TEXT, category TEXT, created REAL, updated REAL);
+            CREATE TABLE attachments (id INTEGER PRIMARY KEY, chat_id TEXT, filename TEXT, mime TEXT, path TEXT, extracted_text TEXT, created REAL);
+        """)
+        db.commit()
+        db.close()
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.write(legacy, "database.sqlite3")
+        result = self.call("/api/backup/import", "POST",
+                           {"data": base64.b64encode(buffer.getvalue()).decode()})
+        self.assertEqual(result["personas"], 1)
+        self.assertEqual(self.server.store.list_personas()[0]["name"], "HEXAI")
+        self.assertEqual(self.server.store.list_memory_suggestions(), [])
+
     def test_backup_restore_rejects_unsafe_archive_paths(self):
         import base64
         import io
