@@ -49,15 +49,76 @@ function renderChats(){
     row.append(link,del); $("chats").append(row);
   }
 }
+function appendInline(parent, source){
+  const pattern=/(\*\*[^*]+\*\*|~~[^~]+~~|(?<!\*)\*[^*\n]+\*(?!\*)|\x60[^\x60\n]+\x60|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g;
+  let last=0, match;
+  while((match=pattern.exec(source))){
+    if(match.index>last)parent.append(document.createTextNode(source.slice(last,match.index)));
+    const token=match[0]; let node;
+    if(token.startsWith("**")){node=document.createElement("strong");node.textContent=token.slice(2,-2);}
+    else if(token.startsWith("~~")){node=document.createElement("del");node.textContent=token.slice(2,-2);}
+    else if(token.startsWith("*")){node=document.createElement("em");node.textContent=token.slice(1,-1);}
+    else if(token.charCodeAt(0)===96){node=document.createElement("code");node.className="inline-code";node.textContent=token.slice(1,-1);}
+    else{
+      const parts=token.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
+      node=document.createElement("a");node.textContent=parts[1];node.href=parts[2];node.target="_blank";node.rel="noopener noreferrer";
+    }
+    parent.append(node);last=pattern.lastIndex;
+  }
+  if(last<source.length)parent.append(document.createTextNode(source.slice(last)));
+}
+function highlightedCode(source, language){
+  const code=document.createElement("code");code.className="language-"+(language||"text");
+  const pattern=/(\/\/[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^\x60\\])*\x60|\b(?:const|let|var|function|return|if|else|for|while|class|new|import|from|as|async|await|def|print|True|False|None|and|or|not|in|is|pass|try|except|finally|with|lambda|yield|public|private|static|void|int|string|bool|null|true|false)\b|\b\d+(?:\.\d+)?\b)/g;
+  let last=0,match;
+  while((match=pattern.exec(source))){
+    if(match.index>last)code.append(document.createTextNode(source.slice(last,match.index)));
+    const span=document.createElement("span"), token=match[0];
+    span.className=/^(\/\/|#|\/\*)/.test(token)?"tok-comment":/^["'\x60]/.test(token)?"tok-string":/^\d/.test(token)?"tok-number":"tok-keyword";
+    span.textContent=token;code.append(span);last=pattern.lastIndex;
+  }
+  if(last<source.length)code.append(document.createTextNode(source.slice(last)));
+  return code;
+}
+function renderMarkdown(target, source){
+  const lines=source.replace(/\r\n?/g,"\n").split("\n");
+  let paragraph=[],list=null,quote=[];
+  const flushParagraph=()=>{if(!paragraph.length)return;const p=document.createElement("p");appendInline(p,paragraph.join(" "));target.append(p);paragraph=[];};
+  const flushList=()=>{if(list){target.append(list);list=null;}};
+  const flushQuote=()=>{if(quote.length){const b=document.createElement("blockquote"),p=document.createElement("p");appendInline(p,quote.join(" "));b.append(p);target.append(b);quote=[];}};
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i],fence=line.match(/^\s*\x60{3}([\w.+-]*)\s*$/);
+    if(fence){
+      flushParagraph();flushList();flushQuote();const codeLines=[];i++;
+      while(i<lines.length&&!/^\s*\x60{3}\s*$/.test(lines[i]))codeLines.push(lines[i++]);
+      const wrap=document.createElement("div");wrap.className="code-block";
+      const head=document.createElement("div");head.className="code-head";
+      const lang=document.createElement("span");lang.textContent=fence[1]||"code";
+      const copy=document.createElement("button");copy.className="copy-code";copy.type="button";copy.textContent="Копировать";
+      const raw=codeLines.join("\n");
+      copy.onclick=async()=>{try{await navigator.clipboard.writeText(raw);copy.textContent="Скопировано";setTimeout(()=>copy.textContent="Копировать",1300);}catch(e){notice("Не удалось скопировать код: "+e.message);}};
+      head.append(lang,copy);const pre=document.createElement("pre");pre.append(highlightedCode(raw,fence[1]));wrap.append(head,pre);target.append(wrap);continue;
+    }
+    if(!line.trim()){flushParagraph();flushList();flushQuote();continue;}
+    const heading=line.match(/^(#{1,4})\s+(.+)$/);
+    if(heading){flushParagraph();flushList();flushQuote();const h=document.createElement("h"+heading[1].length);appendInline(h,heading[2]);target.append(h);continue;}
+    if(/^(\*\s*\*\s*\*|-{3,}|_{3,})$/.test(line.trim())){flushParagraph();flushList();flushQuote();target.append(document.createElement("hr"));continue;}
+    const q=line.match(/^>\s?(.*)$/);
+    if(q){flushParagraph();flushList();quote.push(q[1]);continue;}else flushQuote();
+    const item=line.match(/^\s*([-*+]|\d+\.)\s+(.+)$/);
+    if(item){flushParagraph();if(!list)list=document.createElement(/^\d/.test(item[1])?"ol":"ul");const li=document.createElement("li");appendInline(li,item[2]);list.append(li);continue;}else flushList();
+    paragraph.push(line);
+  }
+  flushParagraph();flushList();flushQuote();
+}
 function message(role,content){
   const node=document.createElement("article");
   node.className="message "+role;
   const label=document.createElement("div");
-  label.className="message-role"; label.textContent=role==="user"?"Ты":"HEXAI";
-  const text=document.createElement("div");
-  text.className="message-content"; text.textContent=content;
-  node.append(label,text); $("messages").append(node);
-  return text;
+  label.className="message-role";label.textContent=role==="user"?"Ты":"HEXAI";
+  const text=document.createElement("div");text.className="message-content";
+  if(role==="assistant")renderMarkdown(text,content);else text.textContent=content;
+  node.append(label,text);$("messages").append(node);return text;
 }
 function scrollDown(){ $("conversation").scrollTop=$("conversation").scrollHeight; }
 function renderMessages(messages){
@@ -159,6 +220,25 @@ async function send(){
     controls(); $("prompt").focus();
   }
 }
+let searchTimer=null;
+async function searchHistory(query){
+  const q=query.trim();
+  if(!q){$("search-results").hidden=true;$("chats").hidden=false;$("search-results").replaceChildren();return;}
+  try{
+    const response=await fetch("/api/search?q="+encodeURIComponent(q),{headers:{"Origin":location.origin,"X-HX-Token":token}});
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||"Ошибка поиска");
+    const box=$("search-results");box.replaceChildren();$("chats").hidden=true;box.hidden=false;
+    if(!data.results.length){const empty=document.createElement("div");empty.className="search-empty";empty.textContent="Ничего не найдено";box.append(empty);return;}
+    for(const result of data.results){
+      const button=document.createElement("button");button.className="search-result";button.type="button";
+      const title=document.createElement("strong");title.textContent=result.title;
+      const snippet=document.createElement("span");snippet.textContent=result.snippet;
+      button.append(title,snippet);button.onclick=()=>{$("history-search").value="";searchHistory("");loadChat(result.id);};box.append(button);
+    }
+  }catch(e){notice(e.message);}
+}
+$("history-search").oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>searchHistory($("history-search").value),180);};
 $("new").onclick=newChat;
 $("refresh").onclick=refreshModels;
 $("toggle").onclick=()=>$("sidebar").classList.toggle("open");
