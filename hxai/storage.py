@@ -1,4 +1,5 @@
 """SQLite storage for local HEXAI conversations."""
+import json
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -28,8 +29,11 @@ class Store:
             CREATE TABLE IF NOT EXISTS messages (
               id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
               role TEXT NOT NULL CHECK(role IN ('user','assistant')),
-              content TEXT NOT NULL, created REAL NOT NULL);
+              content TEXT NOT NULL, created REAL NOT NULL, attachments TEXT NOT NULL DEFAULT '[]');
             CREATE INDEX IF NOT EXISTS messages_chat ON messages(chat_id, id);
+            CREATE TABLE IF NOT EXISTS attachments (
+              id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+              filename TEXT NOT NULL, mime TEXT NOT NULL, path TEXT NOT NULL, extracted_text TEXT NOT NULL DEFAULT '', created REAL NOT NULL);
             """)
 
     @contextmanager
@@ -69,8 +73,8 @@ class Store:
                 raise KeyError("Чат не найден")
             result = dict(row)
             result["messages"] = [
-                dict(m) for m in db.execute(
-                    "SELECT id,role,content FROM messages WHERE chat_id=? ORDER BY id",
+                {**dict(m), "attachments": json.loads(m["attachments"] or "[]")} for m in db.execute(
+                    "SELECT id,role,content,attachments FROM messages WHERE chat_id=? ORDER BY id",
                     (chat_id,),
                 )
             ]
@@ -88,7 +92,48 @@ class Store:
                 )
         return self.get(chat_id)
 
-    def append(self, chat_id, role, content):
+
+    def add_attachment(self, chat_id, filename, mime, path, extracted_text=""):
+        self.get(chat_id)
+        now = time.time()
+        with self.connect() as db:
+            cursor = db.execute(
+                "INSERT INTO attachments(chat_id,filename,mime,path,extracted_text,created) VALUES(?,?,?,?,?,?)",
+                (chat_id, filename, mime, str(path), extracted_text, now),
+            )
+            return {"id": cursor.lastrowid, "filename": filename, "mime": mime,
+                    "extracted_text": extracted_text}
+
+    def get_attachments(self, chat_id, ids):
+        if not ids:
+            return []
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT id,filename,mime,path,extracted_text FROM attachments WHERE chat_id=? AND id IN (" +
+                ",".join("?" for _ in ids) + ")",
+                [chat_id] + list(ids),
+            ).fetchall()
+            by_id = {row["id"]: dict(row) for row in rows}
+            if len(by_id) != len(set(ids)):
+                raise ValueError("Вложение не найдено или принадлежит другому чату")
+            return [by_id[item] for item in ids]
+
+    def append(self, chat_id, role, content, attachments=None):
+        now = time.time()
+        with self.connect() as db:
+            db.execute(
+                "INSERT INTO messages(chat_id,role,content,created,attachments) VALUES(?,?,?,?,?)",
+                (chat_id, role, content, now, json.dumps(attachments or [])),
+            )
+            if role == "user":
+                db.execute(
+                    "UPDATE chats SET title=CASE WHEN title='Новый чат' THEN ? ELSE title END,updated=? WHERE id=?",
+                    (" ".join(content.split())[:55], now, chat_id),
+                )
+            else:
+                db.execute("UPDATE chats SET updated=? WHERE id=?", (now, chat_id))
+
+
         now = time.time()
         with self.connect() as db:
             db.execute(
