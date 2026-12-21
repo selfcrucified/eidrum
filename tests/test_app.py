@@ -132,6 +132,13 @@ class Tests(unittest.TestCase):
                    "attachments": [uploaded["id"]]}, raw=True)
         self.assertEqual(self.provider.last_messages[-1]["images"], [base64.b64encode(png).decode()])
 
+    def test_image_requires_vision_model(self):
+        chat = self.create()
+        with self.assertRaises(HTTPError) as ctx:
+            self.call("/api/chats/" + chat + "/send", "POST",
+                      {"message": "Describe", "model": "mock:8b", "attachments": [999]}, raw=True)
+        self.assertEqual(ctx.exception.code, 400)
+
     def test_attachment_storage_and_chat_context(self):
         import base64
         import tempfile
