@@ -12,6 +12,7 @@
 - Added sandboxed read-only agent tools for system status, process inspection, project search, project file reading and safe arithmetic.
 - Added transparent in-chat tool execution traces.
 - Added isolated agent workspace artifact creation for new Markdown, text, JSON and CSV files; existing files and source code cannot be overwritten.
+- Persisted tool execution traces inside chat history so they remain visible after reload.
 - Included the agent workspace in ZIP backup and restore.
 - Expanded automated tests for backup migration, agent sandboxing and tool-call roundtrips.
 
