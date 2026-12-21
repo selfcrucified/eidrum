@@ -171,3 +171,14 @@ dialog textarea { width:100%; resize:vertical; max-height:50vh; background:var(-
 .backup-restore { display:flex; flex-direction:column; gap:9px; margin-top:18px; padding-top:14px; border-top:1px solid var(--line); }
 #backup-file { color:var(--muted); font-size:11px; }
 #backup-export,#backup-import { width:100%; }
+
+.tools-toolbar { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:14px 0 8px; color:var(--text); font-size:12px; }
+.tools-toolbar button { padding:6px 10px; font-size:11px; }
+.tools-status { display:flex; flex-direction:column; gap:6px; border:1px solid var(--line); border-radius:9px; padding:10px; }
+.tools-stat,.tools-process { display:flex; justify-content:space-between; gap:12px; font-size:11px; }
+.tools-stat span,.tools-process span:last-child { color:var(--muted); }
+.tools-stat strong { text-align:right; font-weight:500; }
+.tools-processes { max-height:160px; overflow:auto; display:flex; flex-direction:column; gap:7px; padding:9px; border:1px solid var(--line); border-radius:9px; }
+.tools-actions { display:flex; flex-direction:column; gap:8px; margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
+.tools-actions label { color:var(--muted); font-size:11px; }
+.tools-actions select,.tools-actions input { width:100%; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); padding:9px; font:inherit; font-size:12px; }
