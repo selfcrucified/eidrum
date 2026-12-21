@@ -392,7 +392,11 @@ class Handler(BaseHTTPRequestHandler):
                 import psutil
                 memory = psutil.virtual_memory()
                 root_disk = psutil.disk_usage(str(self.server.store.path.parent))
-                network = psutil.net_io_counters()
+                network_before = psutil.net_io_counters()
+                time.sleep(0.3)
+                network_after = psutil.net_io_counters()
+                sent_rate = max(0, network_after.bytes_sent - network_before.bytes_sent) / 0.3
+                received_rate = max(0, network_after.bytes_recv - network_before.bytes_recv) / 0.3
                 self.json({
                     "platform": platform.platform(),
                     "cpu_percent": psutil.cpu_percent(interval=0.15),
@@ -400,7 +404,8 @@ class Handler(BaseHTTPRequestHandler):
                     "disk": {"total": root_disk.total, "used": root_disk.used, "free": root_disk.free,
                              "percent": root_disk.percent},
                     "uptime_seconds": int(time.time() - psutil.boot_time()),
-                    "network": {"sent": network.bytes_sent, "received": network.bytes_recv},
+                    "network": {"sent": network_after.bytes_sent, "received": network_after.bytes_recv,
+                                "sent_bytes_per_second": sent_rate, "received_bytes_per_second": received_rate},
                 })
             except ImportError:
                 raise RequestError(503, "Модуль системной диагностики psutil не установлен")
