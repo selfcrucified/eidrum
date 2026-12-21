@@ -20,7 +20,7 @@ function controls(){
   $("settings").disabled=busy||!current;
   $("models").disabled=busy||!models.length;
   $("prompt").disabled=busy||!online||!models.length;
-  $("send").disabled=!busy&&(!online||!models.length||!$("prompt").value.trim());
+  $("send").disabled=!busy&&(!online||!models.length||(!$("prompt").value.trim()&&!pendingFiles.length));
   $("send").textContent=busy?"■":"↑";
   $("send").setAttribute("aria-label",busy?"Остановить вывод":"Отправить");
   $("send").title=busy?"Остановить вывод ответа":"Отправить сообщение";
