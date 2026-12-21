@@ -147,6 +147,21 @@ def restore_backup_bytes(store, payload):
                 )}
                 if integrity != "ok" or not {"chats", "messages", "memories", "attachments"}.issubset(tables):
                     raise ValueError("База данных в архиве повреждена или несовместима")
+                db.executescript("""
+                    CREATE TABLE IF NOT EXISTS memory_suggestions (
+                      id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT NOT NULL,
+                      category TEXT NOT NULL DEFAULT 'Общее', source_chat TEXT, created REAL NOT NULL);
+                    CREATE TABLE IF NOT EXISTS persona_profiles (
+                      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
+                      persona TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL);
+                """)
+                message_columns = {row[1] for row in db.execute("PRAGMA table_info(messages)")}
+                if "attachments" not in message_columns:
+                    db.execute("ALTER TABLE messages ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'")
+                if db.execute("SELECT COUNT(*) FROM persona_profiles").fetchone()[0] == 0:
+                    now = time.time()
+                    db.execute("INSERT INTO persona_profiles(name,persona,created,updated) VALUES(?,?,?,?)",
+                               ("HEXAI", DEFAULT_PERSONA, now, now))
                 rows = db.execute("SELECT id,path FROM attachments").fetchall()
                 attachment_stage = stage / "attachments"
                 for attachment_id, old_path in rows:
