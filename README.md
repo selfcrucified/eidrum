@@ -1,52 +1,45 @@
 # HEXAI
 
-Локальная, model-agnostic ИИ-платформа HEX Bureau. **Текущая версия: 0.1.1-dev.**
+Local-first, model-agnostic AI platform by HEX Bureau.
 
-## Принципы
+## Windows quick start
 
-- Local-first: история и настройки остаются на устройстве.
-- Модели взаимозаменяемы через адаптеры провайдеров.
-- Сейчас реализован локальный адаптер Ollama; облачные API не подключены.
-- Никакого автоматического выполнения команд на компьютере.
-- Интерфейс и приложение развиваются отдельно от конкретной модели.
+1. Install Python 3.12 and Ollama.
+2. Clone this repository.
+3. In PowerShell, from the repository folder:
 
-## Запуск (Windows)
-
-1. Установить Python 3.10+ и Ollama.
-2. Запустить Ollama и скачать выбранные локальные модели.
-3. Открыть `start.cmd` или выполнить `python -m hxai`.
-4. Выбрать модель в локальном интерфейсе.
-
-Дополнительное отдельное окно (Windows WebView2): `python -m pip install -r requirements-desktop.txt`, затем `python -m hxai --desktop`. Без pywebview приложение открывается в браузере.
-
-История хранится в локальном SQLite; на Windows по умолчанию в `%LOCALAPPDATA%/HX Labs/HX AI`. Для переносимого режима: `python -m hxai --data-dir data`. Сервер и движок работают на loopback. Никаких облачных API, телеметрии и внешних зависимостей интерфейса. Для офлайн-режима заранее скачайте модель, отключите облачные функции Ollama (например, `OLLAMA_NO_CLOUD=1` перед запуском Ollama или `disable_ollama_cloud: true` в его server.json), перезапустите Ollama и отключите сеть при проверке. Из списка исключаются явные облачные теги, но приложение не меняет конфигурацию Ollama и не гарантирует, что сторонний движок не обращается в сеть. См. https://docs.ollama.com/faq.
-
-## Уже реализовано
-
-- Адаптер локального Ollama с потоковой генерацией.
-- Выбор установленных моделей, история чатов и системная инструкция для каждого чата.
-- Black Ice UI, SQLite и базовая защита локальных HTTP-запросов.
-- Бенчмарк моделей в `benchmark/`.
-- Программные тесты на имитации локального движка.
-- Исправлено дублирование текущего сообщения пользователя в контексте модели; добавлен регрессионный тест.
-
-## Ближайшие этапы
-
-- Markdown и безопасное отображение блоков кода.
-- Копирование кода, поиск и экспорт диалогов в Markdown/JSON.
-- Управление памятью и профилями поведения.
-- Прогон на целевом Windows + RTX 3060 Ti 8 GB: скорость, RAM/VRAM, контекст.
-- Упаковка в Windows-приложение, проверка WebView2, фирменные иконки и шрифты.
-- Подключаемый адаптер генерации изображений и контролируемые интеграции с другими приложениями.
-
-Не реализованы облачные модели, графическая генерация и выполнение системных команд. Не проверено на реальном Ollama, Windows и GPU; это тестовый каркас, не релиз.
-
-## Тесты
-
-```sh
-python -m unittest discover -s tests -v
-cd benchmark
-python -m unittest -v test_benchmark.py
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-desktop.txt
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -m unittest discover -s benchmark -p "test_*.py" -v
 ```
 
-Контент и история сохраняются локально, но при использовании реального Ollama в него передаётся контекст выбранного чата. Не добавляйте чувствительные данные в публичный Git.
+4. Download one or more local models with Ollama, for example `ollama pull dolphin3:8b`.
+5. Launch `start.cmd`. HEXAI opens in a native WebView2 window; if that fails, it falls back to the browser.
+
+The launcher stores chat history under the repository's `data/` folder. Ollama models can be stored elsewhere by setting `OLLAMA_MODELS` before starting Ollama. The application server binds only to `127.0.0.1`.
+
+## Local-only mode
+
+To disable Ollama cloud features, set `OLLAMA_NO_CLOUD=1` or put `{"disable_ollama_cloud": true}` in `%USERPROFILE%\.ollama\server.json`, then restart Ollama. Keep the model tags local; HEXAI currently uses only the local Ollama API and does not implement cloud providers.
+
+## Features
+
+- Local Ollama adapter with streaming responses.
+- Model selection and per-chat system persona.
+- SQLite chat history.
+- Black Ice interface.
+- Model benchmark in `benchmark/` (11 prompts, JSON/CSV/Markdown reports).
+- No automatic execution of shell commands.
+
+## Current limitations
+
+Markdown rendering, code highlighting, chat search/export, editable long-term memory, image generation and controlled app integrations are not yet implemented. Real model quality and GPU performance depend on the selected model, quantization and context length.
+
+## Run tests
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -m unittest discover -s benchmark -p "test_*.py" -v
+```
