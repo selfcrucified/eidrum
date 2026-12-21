@@ -319,21 +319,26 @@ def execute_agent_tool(name, arguments, project_root):
                 directories[:] = [name for name in directories
                                   if name.lower() not in excluded and not name.startswith(".")]
                 for filename in filenames:
-                    if len(results)>=limit: break
+                    if len(results) >= limit:
+                        break
                     path = Path(current_dir) / filename
                     try:
-                        if path.suffix.lower() not in allowed: continue
-                        safe=safe_path(path)
-                    if safe.stat().st_size>500_000: continue
-                    content=safe.read_text(encoding="utf-8-sig",errors="replace")
-                    position=content.casefold().find(query.casefold())
-                    if position>=0:
-                        line=content.count("\\n",0,position)+1
-                        snippet=content[max(0,position-80):position+len(query)+120].replace("\\n"," ")
-                        results.append({"path":safe.relative_to(root).as_posix(),"line":line,"snippet":snippet})
-                    except (OSError,UnicodeError,ValueError):
+                        if path.suffix.lower() not in allowed:
+                            continue
+                        safe = safe_path(path)
+                        if safe.stat().st_size > 500_000:
+                            continue
+                        content = safe.read_text(encoding="utf-8-sig", errors="replace")
+                        position = content.casefold().find(query.casefold())
+                        if position >= 0:
+                            line = content.count("\n", 0, position) + 1
+                            snippet = content[max(0, position-80):position+len(query)+120].replace("\n", " ")
+                            results.append({"path": safe.relative_to(root).as_posix(),
+                                            "line": line, "snippet": snippet})
+                    except (OSError, UnicodeError, ValueError):
                         continue
-                if len(results)>=limit: break
+                if len(results) >= limit:
+                    break
             return {"query":query,"results":results}
         return {"error":"Инструмент не найден"}
     except Exception as exc:
