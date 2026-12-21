@@ -258,6 +258,7 @@ async function send(){
     try { current=await api("/api/chats/"+current.id); renderMessages(current.messages); await syncChats(); }catch(e){notice(e.message);}
     controls(); $("prompt").focus();
   }
+  return finished;
 }
 let searchTimer=null;
 async function searchHistory(query){
@@ -483,8 +484,8 @@ function voiceModeStartSegment(){
           notice("Распознаю речь локально…");
           const result=await api("/api/voice/transcribe","POST",{data,mime:blob.type||"audio/webm"});
           if(result.text&&voiceModeActive){
-            $("prompt").value=result.text;notice("Распознано: "+result.text);await send();
-            if(voiceModeActive){
+            $("prompt").value=result.text;notice("Распознано: "+result.text);const sent=await send();
+            if(sent&&voiceModeActive){
               const reply=current?.messages?.slice().reverse().find(item=>item.role==="assistant")?.content||"";
               if(reply&&"speechSynthesis" in window){
                 const utterance=new SpeechSynthesisUtterance(reply);utterance.lang="ru-RU";
