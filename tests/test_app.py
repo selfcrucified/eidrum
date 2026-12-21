@@ -204,6 +204,21 @@ class Tests(unittest.TestCase):
         self.assertIn("прямые ответы", memories[0]["content"])
         self.assertIn("прямые ответы", self.provider.last_messages[0]["content"])
 
+    def test_persona_profiles_crud_and_default_protection(self):
+        profiles = self.server.store.list_personas()
+        self.assertEqual(profiles[0]["name"], "HEXAI")
+        created = self.call("/api/personas", "POST",
+                            {"name": "Критик", "persona": "Проверяй аргументы и ищи ошибки."})
+        self.assertEqual(created["name"], "Критик")
+        updated = self.call("/api/personas/" + str(created["id"]), "PATCH",
+                            {"name": "Ревизор", "persona": "Проверяй факты."})
+        self.assertEqual(updated["name"], "Ревизор")
+        self.call("/api/personas/" + str(created["id"]), "DELETE", {})
+        self.assertEqual([x["name"] for x in self.server.store.list_personas()], ["HEXAI"])
+        with self.assertRaises(HTTPError) as ctx:
+            self.call("/api/personas/1", "DELETE", {})
+        self.assertEqual(ctx.exception.code, 409)
+
     def test_memory_suggestion_requires_approval(self):
         chat = self.create()
         self.call("/api/chats/" + chat + "/send", "POST",
