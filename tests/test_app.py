@@ -120,6 +120,23 @@ class Tests(unittest.TestCase):
         self.server.store.delete_memory(memory["id"])
         self.assertEqual(self.server.store.list_memories(), [])
 
+    def test_attachment_storage_and_chat_context(self):
+        import base64
+        import tempfile
+        chat = self.create()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "notes.txt"
+            path.write_text("A cobalt submarine is stored here.", encoding="utf-8")
+            item = self.server.store.add_attachment(chat, "notes.txt", "text/plain", path,
+                                                    "A cobalt submarine is stored here.")
+            self.server.store.append(chat, "user", "Summarize this file", [item["id"]])
+            loaded = self.server.store.get(chat)
+            self.assertEqual(loaded["messages"][0]["attachments"], [item["id"]])
+            files = self.server.store.get_attachments(chat, [item["id"]])
+            self.assertIn("cobalt", files[0]["extracted_text"])
+            with self.assertRaises(ValueError):
+                self.server.store.get_attachments(self.create(), [item["id"]])
+
     def test_memory_api_auth_and_validation(self):
         request = Request(self.server.url + "/api/memory",
                           headers={"X-HX-Token": self.token})
