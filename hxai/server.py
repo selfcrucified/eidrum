@@ -315,11 +315,15 @@ def execute_agent_tool(name, arguments, project_root):
             if not isinstance(limit,int) or isinstance(limit,bool) or not 1<=limit<=20:
                 raise ValueError("limit должен быть от 1 до 20")
             results=[]
-            for path in root.rglob("*"):
-                if len(results)>=limit: break
-                try:
-                    if not path.is_file() or path.suffix.lower() not in allowed: continue
-                    safe=safe_path(path)
+            for current_dir, directories, filenames in os.walk(root):
+                directories[:] = [name for name in directories
+                                  if name.lower() not in excluded and not name.startswith(".")]
+                for filename in filenames:
+                    if len(results)>=limit: break
+                    path = Path(current_dir) / filename
+                    try:
+                        if path.suffix.lower() not in allowed: continue
+                        safe=safe_path(path)
                     if safe.stat().st_size>500_000: continue
                     content=safe.read_text(encoding="utf-8-sig",errors="replace")
                     position=content.casefold().find(query.casefold())
@@ -327,8 +331,9 @@ def execute_agent_tool(name, arguments, project_root):
                         line=content.count("\\n",0,position)+1
                         snippet=content[max(0,position-80):position+len(query)+120].replace("\\n"," ")
                         results.append({"path":safe.relative_to(root).as_posix(),"line":line,"snippet":snippet})
-                except (OSError,UnicodeError,ValueError):
-                    continue
+                    except (OSError,UnicodeError,ValueError):
+                        continue
+                if len(results)>=limit: break
             return {"query":query,"results":results}
         return {"error":"Инструмент не найден"}
     except Exception as exc:
@@ -771,6 +776,9 @@ class Handler(BaseHTTPRequestHandler):
         model = self.text(data, "model", limit=200).strip()
         if not model:
             raise RequestError(400, "Выбери модель")
+        agent_mode = data.get("agent", False)
+        if not isinstance(agent_mode, bool):
+            raise RequestError(400, "Параметр agent должен быть логическим")
         self.server.acquire(chat_id)
         self.server.gpu_lock.acquire()
         response_started = False
@@ -839,9 +847,6 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write((json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8"))
                 self.wfile.flush()
 
-            agent_mode = data.get("agent", False)
-            if not isinstance(agent_mode, bool):
-                raise RequestError(400, "Параметр agent должен быть логическим")
             if agent_mode:
                 messages[0]["content"] += (
                     "\n\nРЕЖИМ ЛОКАЛЬНОГО АГЕНТА: используй доступные инструменты, когда они помогают "
@@ -853,9 +858,10 @@ class Handler(BaseHTTPRequestHandler):
             release_comfyui_memory()
             tool_rounds = 0
             while True:
-                stream = self.server.provider.stream(
-                    model, messages, tools=AGENT_TOOL_DEFINITIONS if agent_mode else None
-                )
+                if agent_mode:
+                    stream = self.server.provider.stream(model, messages, tools=AGENT_TOOL_DEFINITIONS)
+                else:
+                    stream = self.server.provider.stream(model, messages)
                 tool_calls = []
                 round_content = []
                 final_chunk = {}
@@ -900,6 +906,8 @@ class Handler(BaseHTTPRequestHandler):
                     messages.append({"role": "tool", "content": json.dumps(result, ensure_ascii=False)})
                     emit({"type": "tool", "name": name, "arguments": arguments,
                           "result": result})
+                if tool_rounds >= 3:
+                    agent_mode = False
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception as exc:
