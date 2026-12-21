@@ -226,6 +226,25 @@ def restore_backup_bytes(store, payload):
 
 
 
+
+def write_auto_backup(server, keep=7):
+    backup_dir = server.store.path.parent / "backups"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    with server.guard:
+        if server.active:
+            return None
+        payload = create_backup_bytes(server.store)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    target = backup_dir / ("auto-" + stamp + ".zip")
+    temporary = target.with_suffix(".zip.tmp")
+    temporary.write_bytes(payload)
+    os.replace(temporary, target)
+    previous = sorted(backup_dir.glob("auto-*.zip"), key=lambda path: path.stat().st_mtime, reverse=True)
+    for old in previous[keep:]:
+        old.unlink(missing_ok=True)
+    return target
+
+
 class RequestError(Exception):
     def __init__(self, status, message):
         super().__init__(message)
