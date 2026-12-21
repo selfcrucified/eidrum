@@ -131,7 +131,10 @@ function message(role,content){
         const audio=new Audio(URL.createObjectURL(new Blob([bytes],{type:result.mime})));
         audio.onended=()=>URL.revokeObjectURL(audio.src);
         await audio.play();
-      }catch(e){notice(e.message);}
+      }catch(e){
+        if("speechSynthesis" in window){const utterance=new SpeechSynthesisUtterance(content);utterance.lang="ru-RU";const voice=speechSynthesis.getVoices().find(item=>item.lang.toLowerCase().startsWith("ru"));if(voice)utterance.voice=voice;speechSynthesis.cancel();speechSynthesis.speak(utterance);notice("Используется системный голос: "+e.message);}
+        else notice(e.message);
+      }
       finally{speak.textContent="Озвучить";speak.disabled=false;}
     };
     head.append(speak);
