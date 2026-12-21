@@ -1,6 +1,6 @@
 "use strict";
 const $=id=>document.getElementById(id);
-let token="", defaultPersona="", chats=[], current=null, models=[], online=false, busy=false, aborter=null;
+let token="", defaultPersona="", chats=[], current=null, models=[], online=false, busy=false, aborter=null, pendingFiles=[];
 const hint="Enter — отправить · Shift+Enter — новая строка";
 function notice(text=""){ $("notice").textContent=text; }
 async function api(path,method="GET",body) {
@@ -16,6 +16,7 @@ async function api(path,method="GET",body) {
 }
 function controls(){
   $("new").disabled=busy;
+  $("attach").disabled=busy||!online||!models.length;
   $("settings").disabled=busy||!current;
   $("models").disabled=busy||!models.length;
   $("prompt").disabled=busy||!online||!models.length;
@@ -182,13 +183,23 @@ async function send(){
     } catch(e){busy=false; controls(); notice(e.message); return;}
   }
   aborter=new AbortController(); controls(); notice();
-  $("empty").hidden=true; message("user",text); $("prompt").value="";
+  const uploaded=[];
+  try{
+    for(const file of pendingFiles){
+      const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]);reader.onerror=()=>reject(new Error("Не удалось прочитать файл"));reader.readAsDataURL(file);});
+      const result=await api("/api/chats/"+current.id+"/attachments","POST",{filename:file.name,data:dataUrl});
+      uploaded.push(result.id);
+    }
+  }catch(e){busy=false;aborter=null;controls();notice(e.message);return;}
+  const attachmentLabel=pendingFiles.length?"\\n\\nВложения: "+pendingFiles.map(file=>file.name).join(", "):"";
+  pendingFiles=[];renderPendingFiles();
+  $("empty").hidden=true; message("user",text+attachmentLabel); $("prompt").value="";
   const result=message("assistant",""); $("metrics").textContent="Генерация ответа…"; $("metrics").classList.add("generating"); scrollDown();
   let finished=false;
   try {
     const response=await fetch("/api/chats/"+current.id+"/send",{
       method:"POST",headers:{"Content-Type":"application/json","X-HX-Token":token},
-      body:JSON.stringify({message:text,model}),signal:aborter.signal
+      body:JSON.stringify({message:text,model,attachments:uploaded}),signal:aborter.signal
     });
     if(!response.ok)throw new Error((await response.json()).error||"Ошибка генерации");
     const reader=response.body.getReader(), decoder=new TextDecoder();
@@ -268,6 +279,25 @@ $("memory-add").onclick=async()=>{
   if(!content){notice("Сначала напиши, что нужно запомнить.");return;}
   try{await api("/api/memory","POST",{content,category});$("memory-content").value="";await renderMemory();notice("Факт сохранён в локальной памяти.");}
   catch(e){notice(e.message);}
+};
+
+function renderPendingFiles(){
+  const box=$("pending-attachments");box.replaceChildren();
+  pendingFiles.forEach((file,index)=>{
+    const chip=document.createElement("span");chip.className="pending-file";chip.textContent=file.name;
+    const remove=document.createElement("button");remove.type="button";remove.textContent="×";remove.setAttribute("aria-label","Убрать "+file.name);
+    remove.onclick=()=>{pendingFiles.splice(index,1);renderPendingFiles();};chip.append(remove);box.append(chip);
+  });
+}
+$("attach").onclick=()=>$("file-input").click();
+$("file-input").onchange=()=>{
+  const incoming=Array.from($("file-input").files||[]);
+  for(const file of incoming){
+    if(file.size>8*1024*1024){notice("Файл "+file.name+" больше 8 МБ.");continue;}
+    if(pendingFiles.length>=8){notice("За один запрос можно прикрепить не более 8 файлов.");break;}
+    if(!pendingFiles.some(existing=>existing.name===file.name&&existing.size===file.size))pendingFiles.push(file);
+  }
+  $("file-input").value="";renderPendingFiles();controls();
 };
 $("new").onclick=newChat;
 $("refresh").onclick=refreshModels;
