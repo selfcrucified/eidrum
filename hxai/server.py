@@ -304,7 +304,7 @@ class Handler(BaseHTTPRequestHandler):
             if model not in self.server.provider.models():
                 raise RequestError(400, "Модель не установлена")
             self.server.store.update(chat_id, model=model)
-            remember = re.match(r"^(?:запомни|сохрани в память)\\s*[:,—-]?\\s*(.+)$", prompt, re.IGNORECASE | re.DOTALL)
+            remember = re.match(r"^(?:запомни|сохрани в память)\s*[:,—-]?\s*(.+)$", prompt, re.IGNORECASE | re.DOTALL)
             if remember and remember.group(1).strip():
                 self.server.store.add_memory(remember.group(1).strip(), "Из чата")
 
