@@ -343,11 +343,33 @@ async function refreshLocalTools(){
     const processes=await api("/api/tools/processes");
     const list=$("tools-processes");list.replaceChildren();
     for(const item of processes.processes){const row=document.createElement("div");row.className="tools-process";const name=document.createElement("span");name.textContent=item.name+" · "+item.pid;const memory=document.createElement("span");memory.textContent=formatBytes(item.memory);row.append(name,memory);list.append(row);}
+    await refreshWorkspaceFiles();
   }catch(e){$("tools-status").textContent=e.message;}
 }
 $("tools-open").onclick=async()=>{$("tools-dialog").showModal();await refreshLocalTools();};
 $("tools-close").onclick=()=>$("tools-dialog").close();
+async function refreshWorkspaceFiles(){
+  const box=$("workspace-files");box.replaceChildren();
+  try{
+    const data=await api("/api/workspace");
+    if(!data.files.length){const empty=document.createElement("span");empty.className="search-empty";empty.textContent="Пока нет сохранённых материалов.";box.append(empty);return;}
+    for(const file of data.files){
+      const row=document.createElement("div");row.className="tools-process";
+      const name=document.createElement("span");name.textContent=file.name+" · "+formatBytes(file.size);
+      const download=document.createElement("button");download.type="button";download.className="secondary";download.textContent="Скачать";
+      download.onclick=async()=>{
+        try{
+          const item=await api("/api/workspace/"+encodeURIComponent(file.name));
+          const blob=new Blob([item.content],{type:"text/plain;charset=utf-8"}),url=URL.createObjectURL(blob),link=document.createElement("a");
+          link.href=url;link.download=item.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+        }catch(e){$("tools-message").textContent=e.message;}
+      };
+      row.append(name,download);box.append(row);
+    }
+  }catch(e){const error=document.createElement("span");error.className="search-empty";error.textContent=e.message;box.append(error);}
+}
 $("tools-refresh").onclick=refreshLocalTools;
+$('workspace-refresh').onclick=refreshWorkspaceFiles;
 $("tools-launch").onclick=async()=>{
   const app=$("tools-app").value,label=$("tools-app").selectedOptions[0].textContent;
   if(!confirm("Разрешаешь HEXAI запустить приложение Windows: "+label+"?"))return;
