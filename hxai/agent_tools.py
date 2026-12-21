@@ -2,6 +2,7 @@
 import ast
 import math
 import os
+import re
 import platform
 import time
 from pathlib import Path
@@ -32,6 +33,31 @@ AGENT_TOOL_DEFINITIONS = [
        "expression": {"type": "string", "minLength": 1, "maxLength": 160}},
        "required": ["expression"], "additionalProperties": False}}}
 ]
+
+
+
+def infer_project_search(prompt):
+    """Turn explicit project/source-code search requests into a deterministic read-only preflight."""
+    if not re.search(r"(найди|найти|поиск|поищи|find|search|locate)", prompt, re.IGNORECASE):
+        return None
+    if not re.search(r"(проект|исходник|репозитор|код|файл|source|repository|repo)", prompt, re.IGNORECASE):
+        return None
+    if re.search(r"(не\s+(?:ищи|искать|поищи)|don't\s+search|без\s+поиска)", prompt, re.IGNORECASE):
+        return None
+    quoted = re.search(r"""["']([^"'\n]{2,100})["']""", prompt)
+    identifier = re.search(r"\b[A-Z][A-Z0-9_]{2,}\b", prompt)
+    if identifier:
+        query = identifier.group(0)
+    elif quoted:
+        query = quoted.group(1)
+    else:
+        match = re.search(r"(?:найди|найти|поищи|find|search)\s+([\w.-]{2,100})", prompt, re.IGNORECASE)
+        if not match:
+            return None
+        query = match.group(1)
+        if query.lower() in {"в","по","исходниках","проекте","файле","коде","the","in","project","source"}:
+            return None
+    return {"query": query[:100], "limit": 10}
 
 
 def _safe_calculate(expression):
