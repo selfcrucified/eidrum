@@ -137,21 +137,6 @@ class Store:
                 db.execute("UPDATE chats SET updated=? WHERE id=?", (now, chat_id))
 
 
-        now = time.time()
-        with self.connect() as db:
-            db.execute(
-                "INSERT INTO messages(chat_id,role,content,created) VALUES(?,?,?,?)",
-                (chat_id, role, content, now),
-            )
-            if role == "user":
-                db.execute(
-                    "UPDATE chats SET title=CASE WHEN title='Новый чат' THEN ? ELSE title END,updated=? WHERE id=?",
-                    (" ".join(content.split())[:55], now, chat_id),
-                )
-            else:
-                db.execute("UPDATE chats SET updated=? WHERE id=?", (now, chat_id))
-
-
     def search(self, query, limit=100):
         query = query.strip()[:200]
         if not query:
