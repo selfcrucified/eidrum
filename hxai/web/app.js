@@ -122,15 +122,17 @@ function message(role,content){
   head.append(label);
   if(role==="assistant"){
     const speak=document.createElement("button");speak.type="button";speak.className="speak-message";speak.textContent="Озвучить";
-    speak.onclick=()=>{
-      if(!("speechSynthesis" in window)){notice("Системный синтез речи недоступен.");return;}
-      speechSynthesis.cancel();
-      const utterance=new SpeechSynthesisUtterance(content);
-      utterance.lang="ru-RU";utterance.rate=1;
-      const voices=speechSynthesis.getVoices();
-      const voice=voices.find(item=>item.lang.toLowerCase().startsWith("ru"));
-      if(voice)utterance.voice=voice;
-      speechSynthesis.speak(utterance);
+    speak.onclick=async()=>{
+      try{
+        speak.textContent="Готовлю…";speak.disabled=true;
+        const result=await api("/api/voice/speak","POST",{text:content});
+        const binary=atob(result.audio),bytes=new Uint8Array(binary.length);
+        for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+        const audio=new Audio(URL.createObjectURL(new Blob([bytes],{type:result.mime})));
+        audio.onended=()=>URL.revokeObjectURL(audio.src);
+        await audio.play();
+      }catch(e){notice(e.message);}
+      finally{speak.textContent="Озвучить";speak.disabled=false;}
     };
     head.append(speak);
   }
