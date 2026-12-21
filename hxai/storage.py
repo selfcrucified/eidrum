@@ -208,5 +208,13 @@ class Store:
 
     def delete(self, chat_id):
         with self.connect() as db:
+            paths = [row["path"] for row in db.execute(
+                "SELECT path FROM attachments WHERE chat_id=?", (chat_id,)
+            )]
             if not db.execute("DELETE FROM chats WHERE id=?", (chat_id,)).rowcount:
                 raise KeyError("Чат не найден")
+        for path in paths:
+            try:
+                Path(path).unlink(missing_ok=True)
+            except OSError:
+                pass
