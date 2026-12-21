@@ -381,8 +381,30 @@ $("tools-open-url").onclick=async()=>{
   if(!confirm("Открыть эту ссылку в браузере Windows?\\n"+url))return;
   try{await api("/api/tools/open-url","POST",{url});$("tools-message").textContent="Ссылка передана браузеру Windows.";}catch(e){$("tools-message").textContent=e.message;}
 };
-$("backup-open").onclick=()=>$("backup-dialog").showModal();
+$("backup-open").onclick=async()=>{$("backup-dialog").showModal();await refreshBackupList();};
+async function refreshBackupList(){
+  const box=$("backup-list");box.replaceChildren();
+  try{
+    const data=await api("/api/backup/list");
+    if(!data.files.length){const empty=document.createElement("span");empty.className="search-empty";empty.textContent="Резервных копий пока нет.";box.append(empty);return;}
+    for(const file of data.files){
+      const row=document.createElement("div");row.className="tools-process";
+      const info=document.createElement("span");info.textContent=file.name+" · "+formatBytes(file.size);
+      const download=document.createElement("button");download.type="button";download.className="secondary";download.textContent="Скачать";
+      download.onclick=async()=>{
+        try{
+          const response=await fetch("/api/backup/download/"+encodeURIComponent(file.name),{headers:{"X-HX-Token":token}});
+          if(!response.ok){const error=await response.json();throw new Error(error.error||"Ошибка скачивания");}
+          const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement("a");
+          link.href=url;link.download=file.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+        }catch(e){$("backup-status").textContent=e.message;}
+      };
+      row.append(info,download);box.append(row);
+    }
+  }catch(e){const error=document.createElement("span");error.className="search-empty";error.textContent=e.message;box.append(error);}
+}
 $("backup-close").onclick=()=>$("backup-dialog").close();
+$('backup-list-refresh').onclick=refreshBackupList;
 $("backup-export").onclick=async()=>{
   const button=$("backup-export");button.disabled=true;$("backup-status").textContent="Создаю архив локальных данных…";
   try{
