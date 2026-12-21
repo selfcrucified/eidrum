@@ -58,7 +58,7 @@ def generate_image(root, output_dir, prompt, negative="", width=512, height=512,
     root = Path(root)
     comfy = root / "tools" / "ComfyUI"
     checkpoint_dir = comfy / "models" / "checkpoints"
-    checkpoints = sorted(checkpoint_dir.glob("*.safetensors")) + sorted(checkpoint_dir.glob("*.ckpt"))
+    checkpoints = [path for path in (sorted(checkpoint_dir.glob("*.safetensors")) + sorted(checkpoint_dir.glob("*.ckpt"))) if path.stat().st_size >= 500_000_000]
     if not checkpoints:
         raise RuntimeError("Не установлена локальная модель изображений в ComfyUI/models/checkpoints")
     checkpoint = checkpoints[0].name
