@@ -517,7 +517,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get("X-HX-Token") != self.server.token:
                 raise RequestError(403, "Запрос не авторизован")
             filename = unquote(backup_match.group(1))
-            if Path(filename).name != filename or not re.fullmatch(r"[A-Za-z0-9._-]+\\.zip", filename):
+            if Path(filename).name != filename or not re.fullmatch(r"[A-Za-z0-9._-]+\.zip", filename):
                 raise RequestError(400, "Недопустимое имя резервной копии")
             target = self.server.store.path.parent / "backups" / filename
             if not target.is_file() or target.stat().st_size > 512 * 1024 * 1024:
