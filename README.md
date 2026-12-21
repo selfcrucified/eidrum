@@ -30,7 +30,8 @@ Chat history, memories, attachments and generated images are stored locally unde
 - No shell commands are executed from model output.
 - Read-only local system diagnostics and process listing via psutil.
 - Explicitly confirmed allowlisted Windows app launching and HTTP/HTTPS link opening.
-- ZIP backup and restore for chat history, memory, personas, attachments and generated images; restore validates the archive and creates a pre-restore snapshot.
+- ZIP backup and restore for chat history, memory, personas, attachments, generated images and agent workspace; restore validates the archive and creates a pre-restore snapshot.
+- Automatic daily local backups with seven-copy retention.
 
 ## Features
 
