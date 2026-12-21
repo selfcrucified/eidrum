@@ -18,11 +18,33 @@ class FakeProvider(ModelProvider):
     def models(self):
         return ["mock:8b", "mock-vl:8b"]
 
-    def stream(self, model, messages):
+    def stream(self, model, messages, tools=None):
         self.last_messages = list(messages)
         yield {"message": {"content": "hello"}, "done": False}
         yield {"message": {"content": "!"}, "done": True,
                "eval_count": 2, "eval_duration": 1_000_000_000}
+
+
+class ToolCallingProvider(FakeProvider):
+    def __init__(self):
+        super().__init__()
+        self.calls = 0
+        self.received_tools = None
+
+    def stream(self, model, messages, tools=None):
+        self.last_messages = list(messages)
+        self.received_tools = tools
+        self.calls += 1
+        if self.calls == 1:
+            yield {"message": {"content": "", "tool_calls": [
+                {"function": {"name": "calculate", "arguments": {"expression": "12 * 8"}}}
+            ]}, "done": True, "eval_count": 1, "eval_duration": 1_000_000_000}
+        else:
+            tool_result = next(item for item in messages if item["role"] == "tool")
+            self.asserted_result = json.loads(tool_result["content"])
+            yield {"message": {"content": "12 умножить на 8 равно 96."}, "done": False}
+            yield {"message": {"content": ""}, "done": True,
+                   "eval_count": 8, "eval_duration": 1_000_000_000}
 
 
 class Tests(unittest.TestCase):
@@ -57,6 +79,41 @@ class Tests(unittest.TestCase):
     def create(self):
         return self.call("/api/chats", "POST",
                          {"model": "mock:8b", "persona": "be concise"})["id"]
+
+    def test_safe_calculator_rejects_code_execution(self):
+        from hxai.server import _safe_calculate
+        self.assertEqual(_safe_calculate("(12 * 8) / 4"), 24)
+        with self.assertRaises((ValueError, SyntaxError)):
+            _safe_calculate("__import__('os').system('whoami')")
+        with self.assertRaises(ValueError):
+            _safe_calculate("2 ** 100")
+
+    def test_agent_project_tools_are_confined(self):
+        import tempfile
+        from hxai.server import execute_agent_tool
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "README.md").write_text("HEXAI local agent marker", encoding="utf-8")
+            (root / ".env").write_text("SECRET=do-not-read", encoding="utf-8")
+            found = execute_agent_tool("search_project_files", {"query": "local agent"}, root)
+            self.assertEqual(found["results"][0]["path"], "README.md")
+            secret = execute_agent_tool("read_project_file", {"path": ".env"}, root)
+            self.assertIn("error", secret)
+            outside = execute_agent_tool("read_project_file", {"path": "../outside.txt"}, root)
+            self.assertIn("error", outside)
+
+    def test_agent_tool_call_roundtrip(self):
+        self.server.provider = ToolCallingProvider()
+        chat = self.create()
+        raw = self.call("/api/chats/" + chat + "/send", "POST",
+                        {"message": "Сколько будет 12 умножить на 8?", "model": "mock:8b",
+                         "agent": True}, raw=True)
+        frames = [json.loads(line) for line in raw.splitlines()]
+        self.assertTrue(any(frame["type"] == "tool" and frame["name"] == "calculate" for frame in frames))
+        self.assertEqual(self.server.provider.asserted_result["result"], 96)
+        self.assertEqual(self.server.provider.calls, 2)
+        self.assertTrue(self.server.provider.received_tools)
+        self.assertIn("96", "".join(frame.get("text", "") for frame in frames if frame["type"] == "delta"))
 
     def test_api_roundtrip(self):
         self.assertIn(b"HEXAI", self.call("/", raw=True))
