@@ -182,7 +182,8 @@ async function loadChat(id){
 async function newChat(){
   if(busy)return;
   try {
-    current=await api("/api/chats","POST",{model:$("models").value,persona:defaultPersona});
+    const preferred=models.includes("huihui_ai/qwen3-abliterated:8b")?"huihui_ai/qwen3-abliterated:8b":$("models").value;
+    current=await api("/api/chats","POST",{model:preferred,persona:defaultPersona});
     await syncChats(); renderMessages([]); notice(); controls();
     $("sidebar").classList.remove("open"); $("prompt").focus(); $("metrics").textContent=hint;
   } catch(e){notice(e.message);}
