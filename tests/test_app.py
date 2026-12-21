@@ -60,7 +60,7 @@ class Tests(unittest.TestCase):
 
     def test_api_roundtrip(self):
         self.assertIn(b"HEXAI", self.call("/", raw=True))
-        self.assertEqual(self.call("/api/models")["models"], ["mock:8b"])
+        self.assertEqual(self.call("/api/models")["models"], ["mock:8b", "mock-vl:8b"])
         chat = self.create()
         self.call("/api/chats/" + chat, "PATCH", {"persona": "be direct"})
         result = self.call("/api/chats/" + chat + "/send", "POST",
@@ -135,7 +135,7 @@ class Tests(unittest.TestCase):
     def test_image_requires_vision_model(self):
         import base64
         chat = self.create()
-        png = b"\\x89PNG\\r\\n\\x1a\\nHEXAI"
+        png = b"\x89PNG\r\n\x1a\nHEXAI"
         uploaded = self.call("/api/chats/" + chat + "/attachments", "POST",
                              {"filename": "pixel.png", "data": base64.b64encode(png).decode()})
         with self.assertRaises(HTTPError) as ctx:
