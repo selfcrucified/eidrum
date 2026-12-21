@@ -108,6 +108,30 @@ class Tests(unittest.TestCase):
         with urlopen(request, timeout=10) as response:
             self.assertEqual(json.loads(response.read())["results"], [])
 
+    def test_memory_crud_and_chat_context(self):
+        memory = self.server.store.add_memory("Prefers concise Russian replies", "Preferences")
+        self.assertEqual(memory["category"], "Preferences")
+        self.server.store.update_memory(memory["id"], content="Prefers direct Russian replies")
+        chat = self.create()
+        self.call("/api/chats/" + chat + "/send", "POST",
+                  {"message": "Hello", "model": "mock:8b"}, raw=True)
+        self.assertIn("Prefers direct Russian replies",
+                      self.provider.last_messages[0]["content"])
+        self.server.store.delete_memory(memory["id"])
+        self.assertEqual(self.server.store.list_memories(), [])
+
+    def test_memory_api_auth_and_validation(self):
+        request = Request(self.server.url + "/api/memory",
+                          headers={"X-HX-Token": self.token})
+        with urlopen(request, timeout=10) as response:
+            self.assertEqual(json.loads(response.read())["memories"], [])
+        request = Request(self.server.url + "/api/memory",
+                          data=json.dumps({"content": "test", "category": "Test"}).encode(),
+                          headers={"Content-Type": "application/json", "Origin": self.server.url})
+        with self.assertRaises(HTTPError) as ctx:
+            urlopen(request)
+        self.assertEqual(ctx.exception.code, 403)
+
     def test_search_requires_token(self):
         request = Request(self.server.url + "/api/search?q=test",
                           headers={"Origin": self.server.url})
