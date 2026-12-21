@@ -32,3 +32,20 @@ def transcribe(audio, suffix, model_dir):
                 os.unlink(path)
             except OSError:
                 pass
+
+_PIPER = None
+_PIPER_LOCK = threading.Lock()
+
+
+def synthesize(text, model_path):
+    global _PIPER
+    from piper_tts import PiperVoice
+    with _PIPER_LOCK:
+        if _PIPER is None:
+            _PIPER = PiperVoice.load(str(model_path))
+    import io
+    import wave
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as wav_file:
+        _PIPER.synthesize_wav(text[:5000], wav_file)
+    return buffer.getvalue()
