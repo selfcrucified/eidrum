@@ -17,7 +17,7 @@ from .storage import Store, DEFAULT_PERSONA
 WEB = Path(__file__).parent / "web"
 ASSETS = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"), "/style.css": ("style.css", "text/css; charset=utf-8")}
 CHAT_ROUTE = re.compile(r"^/api/chats/([a-f0-9]{32})(/send)?$")
-MAX_BODY = 12 * 1024 * 1024
+MAX_BODY = 32 * 1024 * 1024
 MAX_ATTACHMENT = 8 * 1024 * 1024
 ATTACH_ROUTE = re.compile(r"^/api/chats/([a-f0-9]{32})/attachments$")
 ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".txt", ".md", ".csv", ".json", ".log", ".py", ".js", ".css", ".html", ".xml", ".yaml", ".yml", ".pdf", ".docx"}
@@ -121,6 +121,29 @@ class Handler(BaseHTTPRequestHandler):
             return
         if method == "GET" and path == "/api/bootstrap":
             self.json({"token": self.server.token, "default_persona": DEFAULT_PERSONA, "chats": self.server.store.list_chats()})
+            return
+
+        if path == "/api/voice/transcribe" and method == "POST":
+            data = self.body()
+            encoded = self.text(data, "data", limit=28 * 1024 * 1024)
+            mime = self.text(data, "mime", "audio/webm", limit=100)
+            try:
+                audio = base64.b64decode(encoded, validate=True)
+            except Exception:
+                raise RequestError(400, "Некорректная аудиозапись")
+            if not audio or len(audio) > 20 * 1024 * 1024:
+                raise RequestError(413, "Аудиозапись пустая или превышает 20 МБ")
+            suffix = {"audio/webm": ".webm", "audio/wav": ".wav", "audio/mpeg": ".mp3",
+                      "audio/mp4": ".mp4", "audio/ogg": ".ogg", "audio/x-m4a": ".m4a"}.get(mime.split(";")[0], ".webm")
+            try:
+                from .voice import transcribe
+                model_dir = self.server.store.path.parent.parent / "voice_models" / "hf-cache" / "models"
+                result = transcribe(audio, suffix, model_dir)
+            except ImportError:
+                raise RequestError(503, "Модуль распознавания речи не установлен")
+            except Exception as exc:
+                raise RequestError(500, "Ошибка распознавания речи: " + str(exc))
+            self.json(result)
             return
         if path == "/api/memory" and method == "GET":
             if self.headers.get("X-HX-Token") != self.server.token:
