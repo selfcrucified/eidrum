@@ -179,18 +179,44 @@ def restore_backup_bytes(store, payload):
             backups.mkdir(parents=True, exist_ok=True)
             stamp = time.strftime("%Y%m%d-%H%M%S")
             (backups / ("pre-restore-" + stamp + ".zip")).write_bytes(create_backup_bytes(store))
-            for suffix in ("-wal", "-shm"):
-                Path(str(store.path) + suffix).unlink(missing_ok=True)
-            for folder_name in ("attachments", "generated"):
-                target = data_dir / folder_name
-                if target.exists():
-                    shutil.rmtree(target)
-                staged_folder = stage / folder_name
-                if staged_folder.exists():
-                    os.replace(staged_folder, target)
-                else:
-                    target.mkdir(parents=True, exist_ok=True)
-            os.replace(database_path, store.path)
+            rollback = stage / "rollback"
+            rollback.mkdir()
+            moved_folders = []
+            old_database = rollback / store.path.name
+            try:
+                for folder_name in ("attachments", "generated"):
+                    target = data_dir / folder_name
+                    old_target = rollback / folder_name
+                    if target.exists():
+                        os.replace(target, old_target)
+                    moved_folders.append((target, old_target))
+                    staged_folder = stage / folder_name
+                    if staged_folder.exists():
+                        os.replace(staged_folder, target)
+                    else:
+                        target.mkdir(parents=True, exist_ok=True)
+                for suffix in ("-wal", "-shm"):
+                    sidecar = Path(str(store.path) + suffix)
+                    if sidecar.exists():
+                        os.replace(sidecar, rollback / sidecar.name)
+                if store.path.exists():
+                    os.replace(store.path, old_database)
+                os.replace(database_path, store.path)
+            except Exception:
+                if store.path.exists():
+                    store.path.unlink(missing_ok=True)
+                if old_database.exists():
+                    os.replace(old_database, store.path)
+                for suffix in ("-wal", "-shm"):
+                    old_sidecar = rollback / (store.path.name + suffix)
+                    if old_sidecar.exists():
+                        os.replace(old_sidecar, Path(str(store.path) + suffix))
+                for target, old_target in reversed(moved_folders):
+                    if target.exists():
+                        shutil.rmtree(target, ignore_errors=True)
+                    if old_target.exists():
+                        os.replace(old_target, target)
+                raise
     return {"ok": True, "chats": len(store.list_chats()),
             "memories": len(store.list_memories()), "personas": len(store.list_personas())}
 
