@@ -4,11 +4,13 @@ import io
 import json
 import shutil
 import sqlite3
+import subprocess
 import tempfile
 import time
 import zipfile
 import mimetypes
 import os
+import platform
 import re
 import secrets
 import threading
@@ -16,6 +18,7 @@ import uuid
 import zipfile
 import xml.etree.ElementTree as ET
 import urllib.request
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
@@ -338,6 +341,69 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 raise RequestError(500, "Ошибка распознавания речи: " + str(exc))
             self.json(result)
+            return
+        if path == "/api/tools/status" and method == "GET":
+            if self.headers.get("X-HX-Token") != self.server.token:
+                raise RequestError(403, "Запрос не авторизован")
+            try:
+                import psutil
+                memory = psutil.virtual_memory()
+                root_disk = psutil.disk_usage(str(self.server.store.path.parent))
+                network = psutil.net_io_counters()
+                self.json({
+                    "platform": platform.platform(),
+                    "cpu_percent": psutil.cpu_percent(interval=0.15),
+                    "memory": {"total": memory.total, "used": memory.used, "percent": memory.percent},
+                    "disk": {"total": root_disk.total, "used": root_disk.used, "free": root_disk.free,
+                             "percent": root_disk.percent},
+                    "uptime_seconds": int(time.time() - psutil.boot_time()),
+                    "network": {"sent": network.bytes_sent, "received": network.bytes_recv},
+                })
+            except ImportError:
+                raise RequestError(503, "Модуль системной диагностики psutil не установлен")
+            return
+        if path == "/api/tools/processes" and method == "GET":
+            if self.headers.get("X-HX-Token") != self.server.token:
+                raise RequestError(403, "Запрос не авторизован")
+            try:
+                import psutil
+                processes = []
+                for process in psutil.process_iter(["pid", "name", "memory_info"]):
+                    try:
+                        info = process.info
+                        memory = info.get("memory_info")
+                        processes.append({"pid": info["pid"], "name": info.get("name") or "—",
+                                          "memory": memory.rss if memory else 0})
+                    except (psutil.NoSuchProcess, psutil.AccessDenied):
+                        continue
+                processes.sort(key=lambda item: item["memory"], reverse=True)
+                self.json({"processes": processes[:25]})
+            except ImportError:
+                raise RequestError(503, "Модуль системной диагностики psutil не установлен")
+            return
+        if path == "/api/tools/launch" and method == "POST":
+            data = self.body()
+            app = self.text(data, "app", limit=30)
+            allowed_apps = {"notepad": "notepad.exe", "calculator": "calc.exe",
+                            "explorer": "explorer.exe", "task-manager": "taskmgr.exe"}
+            executable = allowed_apps.get(app)
+            if not executable:
+                raise RequestError(400, "Это приложение не входит в разрешённый список")
+            try:
+                subprocess.Popen([executable], shell=False, close_fds=True)
+            except OSError as exc:
+                raise RequestError(503, "Не удалось запустить приложение: " + str(exc))
+            self.json({"ok": True, "app": app})
+            return
+        if path == "/api/tools/open-url" and method == "POST":
+            data = self.body()
+            url = self.text(data, "url", limit=2048).strip()
+            parsed = urlsplit(url)
+            if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
+                raise RequestError(400, "Разрешены только корректные HTTP/HTTPS-адреса")
+            if not webbrowser.open(url):
+                raise RequestError(503, "Windows не подтвердил открытие ссылки")
+            self.json({"ok": True})
             return
         if path == "/api/backup/export" and method == "GET":
             if self.headers.get("X-HX-Token") != self.server.token:
