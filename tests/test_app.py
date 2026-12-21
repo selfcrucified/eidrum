@@ -225,6 +225,52 @@ class Tests(unittest.TestCase):
         self.assertIn("прямые ответы", memories[0]["content"])
         self.assertIn("прямые ответы", self.provider.last_messages[0]["content"])
 
+    def test_backup_export_and_restore_roundtrip(self):
+        import base64
+        import io
+        import zipfile
+        chat = self.create()
+        self.server.store.add_memory("Likes black ice design", "Preferences")
+        self.server.store.add_persona("Analyst", "Be precise.")
+        folder = self.path.parent / "attachments"
+        folder.mkdir(exist_ok=True)
+        attachment = folder / "test.txt"
+        attachment.write_text("backup attachment", encoding="utf-8")
+        self.server.store.add_attachment(chat, "test.txt", "text/plain", attachment, "backup attachment")
+        generated = self.path.parent / "generated"
+        generated.mkdir(exist_ok=True)
+        (generated / "test.png").write_bytes(b"image-data")
+        request = Request(self.server.url + "/api/backup/export",
+                          headers={"X-HX-Token": self.token})
+        with urlopen(request, timeout=10) as response:
+            archive = response.read()
+        with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
+            self.assertIn("database.sqlite3", zipped.namelist())
+            self.assertIn("attachments/" + attachment.name, zipped.namelist())
+            self.assertIn("generated/test.png", zipped.namelist())
+        self.server.store.delete(chat)
+        self.server.store.delete_memory(self.server.store.list_memories()[0]["id"])
+        result = self.call("/api/backup/import", "POST", {"data": base64.b64encode(archive).decode()})
+        self.assertEqual(result["chats"], 1)
+        self.assertEqual(result["memories"], 1)
+        restored = self.server.store.get_attachments(chat, [1])
+        self.assertTrue(Path(restored[0]["path"]).is_file())
+        self.assertEqual(Path(restored[0]["path"]).read_text(encoding="utf-8"), "backup attachment")
+        self.assertEqual((generated / "test.png").read_bytes(), b"image-data")
+
+    def test_backup_restore_rejects_unsafe_archive_paths(self):
+        import base64
+        import io
+        import zipfile
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("../outside.txt", "not allowed")
+            archive.writestr("database.sqlite3", "not a database")
+        with self.assertRaises(HTTPError) as ctx:
+            self.call("/api/backup/import", "POST",
+                      {"data": base64.b64encode(buffer.getvalue()).decode()})
+        self.assertEqual(ctx.exception.code, 400)
+
     def test_persona_profiles_crud_and_default_protection(self):
         profiles = self.server.store.list_personas()
         self.assertEqual(profiles[0]["name"], "HEXAI")
