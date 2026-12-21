@@ -10,10 +10,13 @@ from hxai.server import Server
 from hxai.storage import Store
 
 class FakeProvider(ModelProvider):
+    def __init__(self):
+        self.last_messages = None
     def models(self): return ["mock:8b"]
     def stream(self,model,messages):
-        assert messages[0]["role"]=="system"
-        assert messages[-1]["role"]=="user"
+        self.last_messages = list(messages)
+        assert messages[0]["role"] == "system"
+        assert messages[-1]["role"] == "user"
         yield {"message":{"content":"Привет"},"done":False}
         yield {"message":{"content":"!"},"done":True,"eval_count":2,"eval_duration":1_000_000_000}
 
@@ -21,7 +24,8 @@ class Tests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
         self.path=Path(self.temp.name)/"test.sqlite"
-        self.server=Server(self.path,FakeProvider())
+        self.provider=FakeProvider()
+        self.server=Server(self.path,self.provider)
         self.thread=threading.Thread(target=self.server.serve_forever)
         self.thread.start()
         self.token=self.call("/api/bootstrap")["token"]
@@ -51,6 +55,11 @@ class Tests(unittest.TestCase):
         frames=[json.loads(line) for line in result.splitlines()]
         self.assertEqual(frames[0],{"type":"delta","text":"Привет"})
         self.assertEqual(frames[-1],{"type":"done","tokens_per_second":2.0})
+        # The current user prompt must occur exactly once in model context.
+        self.assertEqual(self.provider.last_messages,[
+            {"role":"system","content":"Прямо"},
+            {"role":"user","content":"Проверка"},
+        ])
         stored=Store(self.path).get(chat)
         self.assertEqual([x["content"] for x in stored["messages"]],["Проверка","Привет!"])
         self.assertEqual(stored["persona"],"Прямо")
