@@ -1,6 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+set "HEXAI_VOSK_MODEL=K:\HEXAI_VOICE\vosk-model-small-ru-0.22"
 if not exist ".venv\Scripts\python.exe" (
   echo HEXAI virtual environment not found.
   echo Create it with: python -m venv .venv
