@@ -1,0 +1,20 @@
+# Changelog
+
+## 0.4.0-dev
+
+- Added user-approved long-term memory suggestions.
+- Added reusable named persona profiles.
+- Added hands-free voice conversation mode with local Vosk transcription and system speech playback.
+- Added local ComfyUI image-to-image generation using uploaded reference images.
+- Added ZIP backup and restore with archive validation, schema migration and rollback-safe data replacement.
+- Added local Windows diagnostics, process listing and explicitly confirmed allowlisted app/link actions.
+- Added optional Ollama native tool-calling agent mode.
+- Added sandboxed read-only agent tools for system status, process inspection, project search, project file reading and safe arithmetic.
+- Added transparent in-chat tool execution traces.
+- Expanded automated tests for backup migration, agent sandboxing and tool-call roundtrips.
+
+## Safety boundaries
+
+- Agent-generated tool calls cannot execute shell commands, write or delete files, install software, alter system settings or access files outside the HEXAI project workspace.
+- Memory suggestions require explicit approval.
+- Backup restore requires user confirmation and creates a pre-restore snapshot.
