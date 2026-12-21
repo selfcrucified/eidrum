@@ -40,6 +40,39 @@ def release_comfyui_memory():
         pass
 
 
+
+def memory_candidates(prompt):
+    """Conservative, non-sensitive candidates; never writes directly to saved memory."""
+    sensitive = re.compile(
+        r"\\b(диабет|инсулин|болезн|диагноз|лекарств|здоров|религи|политическ|партия|"
+        r"сексуальн|ориентац|парол|токен|api.?key|паспорт|банковск|номер карты)\\b",
+        re.IGNORECASE,
+    )
+    if sensitive.search(prompt):
+        return []
+    patterns = [
+        (r"\\bя предпочитаю\\s+(.+)", "Предпочтения", "Пользователь предпочитает"),
+        (r"\\bмне нравится\\s+(.+)", "Предпочтения", "Пользователю нравится"),
+        (r"\\bя люблю\\s+(.+)", "Предпочтения", "Пользователь любит"),
+        (r"\\bя не люблю\\s+(.+)", "Предпочтения", "Пользователь не любит"),
+        (r"\\bмне не нравится\\s+(.+)", "Предпочтения", "Пользователю не нравится"),
+        (r"\\bмне важно\\s+(.+)", "Ценности", "Для пользователя важно"),
+        (r"\\bя работаю\\s+(.+)", "Работа", "Пользователь работает"),
+        (r"\\bмой проект\\s+(.+)", "Проекты", "Проект пользователя"),
+    ]
+    found = []
+    for pattern, category, prefix in patterns:
+        match = re.search(pattern, prompt, re.IGNORECASE)
+        if not match:
+            continue
+        detail = re.split(r"[\\n.!?;]", match.group(1), maxsplit=1)[0].strip(" ,:—-")
+        if 5 <= len(detail) <= 180:
+            found.append((prefix + " " + detail, category))
+        if len(found) >= 2:
+            break
+    return found
+
+
 class RequestError(Exception):
     def __init__(self, status, message):
         super().__init__(message)
@@ -191,7 +224,21 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/memory" and method == "GET":
             if self.headers.get("X-HX-Token") != self.server.token:
                 raise RequestError(403, "Запрос не авторизован")
-            self.json({"memories": self.server.store.list_memories()})
+            self.json({"memories": self.server.store.list_memories(),
+                       "suggestions": self.server.store.list_memory_suggestions()})
+            return
+        suggestion_match = re.fullmatch(r"/api/memory/suggestions/(\\d+)", path)
+        if suggestion_match and method in ("POST", "DELETE"):
+            suggestion_id = int(suggestion_match.group(1))
+            self.body()
+            try:
+                if method == "POST":
+                    self.json(self.server.store.approve_memory_suggestion(suggestion_id))
+                else:
+                    self.server.store.reject_memory_suggestion(suggestion_id)
+                    self.json({"ok": True})
+            except KeyError as exc:
+                raise RequestError(404, str(exc))
             return
         if path == "/api/memory" and method == "POST":
             data = self.body()
