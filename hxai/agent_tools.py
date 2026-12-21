@@ -132,9 +132,14 @@ def execute_agent_tool(name, arguments, project_root):
             import psutil
             memory = psutil.virtual_memory()
             disk = psutil.disk_usage(str(project_root))
+            before = psutil.net_io_counters()
+            time.sleep(0.3)
+            after = psutil.net_io_counters()
             return {"platform": platform.platform(), "cpu_percent": psutil.cpu_percent(interval=0.15),
                     "ram_total": memory.total, "ram_used": memory.used, "ram_percent": memory.percent,
                     "disk_total": disk.total, "disk_free": disk.free, "disk_percent": disk.percent,
+                    "network_sent_bytes_per_second": max(0, after.bytes_sent-before.bytes_sent)/0.3,
+                    "network_received_bytes_per_second": max(0, after.bytes_recv-before.bytes_recv)/0.3,
                     "uptime_seconds": int(time.time()-psutil.boot_time())}
         if name == "list_processes":
             import psutil
