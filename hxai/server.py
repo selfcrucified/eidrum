@@ -39,6 +39,7 @@ class Server(ThreadingHTTPServer):
         self.token = secrets.token_urlsafe(32)
         self.active = set()
         self.guard = threading.Lock()
+        self.gpu_lock = threading.Lock()
         super().__init__(("127.0.0.1", port), Handler)
 
     @property
@@ -142,8 +143,9 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 from .image import generate_image
                 root = self.server.store.path.parent.parent
-                result = generate_image(root, self.server.store.path.parent / "generated",
-                                        prompt, negative, width, height, steps)
+                with self.server.gpu_lock:
+                    result = generate_image(root, self.server.store.path.parent / "generated",
+                                            prompt, negative, width, height, steps)
             except Exception as exc:
                 raise RequestError(503, "Генерация изображений: " + str(exc))
             self.json(result)
@@ -297,6 +299,7 @@ class Handler(BaseHTTPRequestHandler):
         if not model:
             raise RequestError(400, "Выбери модель")
         self.server.acquire(chat_id)
+        self.server.gpu_lock.acquire()
         response_started = False
         chunks = []
         try:
@@ -390,6 +393,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.store.append(chat_id, "assistant", "".join(chunks))
             finally:
                 self.server.release(chat_id)
+                self.server.gpu_lock.release()
 
     def dispatch(self, method):
         try:
