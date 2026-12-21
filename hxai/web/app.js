@@ -239,6 +239,36 @@ async function searchHistory(query){
   }catch(e){notice(e.message);}
 }
 $("history-search").oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>searchHistory($("history-search").value),180);};
+
+async function renderMemory(){
+  const data=await api("/api/memory");
+  const list=$("memory-list");list.replaceChildren();
+  if(!data.memories.length){const empty=document.createElement("p");empty.className="memory-empty";empty.textContent="Память пока пуста. Добавь важные факты вручную.";list.append(empty);return;}
+  for(const item of data.memories){
+    const row=document.createElement("div");row.className="memory-item";
+    const category=document.createElement("span");category.className="memory-category";category.textContent=item.category;
+    const content=document.createElement("p");content.textContent=item.content;
+    const actions=document.createElement("div");actions.className="memory-actions";
+    const edit=document.createElement("button");edit.type="button";edit.textContent="Изменить";
+    edit.onclick=async()=>{
+      const next=prompt("Изменить факт:",item.content);if(next===null||!next.trim())return;
+      const nextCategory=prompt("Категория:",item.category);if(nextCategory===null)return;
+      try{await api("/api/memory/"+item.id,"PATCH",{content:next.trim(),category:nextCategory.trim()||"Общее"});await renderMemory();}
+      catch(e){notice(e.message);}
+    };
+    const remove=document.createElement("button");remove.type="button";remove.className="memory-remove";remove.textContent="Удалить";
+    remove.onclick=async()=>{if(!confirm("Удалить этот факт из памяти?"))return;try{await api("/api/memory/"+item.id,"DELETE",{});await renderMemory();}catch(e){notice(e.message);}};
+    actions.append(edit,remove);row.append(category,content,actions);list.append(row);
+  }
+}
+$("memory-open").onclick=async()=>{try{await renderMemory();$("memory-dialog").showModal();}catch(e){notice(e.message);}};
+$("memory-close").onclick=()=>$("memory-dialog").close();
+$("memory-add").onclick=async()=>{
+  const content=$("memory-content").value.trim(),category=$("memory-category").value.trim()||"Общее";
+  if(!content){notice("Сначала напиши, что нужно запомнить.");return;}
+  try{await api("/api/memory","POST",{content,category});$("memory-content").value="";await renderMemory();notice("Факт сохранён в локальной памяти.");}
+  catch(e){notice(e.message);}
+};
 $("new").onclick=newChat;
 $("refresh").onclick=refreshModels;
 $("toggle").onclick=()=>$("sidebar").classList.toggle("open");
