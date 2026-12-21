@@ -53,10 +53,20 @@
   </div>
   <dialog id="persona-dialog">
     <form id="persona-form" method="dialog">
-      <header class="dialog-header"><h2>Характер</h2><button id="close-settings" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
-      <label for="persona">Системная инструкция для этого чата</label>
+      <header class="dialog-header"><h2>Персонажи HEXAI</h2><button id="close-settings" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
+      <label for="persona-profile">Сохранённые персонажи</label>
+      <select id="persona-profile"></select>
+      <label for="persona-name">Название персонажа</label>
+      <input id="persona-name" maxlength="40" placeholder="Например: Аналитик">
+      <label for="persona">Характер и системная инструкция</label>
       <textarea id="persona" rows="8"></textarea>
-      <div class="dialog-actions"><button id="default-persona" type="button" class="secondary">Сбросить</button><button type="submit" class="primary">Сохранить</button></div>
+      <div class="persona-actions">
+        <button id="default-persona" type="button" class="secondary">Сбросить</button>
+        <button id="persona-delete" type="button" class="secondary">Удалить профиль</button>
+        <button id="persona-save" type="button" class="secondary">Сохранить профиль</button>
+        <button id="persona-apply" type="button" class="primary">Применить к чату</button>
+      </div>
+      <p class="memory-help">Профили сохраняются локально. Изменение профиля не переписывает уже существующие чаты, пока ты явно не применишь его.</p>
     </form>
   </dialog>
   <dialog id="image-dialog">
