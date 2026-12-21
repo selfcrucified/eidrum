@@ -54,6 +54,28 @@ def ensure_server(root):
     raise RuntimeError("ComfyUI не запустился за 3 минуты")
 
 
+
+def _unload_ollama_models():
+    try:
+        running = json.loads(_request_ollama("/api/ps")).get("models", [])
+    except Exception:
+        return
+    for model in running:
+        name = model.get("name")
+        if name:
+            try:
+                _request_ollama("/api/generate", {"model": name, "prompt": "", "stream": False, "keep_alive": 0})
+            except Exception:
+                pass
+
+
+def _request_ollama(path, payload=None):
+    data = None if payload is None else json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request("http://127.0.0.1:11434" + path, data=data,
+                                    headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return response.read()
+
 def generate_image(root, output_dir, prompt, negative="", width=512, height=512, steps=20):
     root = Path(root)
     comfy = root / "tools" / "ComfyUI"
@@ -62,6 +84,7 @@ def generate_image(root, output_dir, prompt, negative="", width=512, height=512,
     if not checkpoints:
         raise RuntimeError("Не установлена локальная модель изображений в ComfyUI/models/checkpoints")
     checkpoint = checkpoints[0].name
+    _unload_ollama_models()
     ensure_server(root)
     client_id = uuid.uuid4().hex
     workflow = {
