@@ -43,7 +43,7 @@ Chat history, memories, attachments and generated images are stored locally unde
 - PDF text extraction via pypdf; DOCX text extraction via the standard library.
 - Offline Russian speech-to-text via Vosk small model.
 - Local system speech playback through Windows/WebView speech synthesis.
-- ComfyUI integration for local image generation. Install a checkpoint in `tools/ComfyUI/models/checkpoints/` to enable it.
+- ComfyUI local image generation with the installed `DreamShaper8_pruned.safetensors` checkpoint (512–768 px, 5–30 steps).
 - Black Ice interface.
 
 ## Local model setup
@@ -52,7 +52,7 @@ Ollama models can be stored outside the repository by setting `OLLAMA_MODELS`. K
 
 For Russian dictation, the Vosk model is stored under `voice_models/vosk/`. On Windows, if the project path contains non-ASCII characters, configure `HEXAI_VOSK_MODEL` to an ASCII path to the model. The bundled launcher uses `K:\HEXAI_VOICE\vosk-model-small-ru-0.22`.
 
-For image generation, ComfyUI runs locally on `127.0.0.1:8188`. A compatible checkpoint must be installed manually in its `models/checkpoints` folder. The generator is disabled until a checkpoint is present.
+For image generation, ComfyUI runs locally on `127.0.0.1:8188`. The installed checkpoint is `DreamShaper8_pruned.safetensors` in `models/checkpoints`. The local checkpoint is kept outside Git because of its size. ComfyUI uses the RTX 3060 Ti CUDA runtime; Ollama and ComfyUI inference are serialized to avoid competing for 8 GB of VRAM.
 
 ## Tests
 
