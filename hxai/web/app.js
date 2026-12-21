@@ -312,6 +312,7 @@ async function renderMemory(){
   }
 }
 
+$("image-strength").oninput=()=>$("image-strength-value").textContent=$("image-strength").value+"%";
 $("image-open").onclick=()=>$("image-dialog").showModal();
 $("image-close").onclick=()=>$("image-dialog").close();
 $("image-generate").onclick=async()=>{
@@ -321,15 +322,20 @@ $("image-generate").onclick=async()=>{
   $("image-status").textContent="Запускаю локальный генератор. Первый запуск может занять несколько минут.";
   $("image-result").replaceChildren();
   try{
+    const referenceFile=$("image-reference").files?.[0]||null;
+    if(referenceFile&&referenceFile.size>8*1024*1024)throw new Error("Референс больше 8 МБ.");
+    const referenceData=referenceFile?await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]);reader.onerror=()=>reject(new Error("Не удалось прочитать референс"));reader.readAsDataURL(referenceFile);}):"";
     const result=await api("/api/image/generate","POST",{
       prompt,negative:$("image-negative").value,
       width:Number($("image-width").value),height:Number($("image-height").value),
-      steps:Number($("image-steps").value)
+      steps:Number($("image-steps").value),reference:referenceData,
+      reference_extension:referenceFile?"."+referenceFile.name.split(".").pop().toLowerCase():".png",
+      denoise:Number($("image-strength").value)/100
     });
     const img=document.createElement("img");img.alt="Изображение, созданное HEXAI";img.src="data:image/png;base64,"+result.data;
     const info=document.createElement("div");info.className="image-info";info.textContent=result.model+" · "+result.width+"×"+result.height;
     const download=document.createElement("a");download.className="image-download";download.textContent="Сохранить PNG";download.href=img.src;download.download="HEXAI-"+result.filename;
-    $("image-result").append(img,info,download);$("image-status").textContent="Готово. Файл сохранён локально.";
+    $("image-result").append(img,info,download);$("image-status").textContent=result.used_reference?"Готово. Референс обработан, результат сохранён локально.":"Готово. Файл сохранён локально.";
   }catch(e){$("image-status").textContent=e.message;}
   finally{button.disabled=false;button.textContent="Создать";}
 };
