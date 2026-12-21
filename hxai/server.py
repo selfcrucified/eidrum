@@ -221,6 +221,44 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(500, "Ошибка распознавания речи: " + str(exc))
             self.json(result)
             return
+        if path == "/api/personas" and method == "GET":
+            if self.headers.get("X-HX-Token") != self.server.token:
+                raise RequestError(403, "Запрос не авторизован")
+            self.json({"personas": self.server.store.list_personas()})
+            return
+        if path == "/api/personas" and method == "POST":
+            data = self.body()
+            name = self.text(data, "name", limit=40).strip()
+            persona = self.text(data, "persona", limit=12000).strip()
+            if not name or not persona:
+                raise RequestError(400, "Нужно указать имя и инструкцию персонажа")
+            try:
+                self.json(self.server.store.add_persona(name, persona), 201)
+            except ValueError as exc:
+                raise RequestError(409, str(exc))
+            return
+        persona_match = re.fullmatch(r"/api/personas/(\d+)", path)
+        if persona_match and method in ("PATCH", "DELETE"):
+            persona_id = int(persona_match.group(1))
+            data = self.body()
+            try:
+                if method == "DELETE":
+                    self.server.store.delete_persona(persona_id)
+                    self.json({"ok": True})
+                else:
+                    updates = {}
+                    if "name" in data:
+                        updates["name"] = self.text(data, "name", limit=40).strip()
+                    if "persona" in data:
+                        updates["persona"] = self.text(data, "persona", limit=12000).strip()
+                    if not updates or any(not value for value in updates.values()):
+                        raise RequestError(400, "Поля персонажа не могут быть пустыми")
+                    self.json(self.server.store.update_persona(persona_id, **updates))
+            except KeyError as exc:
+                raise RequestError(404, str(exc))
+            except ValueError as exc:
+                raise RequestError(409, str(exc))
+            return
         if path == "/api/memory" and method == "GET":
             if self.headers.get("X-HX-Token") != self.server.token:
                 raise RequestError(403, "Запрос не авторизован")
