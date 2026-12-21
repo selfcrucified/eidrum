@@ -179,6 +179,16 @@ class Tests(unittest.TestCase):
         self.assertEqual(result["text"], "Привет, HEXAI")
         mocked.assert_called_once()
 
+    def test_explicit_remember_command(self):
+        chat = self.create()
+        self.call("/api/chats/" + chat + "/send", "POST",
+                  {"message": "Запомни: предпочитаю прямые ответы без канцелярита",
+                   "model": "mock:8b"}, raw=True)
+        memories = self.server.store.list_memories()
+        self.assertEqual(len(memories), 1)
+        self.assertIn("прямые ответы", memories[0]["content"])
+        self.assertIn("прямые ответы", self.provider.last_messages[0]["content"])
+
     def test_memory_api_auth_and_validation(self):
         request = Request(self.server.url + "/api/memory",
                           headers={"X-HX-Token": self.token})
