@@ -17,7 +17,7 @@ async function api(path,method="GET",body) {
 function controls(){
   $("new").disabled=busy;
   $("attach").disabled=busy||!online||!models.length;
-  $("voice-record").disabled=busy||!online;
+  $("voice-record").disabled=busy;
   $("settings").disabled=busy||!current;
   $("models").disabled=busy||!models.length;
   $("prompt").disabled=busy||!online||!models.length;
