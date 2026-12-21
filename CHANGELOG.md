@@ -11,6 +11,8 @@
 - Added optional Ollama native tool-calling agent mode.
 - Added sandboxed read-only agent tools for system status, process inspection, project search, project file reading and safe arithmetic.
 - Added transparent in-chat tool execution traces.
+- Added isolated agent workspace artifact creation for new Markdown, text, JSON and CSV files; existing files and source code cannot be overwritten.
+- Included the agent workspace in ZIP backup and restore.
 - Expanded automated tests for backup migration, agent sandboxing and tool-call roundtrips.
 
 ## Safety boundaries
