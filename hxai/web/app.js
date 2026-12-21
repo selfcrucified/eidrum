@@ -337,7 +337,7 @@ async function refreshLocalTools(){
       ["ОЗУ",formatBytes(data.memory.used)+" / "+formatBytes(data.memory.total)+" · "+data.memory.percent+"%"],
       ["Диск",formatBytes(data.disk.free)+" свободно из "+formatBytes(data.disk.total)],
       ["Аптайм",days+" дн. "+hours+" ч."],
-      ["Сеть", "↑ "+formatBytes(data.network.sent)+" · ↓ "+formatBytes(data.network.received)]
+      ["Сеть", "↑ "+(data.network.sent_bytes_per_second*8/1000000).toFixed(2)+" Мбит/с · ↓ "+(data.network.received_bytes_per_second*8/1000000).toFixed(2)+" Мбит/с"]
     ];
     for(const [label,value] of values){const row=document.createElement("div");row.className="tools-stat";const a=document.createElement("span");a.textContent=label;const b=document.createElement("strong");b.textContent=value;row.append(a,b);$("tools-status").append(row);}
     const processes=await api("/api/tools/processes");
