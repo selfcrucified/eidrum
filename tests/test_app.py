@@ -405,6 +405,28 @@ class Tests(unittest.TestCase):
         finally:
             self.server.active.discard("busy-chat")
 
+    def test_backup_list_and_download_api(self):
+        import zipfile
+        folder = self.path.parent / "backups"
+        folder.mkdir(exist_ok=True)
+        archive = folder / "auto-test.zip"
+        with zipfile.ZipFile(archive, "w") as zipped:
+            zipped.writestr("database.sqlite3", b"test")
+        request = Request(self.server.url + "/api/backup/list",
+                          headers={"X-HX-Token": self.token})
+        with urlopen(request, timeout=10) as response:
+            listing = json.loads(response.read())
+        self.assertIn("auto-test.zip", [item["name"] for item in listing["files"]])
+        request = Request(self.server.url + "/api/backup/download/auto-test.zip",
+                          headers={"X-HX-Token": self.token})
+        with urlopen(request, timeout=10) as response:
+            downloaded = response.read()
+        self.assertEqual(downloaded, archive.read_bytes())
+        request = Request(self.server.url + "/api/backup/download/auto-test.zip")
+        with self.assertRaises(HTTPError) as ctx:
+            urlopen(request)
+        self.assertEqual(ctx.exception.code, 403)
+
     def test_backup_export_and_restore_roundtrip(self):
         import base64
         import io
