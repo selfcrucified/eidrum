@@ -28,13 +28,17 @@ Chat history, memories, attachments and generated images are stored locally unde
 - Uploaded files and conversations remain in the local data directory.
 - Chat history search and saved memory are local SQLite operations.
 - No shell commands are executed from model output.
+- Read-only local system diagnostics and process listing via psutil.
+- Explicitly confirmed allowlisted Windows app launching and HTTP/HTTPS link opening.
+- ZIP backup and restore for chat history, memory, personas, attachments and generated images; restore validates the archive and creates a pre-restore snapshot.
 
 ## Features
 
 - Local Ollama adapter with streaming responses and model selection.
 - SQLite chat history and authenticated loopback API.
 - Per-chat system persona.
-- Editable long-term memory, shared across chats; explicit `Запомни:` messages can save facts.
+- Editable long-term memory, shared across chats; conservative non-sensitive suggestions require explicit approval; `Запомни:` is an explicit immediate-save command.
+- Reusable named character/persona profiles with create, edit, delete, and per-chat application.
 - Safe Markdown rendering, inline formatting, lists, links and syntax-coloured code blocks.
 - Code copy controls.
 - Search through chat titles and message content.
@@ -42,6 +46,7 @@ Chat history, memories, attachments and generated images are stored locally unde
 - Image attachments are passed to vision-capable Ollama models such as Qwen2.5-VL.
 - PDF text extraction via pypdf; DOCX text extraction via the standard library.
 - Offline Russian speech-to-text via Vosk small model.
+- Hands-free voice conversation mode with silence detection, automatic turn-taking, and local system-voice playback.
 - Local system speech playback through Windows/WebView speech synthesis.
 - ComfyUI local image generation with the installed `DreamShaper8_pruned.safetensors` checkpoint (512–768 px, 5–30 steps).
 - Black Ice interface.
@@ -65,7 +70,8 @@ node --check hxai/web/app.js
 ## Current limitations
 
 - Automatic memory extraction is explicit-command based; HEXAI does not silently store arbitrary conversation details.
-- Image generation requires a separately downloaded checkpoint; ComfyUI runtime is installed but no checkpoint is bundled.
+- Image generation requires the separately downloaded local checkpoint; the checkpoint is not bundled in Git.
+- Hands-free voice mode depends on microphone permissions and an available local Ollama model.
 - The current Vosk Russian model is compact and may be less accurate than larger speech models.
 - Voice playback uses local system voices available to WebView.
 - PDF text extraction does not perform OCR on scanned pages.
