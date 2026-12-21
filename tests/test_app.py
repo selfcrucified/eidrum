@@ -342,6 +342,28 @@ class Tests(unittest.TestCase):
         self.assertIn("прямые ответы", memories[0]["content"])
         self.assertIn("прямые ответы", self.provider.last_messages[0]["content"])
 
+    def test_agent_workspace_api_lists_and_reads_artifacts(self):
+        from hxai.agent_tools import execute_agent_tool
+        root = self.path.parent.parent
+        created = execute_agent_tool("create_workspace_file",
+                                     {"filename": "api-report.md", "content": "# API report"},
+                                     root)
+        self.assertTrue(created["created"])
+        request = Request(self.server.url + "/api/workspace",
+                          headers={"X-HX-Token": self.token})
+        with urlopen(request, timeout=10) as response:
+            listing = json.loads(response.read())
+        self.assertIn("api-report.md", [item["name"] for item in listing["files"]])
+        request = Request(self.server.url + "/api/workspace/api-report.md",
+                          headers={"X-HX-Token": self.token})
+        with urlopen(request, timeout=10) as response:
+            detail = json.loads(response.read())
+        self.assertEqual(detail["content"], "# API report")
+        request = Request(self.server.url + "/api/workspace/api-report.md")
+        with self.assertRaises(HTTPError) as ctx:
+            urlopen(request)
+        self.assertEqual(ctx.exception.code, 403)
+
     def test_local_tools_status_and_processes(self):
         try:
             import psutil
