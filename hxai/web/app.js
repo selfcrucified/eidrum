@@ -376,6 +376,76 @@ async function toggleRecording(){
     recorder.start();$("voice-record").textContent="■ Стоп";$("voice-record").classList.add("recording");notice("Запись идёт… Нажми «Стоп», когда закончишь.");
   }catch(e){notice("Нет доступа к микрофону: "+e.message);}
 }
+
+let voiceModeActive=false,voiceModeStream=null,voiceModeContext=null,voiceModeAnalyser=null,voiceModeTimer=null,voiceModeRecorder=null,voiceModeChunks=[],voiceModeHeard=false,voiceModeSilenceAt=0,voiceModeStartedAt=0;
+function voiceModeCleanup(){
+  voiceModeActive=false;
+  if(voiceModeTimer){clearInterval(voiceModeTimer);voiceModeTimer=null;}
+  if(voiceModeRecorder&&voiceModeRecorder.state!=="inactive")try{voiceModeRecorder.stop();}catch(e){}
+  voiceModeRecorder=null;
+  if(voiceModeStream){voiceModeStream.getTracks().forEach(track=>track.stop());voiceModeStream=null;}
+  if(voiceModeContext){voiceModeContext.close().catch(()=>{});voiceModeContext=null;}
+  if("speechSynthesis" in window)speechSynthesis.cancel();
+  $("voice-mode").textContent="◉ Диалог";$("voice-mode").classList.remove("recording");
+}
+function voiceModeStartSegment(){
+  if(!voiceModeActive||busy||!voiceModeStream)return;
+  try{
+    const mime=MediaRecorder.isTypeSupported("audio/webm;codecs=opus")?"audio/webm;codecs=opus":"audio/webm";
+    voiceModeRecorder=new MediaRecorder(voiceModeStream,{mimeType:mime});voiceModeChunks=[];voiceModeHeard=false;voiceModeSilenceAt=0;voiceModeStartedAt=Date.now();
+    voiceModeRecorder.ondataavailable=e=>{if(e.data.size)voiceModeChunks.push(e.data);};
+    voiceModeRecorder.onstop=async()=>{
+      if(!voiceModeActive)return;
+      const blob=new Blob(voiceModeChunks,{type:voiceModeRecorder?.mimeType||"audio/webm"});
+      try{
+        if(voiceModeHeard&&blob.size){
+          const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]);reader.onerror=()=>reject(new Error("Не удалось прочитать аудио"));reader.readAsDataURL(blob);});
+          notice("Распознаю речь локально…");
+          const result=await api("/api/voice/transcribe","POST",{data,mime:blob.type||"audio/webm"});
+          if(result.text&&voiceModeActive){
+            $("prompt").value=result.text;notice("Распознано: "+result.text);await send();
+            if(voiceModeActive){
+              const reply=current?.messages?.slice().reverse().find(item=>item.role==="assistant")?.content||"";
+              if(reply&&"speechSynthesis" in window){
+                const utterance=new SpeechSynthesisUtterance(reply);utterance.lang="ru-RU";
+                const voice=speechSynthesis.getVoices().find(item=>item.lang.toLowerCase().startsWith("ru"));if(voice)utterance.voice=voice;
+                utterance.onend=()=>{if(voiceModeActive){notice("Слушаю…");voiceModeStartSegment();}};
+                utterance.onerror=()=>{if(voiceModeActive)voiceModeStartSegment();};
+                speechSynthesis.speak(utterance);notice("Озвучиваю ответ…");return;
+              }
+            }
+          }
+        }
+      }catch(e){notice("Голосовой режим: "+e.message);}
+      if(voiceModeActive)voiceModeStartSegment();
+    };
+    voiceModeRecorder.start(200);$("voice-mode").textContent="■ Стоп";$("voice-mode").classList.add("recording");notice("Слушаю…");
+  }catch(e){notice("Не удалось начать запись: "+e.message);voiceModeCleanup();}
+}
+async function toggleVoiceMode(){
+  if(voiceModeActive){voiceModeCleanup();notice("Голосовой диалог остановлен.");return;}
+  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){notice("Запись с микрофона не поддерживается.");return;}
+  try{
+    voiceModeStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+    voiceModeContext=new AudioContext();voiceModeAnalyser=voiceModeContext.createAnalyser();voiceModeAnalyser.fftSize=1024;
+    voiceModeContext.createMediaStreamSource(voiceModeStream).connect(voiceModeAnalyser);
+    voiceModeActive=true;voiceModeStartSegment();
+    const samples=new Uint8Array(voiceModeAnalyser.fftSize);
+    voiceModeTimer=setInterval(()=>{
+      if(!voiceModeActive||!voiceModeRecorder||voiceModeRecorder.state!=="recording")return;
+      voiceModeAnalyser.getByteTimeDomainData(samples);
+      let sum=0;for(const value of samples){const n=(value-128)/128;sum+=n*n;}
+      const rms=Math.sqrt(sum/samples.length),now=Date.now();
+      if(rms>0.018){voiceModeHeard=true;voiceModeSilenceAt=0;}
+      else if(voiceModeHeard&&!voiceModeSilenceAt)voiceModeSilenceAt=now;
+      if((voiceModeHeard&&voiceModeSilenceAt&&now-voiceModeSilenceAt>1100)||now-voiceModeStartedAt>15000){
+        if(voiceModeRecorder.state==="recording")voiceModeRecorder.stop();
+      }
+    },100);
+  }catch(e){voiceModeCleanup();notice("Нет доступа к микрофону: "+e.message);}
+}
+$("voice-mode").onclick=toggleVoiceMode;
+
 $("voice-record").onclick=toggleRecording;
 $("attach").onclick=()=>$("file-input").click();
 $("file-input").onchange=()=>{
