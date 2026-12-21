@@ -147,21 +147,6 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(503, "Генерация изображений: " + str(exc))
             self.json(result)
             return
-        if path == "/api/voice/speak" and method == "POST":
-            data = self.body()
-            text = self.text(data, "text", limit=5000).strip()
-            if not text:
-                raise RequestError(400, "Нет текста для озвучивания")
-            model_path = self.server.store.path.parent.parent / "voice_models" / "piper" / "ru_RU-irina-medium.onnx"
-            if not model_path.is_file():
-                raise RequestError(503, "Локальный голос Piper ещё не установлен")
-            try:
-                from .voice import synthesize
-                audio = synthesize(text, model_path)
-            except Exception as exc:
-                raise RequestError(500, "Ошибка синтеза речи: " + str(exc))
-            self.json({"audio": base64.b64encode(audio).decode("ascii"), "mime": "audio/wav"})
-            return
         if path == "/api/voice/transcribe" and method == "POST":
             data = self.body()
             encoded = self.text(data, "data", limit=28 * 1024 * 1024)
@@ -176,7 +161,7 @@ class Handler(BaseHTTPRequestHandler):
                       "audio/mp4": ".mp4", "audio/ogg": ".ogg", "audio/x-m4a": ".m4a"}.get(mime.split(";")[0], ".webm")
             try:
                 from .voice import transcribe
-                model_dir = self.server.store.path.parent.parent / "voice_models" / "hf-cache" / "models"
+                model_dir = self.server.store.path.parent.parent / "voice_models" / "vosk" / "vosk-model-small-ru-0.22"
                 result = transcribe(audio, suffix, model_dir)
             except ImportError:
                 raise RequestError(503, "Модуль распознавания речи не установлен")
