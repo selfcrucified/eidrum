@@ -192,6 +192,46 @@ class Store:
             )]
 
 
+
+    def list_personas(self):
+        with self.connect() as db:
+            return [dict(row) for row in db.execute(
+                "SELECT id,name,persona,created,updated FROM persona_profiles ORDER BY id"
+            )]
+
+    def add_persona(self, name, persona):
+        now = time.time()
+        with self.connect() as db:
+            try:
+                cursor = db.execute(
+                    "INSERT INTO persona_profiles(name,persona,created,updated) VALUES(?,?,?,?)",
+                    (name.strip(), persona.strip(), now, now),
+                )
+            except sqlite3.IntegrityError:
+                raise ValueError("Персонаж с таким именем уже существует")
+            persona_id = cursor.lastrowid
+        return next(item for item in self.list_personas() if item["id"] == persona_id)
+
+    def update_persona(self, persona_id, name=None, persona=None):
+        with self.connect() as db:
+            if db.execute("SELECT id FROM persona_profiles WHERE id=?", (persona_id,)).fetchone() is None:
+                raise KeyError("Персонаж не найден")
+            fields = [(key, value.strip()) for key, value in (("name", name), ("persona", persona)) if value is not None]
+            if fields:
+                try:
+                    db.execute("UPDATE persona_profiles SET " + ",".join(key + "=?" for key, _ in fields) +
+                               ",updated=? WHERE id=?", [value for _, value in fields] + [time.time(), persona_id])
+                except sqlite3.IntegrityError:
+                    raise ValueError("Персонаж с таким именем уже существует")
+        return next(item for item in self.list_personas() if item["id"] == persona_id)
+
+    def delete_persona(self, persona_id):
+        if persona_id == 1:
+            raise ValueError("Базовый персонаж HEXAI защищён от удаления")
+        with self.connect() as db:
+            if not db.execute("DELETE FROM persona_profiles WHERE id=?", (persona_id,)).rowcount:
+                raise KeyError("Персонаж не найден")
+
     def list_memory_suggestions(self):
         with self.connect() as db:
             return [dict(row) for row in db.execute(
