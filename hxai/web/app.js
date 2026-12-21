@@ -430,6 +430,7 @@ function voiceModeStartSegment(){
 }
 async function toggleVoiceMode(){
   if(voiceModeActive){voiceModeCleanup();notice("Голосовой диалог остановлен.");return;}
+  if(!online){notice("Для голосового диалога нужна запущенная локальная модель Ollama.");return;}
   if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){notice("Запись с микрофона не поддерживается.");return;}
   try{
     voiceModeStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
