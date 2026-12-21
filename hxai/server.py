@@ -124,6 +124,29 @@ class Handler(BaseHTTPRequestHandler):
             return
 
 
+
+        if path == "/api/image/generate" and method == "POST":
+            data = self.body()
+            prompt = self.text(data, "prompt", limit=5000).strip()
+            negative = self.text(data, "negative", limit=2000).strip()
+            width = data.get("width", 512)
+            height = data.get("height", 512)
+            steps = data.get("steps", 20)
+            if not prompt:
+                raise RequestError(400, "Опиши изображение")
+            if width not in (512, 640, 768) or height not in (512, 640, 768):
+                raise RequestError(400, "Разрешение должно быть 512, 640 или 768")
+            if not isinstance(steps, int) or not 5 <= steps <= 30:
+                raise RequestError(400, "Количество шагов должно быть от 5 до 30")
+            try:
+                from .image import generate_image
+                root = self.server.store.path.parent.parent
+                result = generate_image(root, self.server.store.path.parent / "generated",
+                                        prompt, negative, width, height, steps)
+            except Exception as exc:
+                raise RequestError(503, "Генерация изображений: " + str(exc))
+            self.json(result)
+            return
         if path == "/api/voice/speak" and method == "POST":
             data = self.body()
             text = self.text(data, "text", limit=5000).strip()
