@@ -4,7 +4,7 @@ let token="", defaultPersona="", chats=[], current=null, models=[], online=false
 const hint="Enter — отправить · Shift+Enter — новая строка";
 function notice(text=""){ $("notice").textContent=text; }
 async function api(path,method="GET",body) {
-  const options={method};
+  const options={method,headers:{"X-HX-Token":token}};
   if(method!=="GET") {
     options.headers={"Content-Type":"application/json","X-HX-Token":token};
     options.body=JSON.stringify(body??{});
@@ -225,7 +225,7 @@ async function searchHistory(query){
   const q=query.trim();
   if(!q){$("search-results").hidden=true;$("chats").hidden=false;$("search-results").replaceChildren();return;}
   try{
-    const response=await fetch("/api/search?q="+encodeURIComponent(q),{headers:{"Origin":location.origin,"X-HX-Token":token}});
+    const response=await fetch("/api/search?q="+encodeURIComponent(q),{headers:{"X-HX-Token":token}});
     const data=await response.json();
     if(!response.ok)throw new Error(data.error||"Ошибка поиска");
     const box=$("search-results");box.replaceChildren();$("chats").hidden=true;box.hidden=false;
