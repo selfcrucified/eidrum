@@ -56,16 +56,13 @@ class SearchThenReadProvider(FakeProvider):
     def stream(self, model, messages, tools=None):
         self.last_messages = list(messages)
         self.calls += 1
-        if self.calls == 1:
-            yield {"message": {"content": "", "tool_calls": [
-                {"function": {"name": "search_project_files", "arguments": {"query": "CHAT_ROUTE"}}}
-            ]}, "done": True}
-        else:
-            read_result = next(item for item in messages
-                               if item.get("tool_name") == "read_project_file")
-            self.read_content = json.loads(read_result["content"])["content"]
-            yield {"message": {"content": "Файл прочитан."}, "done": False}
-            yield {"message": {"content": ""}, "done": True}
+        read_result = next(item for item in messages
+                           if item.get("tool_name") == "read_project_file")
+        self.read_content = json.loads(read_result["content"])["content"]
+        yield {"message": {"content": "Файл прочитан."}, "done": False}
+        yield {"message": {"content": ""}, "done": True}
+
+
 
 
 class Tests(unittest.TestCase):
@@ -147,6 +144,7 @@ class Tests(unittest.TestCase):
         names = [frame["name"] for frame in frames if frame["type"] == "tool"]
         self.assertEqual(names, ["search_project_files", "read_project_file"])
         self.assertIn("CHAT_ROUTE = re.compile", self.server.provider.read_content)
+        self.assertEqual(self.server.provider.calls, 1)
         self.assertTrue(any(frame["type"] == "done" for frame in frames))
 
     def test_api_roundtrip(self):
