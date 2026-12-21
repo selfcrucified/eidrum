@@ -123,6 +123,22 @@ class Handler(BaseHTTPRequestHandler):
             self.json({"token": self.server.token, "default_persona": DEFAULT_PERSONA, "chats": self.server.store.list_chats()})
             return
 
+
+        if path == "/api/voice/speak" and method == "POST":
+            data = self.body()
+            text = self.text(data, "text", limit=5000).strip()
+            if not text:
+                raise RequestError(400, "Нет текста для озвучивания")
+            model_path = self.server.store.path.parent.parent / "voice_models" / "piper" / "ru_RU-irina-medium.onnx"
+            if not model_path.is_file():
+                raise RequestError(503, "Локальный голос Piper ещё не установлен")
+            try:
+                from .voice import synthesize
+                audio = synthesize(text, model_path)
+            except Exception as exc:
+                raise RequestError(500, "Ошибка синтеза речи: " + str(exc))
+            self.json({"audio": base64.b64encode(audio).decode("ascii"), "mime": "audio/wav"})
+            return
         if path == "/api/voice/transcribe" and method == "POST":
             data = self.body()
             encoded = self.text(data, "data", limit=28 * 1024 * 1024)
