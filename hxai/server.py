@@ -2,6 +2,7 @@
 import base64
 import json
 import mimetypes
+import os
 import re
 import secrets
 import threading
@@ -161,7 +162,7 @@ class Handler(BaseHTTPRequestHandler):
                       "audio/mp4": ".mp4", "audio/ogg": ".ogg", "audio/x-m4a": ".m4a"}.get(mime.split(";")[0], ".webm")
             try:
                 from .voice import transcribe
-                model_dir = self.server.store.path.parent.parent / "voice_models" / "vosk" / "vosk-model-small-ru-0.22"
+                model_dir = Path(os.environ.get("HEXAI_VOSK_MODEL", str(self.server.store.path.parent.parent / "voice_models" / "vosk" / "vosk-model-small-ru-0.22")))
                 result = transcribe(audio, suffix, model_dir)
             except ImportError:
                 raise RequestError(503, "Модуль распознавания речи не установлен")
