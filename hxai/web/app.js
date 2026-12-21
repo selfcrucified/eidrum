@@ -276,8 +276,24 @@ $("history-search").oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeou
 
 async function renderMemory(){
   const data=await api("/api/memory");
+  const suggestions=$("memory-suggestions");suggestions.replaceChildren();
+  if(!data.suggestions?.length){
+    const empty=document.createElement("p");empty.className="memory-empty";empty.textContent="Новых предложений нет.";suggestions.append(empty);
+  }else{
+    for(const item of data.suggestions){
+      const row=document.createElement("div");row.className="memory-item memory-suggestion";
+      const category=document.createElement("span");category.className="memory-category";category.textContent=item.category;
+      const content=document.createElement("p");content.textContent=item.content;
+      const actions=document.createElement("div");actions.className="memory-actions";
+      const approve=document.createElement("button");approve.type="button";approve.className="memory-approve";approve.textContent="Сохранить";
+      approve.onclick=async()=>{try{await api("/api/memory/suggestions/"+item.id,"POST",{});await renderMemory();notice("Факт добавлен в память.");}catch(e){notice(e.message);}};
+      const reject=document.createElement("button");reject.type="button";reject.className="memory-remove";reject.textContent="Не сохранять";
+      reject.onclick=async()=>{try{await api("/api/memory/suggestions/"+item.id,"DELETE",{});await renderMemory();}catch(e){notice(e.message);}};
+      actions.append(approve,reject);row.append(category,content,actions);suggestions.append(row);
+    }
+  }
   const list=$("memory-list");list.replaceChildren();
-  if(!data.memories.length){const empty=document.createElement("p");empty.className="memory-empty";empty.textContent="Память пока пуста. Добавь важные факты вручную.";list.append(empty);return;}
+  if(!data.memories.length){const empty=document.createElement("p");empty.className="memory-empty";empty.textContent="Сохранённая память пока пуста.";list.append(empty);return;}
   for(const item of data.memories){
     const row=document.createElement("div");row.className="memory-item";
     const category=document.createElement("span");category.className="memory-category";category.textContent=item.category;
