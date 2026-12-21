@@ -36,7 +36,9 @@ Excluded paths include Git metadata, virtual environments, dependency trees, loc
 ## Persistence and recovery
 
 - SQLite uses WAL and foreign keys.
-- ZIP backups include the database, attachments and generated images.
+- ZIP backups include the database, attachments, generated images and agent workspace artifacts.
+- Automatic backups run daily while the desktop app is open and retain the latest seven copies.
+- The local tools dialog lists and downloads workspace artifacts through authenticated endpoints.
 - Restore validates archive paths, file count, expansion size, compression ratio and database integrity.
 - Older database schemas are migrated during restore.
 - A pre-restore snapshot is written before data replacement.
