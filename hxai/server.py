@@ -1,6 +1,11 @@
 """Loopback web server and chat API. No network exposure or automatic tool execution."""
 import base64
+import io
 import json
+import shutil
+import sqlite3
+import tempfile
+import zipfile
 import mimetypes
 import os
 import re
@@ -19,7 +24,7 @@ from .storage import Store, DEFAULT_PERSONA
 WEB = Path(__file__).parent / "web"
 ASSETS = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"), "/style.css": ("style.css", "text/css; charset=utf-8")}
 CHAT_ROUTE = re.compile(r"^/api/chats/([a-f0-9]{32})(/send)?$")
-MAX_BODY = 32 * 1024 * 1024
+MAX_BODY = 180 * 1024 * 1024
 MAX_ATTACHMENT = 8 * 1024 * 1024
 ATTACH_ROUTE = re.compile(r"^/api/chats/([a-f0-9]{32})/attachments$")
 ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".txt", ".md", ".csv", ".json", ".log", ".py", ".js", ".css", ".html", ".xml", ".yaml", ".yml", ".pdf", ".docx"}
@@ -71,6 +76,102 @@ def memory_candidates(prompt):
         if len(found) >= 2:
             break
     return found
+
+
+
+def create_backup_bytes(store):
+    data_dir = store.path.parent
+    buffer = io.BytesIO()
+    source = sqlite3.connect(str(store.path))
+    snapshot = sqlite3.connect(":memory:")
+    try:
+        source.backup(snapshot)
+        database = snapshot.serialize()
+    finally:
+        snapshot.close()
+        source.close()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+        archive.writestr("database.sqlite3", database)
+        for folder_name in ("attachments", "generated"):
+            folder = data_dir / folder_name
+            if folder.exists():
+                for path in folder.rglob("*"):
+                    if path.is_file():
+                        archive.write(path, (Path(folder_name) / path.relative_to(folder)).as_posix())
+    return buffer.getvalue()
+
+
+def restore_backup_bytes(store, payload):
+    if not payload or len(payload) > 128 * 1024 * 1024:
+        raise ValueError("Архив пустой или превышает 128 МБ")
+    data_dir = store.path.parent
+    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+        infos = archive.infolist()
+        if len(infos) > 1000:
+            raise ValueError("В архиве слишком много файлов")
+        total = sum(item.file_size for item in infos)
+        if total > 512 * 1024 * 1024:
+            raise ValueError("Распакованный архив превышает 512 МБ")
+        allowed = {"database.sqlite3", "attachments", "generated"}
+        for item in infos:
+            name = item.filename.replace("\\", "/")
+            parts = Path(name).parts
+            if name.startswith("/") or ".." in parts or not parts or parts[0] not in allowed:
+                raise ValueError("В архиве обнаружен недопустимый путь")
+            mode = (item.external_attr >> 16) & 0o170000
+            if mode == 0o120000:
+                raise ValueError("Символические ссылки в резервной копии запрещены")
+            if item.compress_size and item.file_size / item.compress_size > 200:
+                raise ValueError("Подозрительная степень сжатия в архиве")
+        if "database.sqlite3" not in archive.namelist():
+            raise ValueError("В архиве нет базы данных HEXAI")
+        with tempfile.TemporaryDirectory(prefix="hexai-restore-") as temp:
+            stage = Path(temp)
+            database_path = stage / "database.sqlite3"
+            database_path.write_bytes(archive.read("database.sqlite3"))
+            for item in infos:
+                if item.is_dir() or item.filename == "database.sqlite3":
+                    continue
+                target = stage.joinpath(*Path(item.filename.replace("\\", "/")).parts)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(archive.read(item))
+            db = sqlite3.connect(str(database_path))
+            try:
+                integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
+                tables = {row[0] for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )}
+                if integrity != "ok" or not {"chats", "messages", "memories", "attachments"}.issubset(tables):
+                    raise ValueError("База данных в архиве повреждена или несовместима")
+                rows = db.execute("SELECT id,path FROM attachments").fetchall()
+                attachment_stage = stage / "attachments"
+                for attachment_id, old_path in rows:
+                    filename = Path(old_path).name
+                    new_path = attachment_stage / filename
+                    if not new_path.is_file():
+                        raise ValueError("В архиве отсутствует вложение: " + filename)
+                    db.execute("UPDATE attachments SET path=? WHERE id=?", (str(data_dir / "attachments" / filename), attachment_id))
+                db.commit()
+            finally:
+                db.close()
+            backups = data_dir / "backups"
+            backups.mkdir(parents=True, exist_ok=True)
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            (backups / ("pre-restore-" + stamp + ".zip")).write_bytes(create_backup_bytes(store))
+            for suffix in ("-wal", "-shm"):
+                Path(str(store.path) + suffix).unlink(missing_ok=True)
+            for folder_name in ("attachments", "generated"):
+                target = data_dir / folder_name
+                if target.exists():
+                    shutil.rmtree(target)
+                staged_folder = stage / folder_name
+                if staged_folder.exists():
+                    os.replace(staged_folder, target)
+                else:
+                    target.mkdir(parents=True, exist_ok=True)
+            os.replace(database_path, store.path)
+    return {"ok": True, "chats": len(store.list_chats()),
+            "memories": len(store.list_memories()), "personas": len(store.list_personas())}
 
 
 class RequestError(Exception):
