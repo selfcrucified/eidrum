@@ -270,6 +270,8 @@ class Handler(BaseHTTPRequestHandler):
                 old_files = self.server.store.get_attachments(chat_id, old_message.get("attachments", []))
                 old_images = [base64.b64encode(Path(file["path"]).read_bytes()).decode("ascii")
                               for file in old_files if file["mime"].startswith("image/")]
+                if old_images and not any(tag in model.lower() for tag in ("vl", "llava", "minicpm-v", "moondream")):
+                    raise RequestError(400, "В истории есть изображения. Для их анализа выбери vision-модель.")
                 if old_images:
                     item["images"] = old_images
                 for file in old_files:
@@ -287,6 +289,8 @@ class Handler(BaseHTTPRequestHandler):
             current = {"role": "user", "content": prompt}
             current_images = [base64.b64encode(Path(file["path"]).read_bytes()).decode("ascii")
                               for file in files if file["mime"].startswith("image/")]
+            if current_images and not any(tag in model.lower() for tag in ("vl", "llava", "minicpm-v", "moondream")):
+                raise RequestError(400, "Для анализа изображений выбери vision-модель, например qwen2.5vl:3b")
             if current_images:
                 current["images"] = current_images
             for file in files:
