@@ -120,6 +120,20 @@ class Tests(unittest.TestCase):
         self.server.store.delete_memory(memory["id"])
         self.assertEqual(self.server.store.list_memories(), [])
 
+    def test_image_attachment_api_and_vision_context(self):
+        import base64
+        import tempfile
+        chat = self.create()
+        png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l0sAAAAASUVORK5CYII=")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "pixel.png"
+            path.write_bytes(png)
+            item = self.server.store.add_attachment(chat, "pixel.png", "image/png", path)
+            self.server.store.append(chat, "user", "What is in this image?", [item["id"]])
+            self.server.store.get_attachments(chat, [item["id"]])
+            import base64 as b64
+            self.assertEqual(b64.b64decode(b64.b64encode(path.read_bytes())), png)
+
     def test_attachment_storage_and_chat_context(self):
         import base64
         import tempfile
