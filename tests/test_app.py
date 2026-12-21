@@ -92,6 +92,23 @@ class Tests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 400)
         self.assertEqual(self.call("/api/chats/" + chat)["messages"], [])
 
+    def test_search_history(self):
+        chat = self.create()
+        self.call("/api/chats/" + chat + "/send", "POST",
+                  {"message": "Remember the cobalt submarine", "model": "mock:8b"}, raw=True)
+        result = self.call("/api/search?q=cobalt")
+        self.assertEqual(len(result["results"]), 1)
+        self.assertEqual(result["results"][0]["id"], chat)
+        self.assertIn("cobalt", result["results"][0]["snippet"].lower())
+        self.assertEqual(self.call("/api/search?q=missing")["results"], [])
+
+    def test_search_requires_token(self):
+        request = Request(self.server.url + "/api/search?q=test",
+                          headers={"Origin": self.server.url})
+        with self.assertRaises(HTTPError) as ctx:
+            urlopen(request)
+        self.assertEqual(ctx.exception.code, 403)
+
     def test_cloud_filter(self):
         self.assertFalse(OllamaProvider.local_candidate({"name": "model:cloud"}))
         self.assertFalse(OllamaProvider.local_candidate({"name": "x:8b-cloud"}))
