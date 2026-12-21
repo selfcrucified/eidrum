@@ -934,7 +934,7 @@ class Handler(BaseHTTPRequestHandler):
                         result = {"error": "Достигнут лимит в 3 последовательных раунда инструментов"}
                     else:
                         result = execute_agent_tool(name, arguments, project_root)
-                    messages.append({"role": "tool", "content": json.dumps(result, ensure_ascii=False)})
+                    messages.append({"role": "tool", "tool_name": name, "content": json.dumps(result, ensure_ascii=False)})
                     emit({"type": "tool", "name": name, "arguments": arguments,
                           "result": result})
                 if tool_rounds >= 3:
