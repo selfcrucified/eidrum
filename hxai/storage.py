@@ -28,6 +28,9 @@ class Store:
             CREATE TABLE IF NOT EXISTS memories (
               id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'Общее',
               created REAL NOT NULL, updated REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS memory_suggestions (
+              id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'Общее',
+              source_chat TEXT, created REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS messages (
               id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
               role TEXT NOT NULL CHECK(role IN ('user','assistant')),
@@ -180,6 +183,52 @@ class Store:
             return [dict(row) for row in db.execute(
                 "SELECT id,content,category,created,updated FROM memories ORDER BY updated DESC,id DESC"
             )]
+
+
+    def list_memory_suggestions(self):
+        with self.connect() as db:
+            return [dict(row) for row in db.execute(
+                "SELECT id,content,category,source_chat,created FROM memory_suggestions ORDER BY id DESC"
+            )]
+
+    def suggest_memory(self, content, category="Общее", source_chat=None):
+        content = " ".join(content.split()).strip()[:500]
+        if not content:
+            return None
+        normalized = content.casefold()
+        with self.connect() as db:
+            existing = db.execute("SELECT content FROM memories UNION SELECT content FROM memory_suggestions").fetchall()
+            if any(" ".join(row["content"].casefold().split()) == normalized for row in existing):
+                return None
+            cursor = db.execute(
+                "INSERT INTO memory_suggestions(content,category,source_chat,created) VALUES(?,?,?,?)",
+                (content, category.strip() or "Общее", source_chat, time.time()),
+            )
+            return dict(db.execute(
+                "SELECT id,content,category,source_chat,created FROM memory_suggestions WHERE id=?",
+                (cursor.lastrowid,),
+            ).fetchone())
+
+    def approve_memory_suggestion(self, suggestion_id):
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT content,category FROM memory_suggestions WHERE id=?", (suggestion_id,)
+            ).fetchone()
+            if row is None:
+                raise KeyError("Предложение памяти не найдено")
+            now = time.time()
+            cursor = db.execute(
+                "INSERT INTO memories(content,category,created,updated) VALUES(?,?,?,?)",
+                (row["content"], row["category"], now, now),
+            )
+            db.execute("DELETE FROM memory_suggestions WHERE id=?", (suggestion_id,))
+            memory_id = cursor.lastrowid
+        return next(item for item in self.list_memories() if item["id"] == memory_id)
+
+    def reject_memory_suggestion(self, suggestion_id):
+        with self.connect() as db:
+            if not db.execute("DELETE FROM memory_suggestions WHERE id=?", (suggestion_id,)).rowcount:
+                raise KeyError("Предложение памяти не найдено")
 
     def add_memory(self, content, category="Общее"):
         now = time.time()
