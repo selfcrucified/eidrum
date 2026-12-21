@@ -189,3 +189,5 @@ dialog textarea { width:100%; resize:vertical; max-height:50vh; background:var(-
 .message.tool { max-width:min(780px,90%); margin:8px auto 8px 0; padding:10px 12px; border:1px solid rgba(227,75,78,.25); border-radius:9px; background:rgba(227,75,78,.045); }
 .message.tool .message-role { color:#d98588; }
 .message.tool .message-content { max-height:220px; overflow:auto; white-space:pre-wrap; font:11px/1.5 ui-monospace,Consolas,monospace; color:var(--muted); }
+
+.tools-process button { padding:4px 8px; font-size:10px; white-space:nowrap; }
