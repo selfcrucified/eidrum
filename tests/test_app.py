@@ -185,6 +185,27 @@ class Tests(unittest.TestCase):
         self.assertEqual(result["filename"], "test.png")
         mocked.assert_called_once()
 
+    def test_image_generation_accepts_reference(self):
+        import base64
+        from unittest.mock import patch
+        fake = {"filename": "img2img.png", "data": "aGVsbG8=", "width": 512, "height": 512,
+                "model": "mock.safetensors", "used_reference": True, "denoise": 0.4}
+        reference = base64.b64encode(b"fake-png-data").decode()
+        with patch("hxai.image.generate_image", return_value=fake) as mocked:
+            result = self.call("/api/image/generate", "POST", {
+                "prompt": "Keep the composition", "reference": reference,
+                "reference_extension": ".png", "denoise": 0.4,
+                "width": 512, "height": 512, "steps": 20})
+        self.assertTrue(result["used_reference"])
+        self.assertEqual(mocked.call_args.args[-2], (b"fake-png-data", ".png"))
+        self.assertEqual(mocked.call_args.args[-1], 0.4)
+
+    def test_image_generation_rejects_invalid_reference(self):
+        with self.assertRaises(HTTPError) as ctx:
+            self.call("/api/image/generate", "POST", {
+                "prompt": "Test", "reference": "not-base64", "reference_extension": ".png"})
+        self.assertEqual(ctx.exception.code, 400)
+
     def test_voice_transcription_endpoint(self):
         import base64
         from unittest.mock import patch
