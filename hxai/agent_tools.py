@@ -94,7 +94,7 @@ def _safe_calculate(expression):
     return visit(tree)
 
 
-def execute_agent_tool(name, arguments, project_root):
+def execute_agent_tool(name, arguments, project_root, workspace_root=None):
     if not isinstance(arguments, dict):
         return {"error": "Аргументы инструмента должны быть объектом"}
     try:
@@ -110,7 +110,9 @@ def execute_agent_tool(name, arguments, project_root):
                 raise ValueError("Разрешены только MD, TXT, JSON и CSV")
             if not isinstance(content, str) or not content.strip() or len(content) > 50000:
                 raise ValueError("Содержимое должно быть непустым и не превышать 50 КБ")
-            workspace = Path(project_root).resolve() / "data" / "agent_workspace"
+            workspace = Path(workspace_root).resolve() if workspace_root else (
+                Path(project_root).resolve() / "data" / "agent_workspace"
+            )
             workspace.mkdir(parents=True, exist_ok=True)
             target = (workspace / filename).resolve()
             if not target.is_relative_to(workspace.resolve()):
