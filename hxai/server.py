@@ -183,18 +183,34 @@ class Handler(BaseHTTPRequestHandler):
             width = data.get("width", 512)
             height = data.get("height", 512)
             steps = data.get("steps", 20)
+            reference = None
+            encoded_reference = self.text(data, "reference", limit=12 * 1024 * 1024)
+            extension = self.text(data, "reference_extension", ".png", limit=8).lower()
+            denoise = data.get("denoise", 0.55)
+            if encoded_reference:
+                if extension not in (".png", ".jpg", ".jpeg", ".webp"):
+                    raise RequestError(400, "Референс должен быть PNG, JPG или WEBP")
+                try:
+                    ref_bytes = base64.b64decode(encoded_reference, validate=True)
+                except Exception:
+                    raise RequestError(400, "Некорректный файл-референс")
+                if not ref_bytes or len(ref_bytes) > 8 * 1024 * 1024:
+                    raise RequestError(413, "Референс пустой или превышает 8 МБ")
+                reference = (ref_bytes, extension)
             if not prompt:
                 raise RequestError(400, "Опиши изображение")
             if width not in (512, 640, 768) or height not in (512, 640, 768):
                 raise RequestError(400, "Разрешение должно быть 512, 640 или 768")
             if not isinstance(steps, int) or not 5 <= steps <= 30:
                 raise RequestError(400, "Количество шагов должно быть от 5 до 30")
+            if not isinstance(denoise, (int, float)) or isinstance(denoise, bool) or not 0.2 <= denoise <= 0.85:
+                raise RequestError(400, "Сила изменения референса должна быть от 0.2 до 0.85")
             try:
                 from .image import generate_image
                 root = self.server.store.path.parent.parent
                 with self.server.gpu_lock:
                     result = generate_image(root, self.server.store.path.parent / "generated",
-                                            prompt, negative, width, height, steps)
+                                            prompt, negative, width, height, steps, reference, denoise)
             except Exception as exc:
                 raise RequestError(503, "Генерация изображений: " + str(exc))
             self.json(result)
