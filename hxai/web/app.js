@@ -144,7 +144,8 @@ async function send(){
         else if(frame.type==="error")throw new Error(frame.message);
         else if(frame.type==="done"){
           finished=true;
-          $("metrics").classList.remove("generating");\n          $("metrics").textContent=frame.tokens_per_second!==null?frame.tokens_per_second+" токенов/с":hint;
+          $("metrics").classList.remove("generating");
+          $("metrics").textContent=frame.tokens_per_second!==null?frame.tokens_per_second+" токенов/с":hint;
         }
       }
     }
