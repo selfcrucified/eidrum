@@ -35,6 +35,9 @@ class Store:
               id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
               filename TEXT NOT NULL, mime TEXT NOT NULL, path TEXT NOT NULL, extracted_text TEXT NOT NULL DEFAULT '', created REAL NOT NULL);
             """)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(messages)")}
+            if "attachments" not in columns:
+                db.execute("ALTER TABLE messages ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'")
 
     @contextmanager
     def connect(self):
