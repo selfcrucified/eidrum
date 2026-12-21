@@ -1,5 +1,6 @@
 """Sandboxed, read-only tools exposed to the local HEXAI agent."""
 import ast
+import hashlib
 import math
 import os
 import re
@@ -27,6 +28,12 @@ AGENT_TOOL_DEFINITIONS = [
      "parameters": {"type": "object", "properties": {
        "path": {"type": "string", "minLength": 1, "maxLength": 240}},
        "required": ["path"], "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "create_workspace_file",
+     "description": "Создать новый отчёт, заметку или план в изолированной папке data/agent_workspace. Разрешены только MD, TXT, JSON и CSV. Существующие файлы не перезаписываются. Исходники проекта и настройки недоступны для записи.",
+     "parameters": {"type": "object", "properties": {
+       "filename": {"type": "string", "minLength": 1, "maxLength": 100},
+       "content": {"type": "string", "minLength": 1, "maxLength": 50000}},
+       "required": ["filename", "content"], "additionalProperties": False}}},
     {"type": "function", "function": {"name": "calculate",
      "description": "Выполнить безопасный арифметический расчёт без доступа к Python, ОС или сети.",
      "parameters": {"type": "object", "properties": {
@@ -91,6 +98,31 @@ def execute_agent_tool(name, arguments, project_root):
     if not isinstance(arguments, dict):
         return {"error": "Аргументы инструмента должны быть объектом"}
     try:
+        if name == "create_workspace_file":
+            filename = arguments.get("filename")
+            content = arguments.get("content")
+            if not isinstance(filename, str) or not filename or len(filename) > 100:
+                raise ValueError("Некорректное имя файла")
+            if Path(filename).name != filename or any(char in filename for char in (chr(47), chr(92), chr(58), chr(0))):
+                raise ValueError("Разрешено только имя файла без пути")
+            extension = Path(filename).suffix.lower()
+            if extension not in {".md", ".txt", ".json", ".csv"}:
+                raise ValueError("Разрешены только MD, TXT, JSON и CSV")
+            if not isinstance(content, str) or not content.strip() or len(content) > 50000:
+                raise ValueError("Содержимое должно быть непустым и не превышать 50 КБ")
+            workspace = Path(project_root).resolve() / "data" / "agent_workspace"
+            workspace.mkdir(parents=True, exist_ok=True)
+            target = (workspace / filename).resolve()
+            if not target.is_relative_to(workspace.resolve()):
+                raise ValueError("Путь находится за пределами рабочей папки агента")
+            try:
+                with target.open("x", encoding="utf-8", newline="") as handle:
+                    handle.write(content)
+            except FileExistsError:
+                raise ValueError("Файл уже существует; перезапись запрещена")
+            digest = hashlib.sha256(target.read_bytes()).hexdigest()
+            return {"created": True, "path": target.relative_to(Path(project_root).resolve()).as_posix(),
+                    "bytes": target.stat().st_size, "sha256": digest}
         if name == "calculate":
             expression = arguments.get("expression")
             if not isinstance(expression, str) or len(expression) > 160:
