@@ -21,7 +21,8 @@ function controls(){
   $("prompt").disabled=busy||!online||!models.length;
   $("send").disabled=!busy&&(!online||!models.length||!$("prompt").value.trim());
   $("send").textContent=busy?"■":"↑";
-  $("send").setAttribute("aria-label",busy?"Остановить вывод":"Отправить");\n  $("send").title=busy?"Остановить вывод ответа":"Отправить сообщение";
+  $("send").setAttribute("aria-label",busy?"Остановить вывод":"Отправить");
+  $("send").title=busy?"Остановить вывод ответа":"Отправить сообщение";
   $("refresh").disabled=busy;
   renderChats();
 }
