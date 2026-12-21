@@ -774,6 +774,14 @@ class Handler(BaseHTTPRequestHandler):
                 tool_rounds += 1
                 messages.append({"role": "assistant", "content": "".join(round_content), "tool_calls": tool_calls})
                 project_root = Path(__file__).resolve().parent.parent
+                auto_read_path = None
+                requested_read = bool(re.search(
+                    r"(read_project_file|прочитай|открой файл|покажи.*(?:код|содержим|строк)|точн.*строк)",
+                    prompt, re.IGNORECASE
+                ))
+                already_read = any(
+                    call.get("function", {}).get("name") == "read_project_file" for call in tool_calls
+                )
                 for call in tool_calls:
                     function = call.get("function", {})
                     name = function.get("name", "")
@@ -784,12 +792,25 @@ class Handler(BaseHTTPRequestHandler):
                         except ValueError:
                             arguments = {}
                     if tool_rounds > 3:
-                        result = {"error": "Достигнут лимит в 3 последовательных раунда инструментов"}
+                        result = {"error": "Достигнут лимит в 3 последовательных раундов инструментов"}
                     else:
                         result = execute_agent_tool(name, arguments, project_root)
                     messages.append({"role": "tool", "tool_name": name, "content": json.dumps(result, ensure_ascii=False)})
                     emit({"type": "tool", "name": name, "arguments": arguments,
                           "result": result})
+                    if name == "search_project_files" and requested_read and not already_read:
+                        matches = result.get("results", []) if isinstance(result, dict) else []
+                        if matches:
+                            auto_read_path = matches[0].get("path")
+                if auto_read_path:
+                    read_call = {"function": {"name": "read_project_file",
+                                              "arguments": {"path": auto_read_path}}}
+                    messages.append({"role": "assistant", "content": "", "tool_calls": [read_call]})
+                    read_result = execute_agent_tool("read_project_file", {"path": auto_read_path}, project_root)
+                    messages.append({"role": "tool", "tool_name": "read_project_file",
+                                     "content": json.dumps(read_result, ensure_ascii=False)})
+                    emit({"type": "tool", "name": "read_project_file",
+                          "arguments": {"path": auto_read_path}, "result": read_result})
                 if tool_rounds >= 3:
                     agent_mode = False
         except (BrokenPipeError, ConnectionResetError):
