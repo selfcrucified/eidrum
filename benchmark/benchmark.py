@@ -49,7 +49,7 @@ def score(expected, answer):
 
 def chat(model, messages, context, max_tokens, keep_alive):
     req = urllib.request.Request(BASE + "/api/chat", data=json.dumps({
-        "model": model, "messages": messages, "stream": True,
+        "model": model, "messages": messages, "stream": True, "think": False,
         "keep_alive": keep_alive,
         "options": {"temperature": 0.1, "seed": 42, "num_ctx": context, "num_predict": max_tokens},
     }).encode(), headers={"Content-Type": "application/json"})
