@@ -108,6 +108,20 @@ dialog::backdrop { background:#0009; }
 .dialog-header h2 { font-size:20px; margin:0; }
 dialog label { color:var(--muted); display:block; margin-bottom:9px; }
 dialog textarea { width:100%; resize:vertical; max-height:50vh; background:var(--bg); color:var(--text); border:1px solid var(--line); padding:12px; border-radius:8px; line-height:1.55; }
+.topbar-actions { display:flex; align-items:center; gap:9px; }
+.memory-help { color:var(--muted); font-size:12px; line-height:1.55; margin:0 0 14px; }
+.memory-list { display:flex; flex-direction:column; gap:8px; max-height:36vh; overflow:auto; margin-bottom:15px; }
+.memory-item { border:1px solid var(--line); background:#11141a; border-radius:9px; padding:11px; }
+.memory-category { color:#e87578; font-size:10px; text-transform:uppercase; letter-spacing:1px; }
+.memory-item p { margin:6px 0 10px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }
+.memory-actions { display:flex; justify-content:flex-end; gap:8px; }
+.memory-actions button { padding:5px 9px; border:1px solid var(--line); font-size:11px; }
+.memory-actions .memory-remove { color:var(--danger); }
+.memory-empty { color:var(--muted); text-align:center; padding:18px 8px; font-size:12px; }
+.memory-add { border-top:1px solid var(--line); padding-top:13px; display:flex; flex-direction:column; gap:9px; }
+.memory-add input,.memory-add textarea { width:100%; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); padding:10px; font:inherit; font-size:12px; }
+.memory-add textarea { resize:vertical; }
+.memory-add button { align-self:flex-end; }
 .dialog-actions { display:flex; gap:10px; justify-content:flex-end; margin-top:16px; }
 .primary { background:var(--red); color:#fff; padding:9px 15px; }
 @media (max-width:680px) {
