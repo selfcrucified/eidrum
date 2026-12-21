@@ -21,7 +21,7 @@ function controls(){
   $("prompt").disabled=busy||!online||!models.length;
   $("send").disabled=!busy&&(!online||!models.length||!$("prompt").value.trim());
   $("send").textContent=busy?"■":"↑";
-  $("send").setAttribute("aria-label",busy?"Остановить":"Отправить");
+  $("send").setAttribute("aria-label",busy?"Остановить вывод":"Отправить");\n  $("send").title=busy?"Остановить вывод ответа":"Отправить сообщение";
   $("refresh").disabled=busy;
   renderChats();
 }
@@ -52,7 +52,7 @@ function message(role,content){
   const node=document.createElement("article");
   node.className="message "+role;
   const label=document.createElement("div");
-  label.className="message-role"; label.textContent=role==="user"?"Ты":"HX AI";
+  label.className="message-role"; label.textContent=role==="user"?"Ты":"HEXAI";
   const text=document.createElement("div");
   text.className="message-content"; text.textContent=content;
   node.append(label,text); $("messages").append(node);
@@ -121,7 +121,7 @@ async function send(){
   }
   aborter=new AbortController(); controls(); notice();
   $("empty").hidden=true; message("user",text); $("prompt").value="";
-  const result=message("assistant",""); $("metrics").textContent="Генерация…"; scrollDown();
+  const result=message("assistant",""); $("metrics").textContent="Генерация ответа…"; $("metrics").classList.add("generating"); scrollDown();
   let finished=false;
   try {
     const response=await fetch("/api/chats/"+current.id+"/send",{
@@ -143,7 +143,7 @@ async function send(){
         else if(frame.type==="error")throw new Error(frame.message);
         else if(frame.type==="done"){
           finished=true;
-          $("metrics").textContent=frame.tokens_per_second!==null?frame.tokens_per_second+" токенов/с":hint;
+          $("metrics").classList.remove("generating");\n          $("metrics").textContent=frame.tokens_per_second!==null?frame.tokens_per_second+" токенов/с":hint;
         }
       }
     }
@@ -152,7 +152,7 @@ async function send(){
     notice(e.name==="AbortError"?"Генерация остановлена клиентом. Движок может завершать текущий запрос.":e.message);
     $("metrics").textContent=hint;
   } finally{
-    aborter?.abort(); aborter=null; busy=false; controls();
+    aborter?.abort(); aborter=null; busy=false; $("metrics").classList.remove("generating"); controls();
     try { current=await api("/api/chats/"+current.id); renderMessages(current.messages); await syncChats(); }catch(e){notice(e.message);}
     controls(); $("prompt").focus();
   }
