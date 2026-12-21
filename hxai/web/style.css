@@ -153,3 +153,8 @@ dialog textarea { width:100%; resize:vertical; max-height:50vh; background:var(-
   .messages,.composer-area { padding-left:14px; padding-right:14px; }
   select { min-width:0; max-width:38vw; }
 }
+
+.memory-section { margin:12px 0 16px; }
+.memory-section h3 { margin:0 0 8px; color:var(--muted); font-size:10px; font-weight:600; letter-spacing:1.2px; text-transform:uppercase; }
+.memory-suggestion { border-color:rgba(232,117,120,.35); }
+.memory-actions .memory-approve { border-color:rgba(232,117,120,.55); color:#f08b8e; }
