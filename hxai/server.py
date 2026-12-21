@@ -9,6 +9,7 @@ import threading
 import uuid
 import zipfile
 import xml.etree.ElementTree as ET
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
@@ -22,6 +23,21 @@ MAX_BODY = 32 * 1024 * 1024
 MAX_ATTACHMENT = 8 * 1024 * 1024
 ATTACH_ROUTE = re.compile(r"^/api/chats/([a-f0-9]{32})/attachments$")
 ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".txt", ".md", ".csv", ".json", ".log", ".py", ".js", ".css", ".html", ".xml", ".yaml", ".yml", ".pdf", ".docx"}
+
+
+
+def release_comfyui_memory():
+    try:
+        request = urllib.request.Request(
+            "http://127.0.0.1:8188/free",
+            data=json.dumps({"unload_models": True, "free_memory": True}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=5):
+            pass
+    except Exception:
+        pass
 
 
 class RequestError(Exception):
@@ -363,6 +379,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write((json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8"))
                 self.wfile.flush()
 
+            release_comfyui_memory()
             stream = self.server.provider.stream(model, messages)
             try:
                 for chunk in stream:
