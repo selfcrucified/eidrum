@@ -281,7 +281,10 @@ class Handler(BaseHTTPRequestHandler):
             attachment_ids = data.get("attachments", [])
             if not isinstance(attachment_ids, list) or len(attachment_ids) > 8 or any(not isinstance(x, int) for x in attachment_ids):
                 raise RequestError(400, "Некорректный список вложений")
-            files = self.server.store.get_attachments(chat_id, attachment_ids)
+            try:
+                files = self.server.store.get_attachments(chat_id, attachment_ids)
+            except ValueError as exc:
+                raise RequestError(400, str(exc))
             if not prompt and not files:
                 raise RequestError(400, "Введи сообщение или прикрепи файл")
             if not prompt:
