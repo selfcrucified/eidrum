@@ -30,7 +30,7 @@
           <div class="model-group"><label for="models">МОДЕЛЬ</label><div class="select-wrap"><select id="models" disabled><option>Проверка...</option></select><span class="select-chevron" aria-hidden="true">⌄</span></div></div>
           <button id="refresh" class="icon-btn" title="Обновить список моделей" aria-label="Обновить список моделей">⟳</button>
         </div>
-        <button id="settings" class="secondary" disabled>Характер</button>
+        <div class="topbar-actions"><button id="memory-open" class="secondary">Память</button><button id="settings" class="secondary" disabled>Характер</button></div>
       </header>
       <section id="conversation" class="conversation" aria-live="polite">
         <div id="empty" class="empty">
@@ -55,6 +55,18 @@
       <label for="persona">Системная инструкция для этого чата</label>
       <textarea id="persona" rows="8"></textarea>
       <div class="dialog-actions"><button id="default-persona" type="button" class="secondary">Сбросить</button><button type="submit" class="primary">Сохранить</button></div>
+    </form>
+  </dialog>
+  <dialog id="memory-dialog">
+    <form id="memory-form" method="dialog">
+      <header class="dialog-header"><h2>Память HEXAI</h2><button id="memory-close" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
+      <p class="memory-help">Факты, которые HEXAI будет учитывать во всех чатах. Всё хранится локально. Никакого самовольного чтения переписок.</p>
+      <div id="memory-list" class="memory-list"></div>
+      <div class="memory-add">
+        <input id="memory-category" maxlength="60" placeholder="Категория, например: Предпочтения">
+        <textarea id="memory-content" rows="2" maxlength="2000" placeholder="Что HEXAI должна помнить..."></textarea>
+        <button id="memory-add" type="button" class="primary">Добавить в память</button>
+      </div>
     </form>
   </dialog>
 </body>
