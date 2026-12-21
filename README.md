@@ -37,6 +37,8 @@ Chat history, memories, attachments and generated images are stored locally unde
 - Local Ollama adapter with streaming responses and model selection.
 - SQLite chat history and authenticated loopback API.
 - Per-chat system persona.
+- Optional agent mode using Ollama native tool calling, with bounded multi-step loops and transparent execution traces.
+- Sandboxed, read-only local agent tools: system status, process list, project search, project file reading and safe arithmetic. No shell or write access.
 - Editable long-term memory, shared across chats; conservative non-sensitive suggestions require explicit approval; `Запомни:` is an explicit immediate-save command.
 - Reusable named character/persona profiles with create, edit, delete, and per-chat application.
 - Safe Markdown rendering, inline formatting, lists, links and syntax-coloured code blocks.
@@ -69,7 +71,7 @@ node --check hxai/web/app.js
 
 ## Current limitations
 
-- Automatic memory extraction is explicit-command based; HEXAI does not silently store arbitrary conversation details.
+- Automatic memory suggestions use conservative phrase matching; suggestions require explicit user approval.
 - Image generation requires the separately downloaded local checkpoint; the checkpoint is not bundled in Git.
 - Hands-free voice mode depends on microphone permissions and an available local Ollama model.
 - The current Vosk Russian model is compact and may be less accurate than larger speech models.
@@ -77,3 +79,4 @@ node --check hxai/web/app.js
 - PDF text extraction does not perform OCR on scanned pages.
 - DOCX extraction reads document text, not complex layout, comments or embedded objects.
 - No cloud services or remote inference providers are implemented.
+- Agent mode is intentionally read-only; file writes, shell commands and system changes are not exposed to model-generated tool calls.
