@@ -1,7 +1,7 @@
 """Sandboxed, read-only tools exposed to the local HEXAI agent."""
+import ast
 import math
 import os
-import ast
 import platform
 import time
 from pathlib import Path
@@ -105,7 +105,8 @@ def execute_agent_tool(name, arguments, project_root):
                 relative = resolved.relative_to(root)
                 if any(part.lower() in excluded or part.startswith(".") for part in relative.parts):
                     raise ValueError("Доступ к этому каталогу запрещён")
-                if resolved.name.lower().startswith(("secret","credential")) or resolved.suffix.lower() in {".pem",".key",".p12",".pfx"}:
+                lowered_name = resolved.name.lower()
+                if any(marker in lowered_name for marker in ("secret","credential","token","password","passwd","private_key")) or resolved.suffix.lower() in {".pem",".key",".p12",".pfx"}:
                     raise ValueError("Доступ к секретным файлам запрещён")
                 return resolved
             if name == "read_project_file":
