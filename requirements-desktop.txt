@@ -1,3 +1,4 @@
 pywebview>=5,<7
 pypdf>=5,<7
 faster-whisper>=1.1,<2
+piper-tts>=1.9,<2
