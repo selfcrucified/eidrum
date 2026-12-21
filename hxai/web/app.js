@@ -313,6 +313,46 @@ async function renderMemory(){
 }
 
 
+
+function formatBytes(value){
+  if(value<1024)return value+" B";
+  const units=["КБ","МБ","ГБ","ТБ"];let n=value/1024,index=0;
+  while(n>=1024&&index<units.length-1){n/=1024;index++;}
+  return n.toFixed(1)+" "+units[index];
+}
+async function refreshLocalTools(){
+  $("tools-status").textContent="Получаю системные показатели…";
+  try{
+    const data=await api("/api/tools/status");
+    const uptime=Math.floor(data.uptime_seconds/3600),days=Math.floor(uptime/24),hours=uptime%24;
+    $("tools-status").replaceChildren();
+    const values=[
+      ["CPU",data.cpu_percent.toFixed(1)+"%"],
+      ["ОЗУ",formatBytes(data.memory.used)+" / "+formatBytes(data.memory.total)+" · "+data.memory.percent+"%"],
+      ["Диск",formatBytes(data.disk.free)+" свободно из "+formatBytes(data.disk.total)],
+      ["Аптайм",days+" дн. "+hours+" ч."],
+      ["Сеть", "↑ "+formatBytes(data.network.sent)+" · ↓ "+formatBytes(data.network.received)]
+    ];
+    for(const [label,value] of values){const row=document.createElement("div");row.className="tools-stat";const a=document.createElement("span");a.textContent=label;const b=document.createElement("strong");b.textContent=value;row.append(a,b);$("tools-status").append(row);}
+    const processes=await api("/api/tools/processes");
+    const list=$("tools-processes");list.replaceChildren();
+    for(const item of processes.processes){const row=document.createElement("div");row.className="tools-process";const name=document.createElement("span");name.textContent=item.name+" · "+item.pid;const memory=document.createElement("span");memory.textContent=formatBytes(item.memory);row.append(name,memory);list.append(row);}
+  }catch(e){$("tools-status").textContent=e.message;}
+}
+$("tools-open").onclick=async()=>{$("tools-dialog").showModal();await refreshLocalTools();};
+$("tools-close").onclick=()=>$("tools-dialog").close();
+$("tools-refresh").onclick=refreshLocalTools;
+$("tools-launch").onclick=async()=>{
+  const app=$("tools-app").value,label=$("tools-app").selectedOptions[0].textContent;
+  if(!confirm("Разрешаешь HEXAI запустить приложение Windows: "+label+"?"))return;
+  try{await api("/api/tools/launch","POST",{app});$("tools-message").textContent=label+" запущен."; }catch(e){$("tools-message").textContent=e.message;}
+};
+$("tools-open-url").onclick=async()=>{
+  const url=$("tools-url").value.trim();
+  if(!url){$("tools-message").textContent="Введи ссылку.";return;}
+  if(!confirm("Открыть эту ссылку в браузере Windows?\\n"+url))return;
+  try{await api("/api/tools/open-url","POST",{url});$("tools-message").textContent="Ссылка передана браузеру Windows.";}catch(e){$("tools-message").textContent=e.message;}
+};
 $("backup-open").onclick=()=>$("backup-dialog").showModal();
 $("backup-close").onclick=()=>$("backup-dialog").close();
 $("backup-export").onclick=async()=>{
