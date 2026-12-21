@@ -6,3 +6,5 @@ data/
 hx-benchmark-*/
 dist/
 build/
+
+models/
