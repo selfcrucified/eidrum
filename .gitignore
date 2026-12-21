@@ -8,3 +8,6 @@ dist/
 build/
 
 models/
+tools/ComfyUI/
+image_models/
+voice_models/
