@@ -79,8 +79,9 @@
   <dialog id="memory-dialog">
     <form id="memory-form" method="dialog">
       <header class="dialog-header"><h2>Память HEXAI</h2><button id="memory-close" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
-      <p class="memory-help">Факты, которые HEXAI будет учитывать во всех чатах. Всё хранится локально. Никакого самовольного чтения переписок.</p>
-      <div id="memory-list" class="memory-list"></div>
+      <p class="memory-help">HEXAI может предложить сохранить устойчивые предпочтения и факты. Ничего не попадёт в память без твоего подтверждения. Всё хранится локально.</p>
+      <section class="memory-section"><h3>Предложения на подтверждение</h3><div id="memory-suggestions" class="memory-list"></div></section>
+      <section class="memory-section"><h3>Сохранённая память</h3><div id="memory-list" class="memory-list"></div></section>
       <div class="memory-add">
         <input id="memory-category" maxlength="60" placeholder="Категория, например: Предпочтения">
         <textarea id="memory-content" rows="2" maxlength="2000" placeholder="Что HEXAI должна помнить..."></textarea>
