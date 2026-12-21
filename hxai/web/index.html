@@ -30,7 +30,7 @@
           <div class="model-group"><label for="models">МОДЕЛЬ</label><div class="select-wrap"><select id="models" disabled><option>Проверка...</option></select><span class="select-chevron" aria-hidden="true">⌄</span></div></div>
           <button id="refresh" class="icon-btn" title="Обновить список моделей" aria-label="Обновить список моделей">⟳</button>
         </div>
-        <div class="topbar-actions"><button id="backup-open" class="secondary">Бэкап</button><button id="image-open" class="secondary">Изображение</button><button id="memory-open" class="secondary">Память</button><button id="settings" class="secondary" disabled>Характер</button></div>
+        <div class="topbar-actions"><button id="tools-open" class="secondary">Инструменты</button><button id="backup-open" class="secondary">Бэкап</button><button id="image-open" class="secondary">Изображение</button><button id="memory-open" class="secondary">Память</button><button id="settings" class="secondary" disabled>Характер</button></div>
       </header>
       <section id="conversation" class="conversation" aria-live="polite">
         <div id="empty" class="empty">
@@ -51,6 +51,28 @@
       </div>
     </main>
   </div>
+  <dialog id="tools-dialog">
+    <form id="tools-form" method="dialog">
+      <header class="dialog-header"><h2>Локальные инструменты</h2><button id="tools-close" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
+      <p class="memory-help">Диагностика только для чтения. Запуск приложений и открытие ссылок выполняются только после отдельного подтверждения.</p>
+      <div class="tools-toolbar"><strong>Состояние компьютера</strong><button id="tools-refresh" type="button" class="secondary">Обновить</button></div>
+      <div id="tools-status" class="tools-status">Загружаю данные…</div>
+      <div class="tools-toolbar"><strong>Топ процессов по памяти</strong></div>
+      <div id="tools-processes" class="tools-processes"></div>
+      <div class="tools-actions">
+        <label for="tools-app">Запустить приложение Windows</label>
+        <select id="tools-app">
+          <option value="notepad">Блокнот</option><option value="calculator">Калькулятор</option>
+          <option value="explorer">Проводник</option><option value="task-manager">Диспетчер задач</option>
+        </select>
+        <button id="tools-launch" type="button" class="secondary">Запустить…</button>
+        <label for="tools-url">Открыть ссылку</label>
+        <input id="tools-url" type="url" placeholder="https://example.com">
+        <button id="tools-open-url" type="button" class="secondary">Открыть…</button>
+      </div>
+      <p id="tools-message" class="image-status"></p>
+    </form>
+  </dialog>
   <dialog id="backup-dialog">
     <form id="backup-form" method="dialog">
       <header class="dialog-header"><h2>Резервная копия HEXAI</h2><button id="backup-close" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
