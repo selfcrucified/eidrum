@@ -149,7 +149,7 @@ async function syncChats(){
   const data=await api("/api/bootstrap"); chats=data.chats; renderChats();
 }
 function populateModels(){
-  const preferred=current?.model||$("models").value;
+  const preferred=current?.model||(models.includes("huihui_ai/qwen3-abliterated:8b")?"huihui_ai/qwen3-abliterated:8b":$("models").value);
   $("models").replaceChildren();
   if(!models.length){
     const opt=document.createElement("option"); opt.textContent=online?"Нет моделей":"Ollama недоступен"; opt.value=""; $("models").append(opt);
@@ -189,8 +189,14 @@ async function newChat(){
 }
 async function send(){
   if(busy){aborter?.abort();return;}
-  const text=$("prompt").value.trim(), model=$("models").value;
+  const text=$("prompt").value.trim(); let model=$("models").value;
   if((!text&&!pendingFiles.length)||!model||!online)return;
+  if(pendingFiles.some(file=>file.type.startsWith("image/"))&&!/(vl|llava|minicpm-v|moondream)/i.test(model)){
+    const vision=models.find(name=>/(vl|llava|minicpm-v|moondream)/i.test(name));
+    if(!vision){notice("Установи локальную vision-модель, например qwen2.5vl:3b.");return;}
+    model=vision;$("models").value=vision;
+    if(current)try{current=await api("/api/chats/"+current.id,"PATCH",{model});await syncChats();}catch(e){notice(e.message);return;}
+  }
   busy=true; controls();
   if(!current){
     try{
