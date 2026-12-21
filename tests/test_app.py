@@ -103,7 +103,10 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(result["results"]), 1)
         self.assertEqual(result["results"][0]["id"], chat)
         self.assertIn("cobalt", result["results"][0]["snippet"].lower())
-        request = Request(self.server.url + "/api/search?q=missing",\n                          headers={"Origin": self.server.url, "X-HX-Token": self.token})\n        with urlopen(request, timeout=10) as response:\n            self.assertEqual(json.loads(response.read())["results"], [])
+        request = Request(self.server.url + "/api/search?q=missing",
+                          headers={"Origin": self.server.url, "X-HX-Token": self.token})
+        with urlopen(request, timeout=10) as response:
+            self.assertEqual(json.loads(response.read())["results"], [])
 
     def test_search_requires_token(self):
         request = Request(self.server.url + "/api/search?q=test",
