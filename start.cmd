@@ -1,8 +1,14 @@
 @echo off
+setlocal
 cd /d "%~dp0"
-where py >nul 2>nul
-if %errorlevel% equ 0 (
-    py -3 -m hxai
-) else (
-    python -m hxai
+if not exist ".venv\Scripts\python.exe" (
+  echo HEXAI virtual environment not found.
+  echo Create it with: python -m venv .venv
+  pause
+  exit /b 1
+)
+".venv\Scripts\python.exe" -m hxai --desktop --data-dir "%~dp0data"
+if errorlevel 1 (
+  echo Native window failed. Starting HEXAI in the browser instead...
+  ".venv\Scripts\python.exe" -m hxai --data-dir "%~dp0data"
 )
