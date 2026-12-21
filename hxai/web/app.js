@@ -294,6 +294,28 @@ async function renderMemory(){
     actions.append(edit,remove);row.append(category,content,actions);list.append(row);
   }
 }
+
+$("image-open").onclick=()=>$("image-dialog").showModal();
+$("image-close").onclick=()=>$("image-dialog").close();
+$("image-generate").onclick=async()=>{
+  const prompt=$("image-prompt").value.trim();
+  if(!prompt){$("image-status").textContent="Опиши изображение.";return;}
+  const button=$("image-generate");button.disabled=true;button.textContent="Создаю…";
+  $("image-status").textContent="Запускаю локальный генератор. Первый запуск может занять несколько минут.";
+  $("image-result").replaceChildren();
+  try{
+    const result=await api("/api/image/generate","POST",{
+      prompt,negative:$("image-negative").value,
+      width:Number($("image-width").value),height:Number($("image-height").value),
+      steps:Number($("image-steps").value)
+    });
+    const img=document.createElement("img");img.alt="Изображение, созданное HEXAI";img.src="data:image/png;base64,"+result.data;
+    const info=document.createElement("div");info.className="image-info";info.textContent=result.model+" · "+result.width+"×"+result.height;
+    const download=document.createElement("a");download.className="image-download";download.textContent="Сохранить PNG";download.href=img.src;download.download="HEXAI-"+result.filename;
+    $("image-result").append(img,info,download);$("image-status").textContent="Готово. Файл сохранён локально.";
+  }catch(e){$("image-status").textContent=e.message;}
+  finally{button.disabled=false;button.textContent="Создать";}
+};
 $("memory-open").onclick=async()=>{try{await renderMemory();$("memory-dialog").showModal();}catch(e){notice(e.message);}};
 $("memory-close").onclick=()=>$("memory-dialog").close();
 $("memory-add").onclick=async()=>{
