@@ -204,6 +204,34 @@ class Tests(unittest.TestCase):
         self.assertIn("прямые ответы", memories[0]["content"])
         self.assertIn("прямые ответы", self.provider.last_messages[0]["content"])
 
+    def test_memory_suggestion_requires_approval(self):
+        chat = self.create()
+        self.call("/api/chats/" + chat + "/send", "POST",
+                  {"message": "Я предпочитаю короткие ответы на русском языке.",
+                   "model": "mock:8b"}, raw=True)
+        self.assertEqual(self.server.store.list_memories(), [])
+        suggestions = self.server.store.list_memory_suggestions()
+        self.assertEqual(len(suggestions), 1)
+        self.assertIn("предпочитает короткие ответы", suggestions[0]["content"])
+        saved = self.call("/api/memory/suggestions/" + str(suggestions[0]["id"]), "POST", {})
+        self.assertEqual(saved["category"], "Предпочтения")
+        self.assertEqual(len(self.server.store.list_memories()), 1)
+        self.assertEqual(self.server.store.list_memory_suggestions(), [])
+
+    def test_memory_suggestion_can_be_rejected(self):
+        item = self.server.store.suggest_memory("Пользователь любит тёмные интерфейсы", "Предпочтения")
+        self.call("/api/memory/suggestions/" + str(item["id"]), "DELETE", {})
+        self.assertEqual(self.server.store.list_memory_suggestions(), [])
+        self.assertEqual(self.server.store.list_memories(), [])
+
+    def test_memory_candidates_skip_sensitive_content(self):
+        from hxai.server import memory_candidates
+        self.assertEqual(memory_candidates("Я люблю чёрный кофе."), [
+            ("Пользователь любит чёрный кофе", "Предпочтения")
+        ])
+        self.assertEqual(memory_candidates("У меня диабет. Я люблю чёрный кофе."), [])
+        self.assertEqual(memory_candidates("Просто привет."), [])
+
     def test_memory_api_auth_and_validation(self):
         request = Request(self.server.url + "/api/memory",
                           headers={"X-HX-Token": self.token})
