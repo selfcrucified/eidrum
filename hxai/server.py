@@ -5,7 +5,7 @@ import secrets
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 from .provider import OllamaProvider
 from .storage import Store, DEFAULT_PERSONA
 
@@ -113,6 +113,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         if method == "GET" and path == "/api/bootstrap":
             self.json({"token": self.server.token, "default_persona": DEFAULT_PERSONA, "chats": self.server.store.list_chats()})
+            return
+        if method == "GET" and path == "/api/search":
+            if self.headers.get("Origin") != self.server.url or self.headers.get("X-HX-Token") != self.server.token:
+                raise RequestError(403, "Запрос не авторизован")
+            query = parse_qs(urlsplit(self.path).query).get("q", [""])[0]
+            self.json({"results": self.server.store.search(query)})
             return
         if method == "GET" and path == "/api/models":
             try:
