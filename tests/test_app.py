@@ -122,17 +122,15 @@ class Tests(unittest.TestCase):
 
     def test_image_attachment_api_and_vision_context(self):
         import base64
-        import tempfile
         chat = self.create()
-        png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l0sAAAAASUVORK5CYII=")
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "pixel.png"
-            path.write_bytes(png)
-            item = self.server.store.add_attachment(chat, "pixel.png", "image/png", path)
-            self.server.store.append(chat, "user", "What is in this image?", [item["id"]])
-            self.server.store.get_attachments(chat, [item["id"]])
-            import base64 as b64
-            self.assertEqual(b64.b64decode(b64.b64encode(path.read_bytes())), png)
+        png = b"\\x89PNG\\r\\n\\x1a\\nHEXAI"
+        uploaded = self.call("/api/chats/" + chat + "/attachments", "POST",
+                             {"filename": "pixel.png", "data": base64.b64encode(png).decode()})
+        self.assertEqual(uploaded["mime"], "image/png")
+        self.call("/api/chats/" + chat + "/send", "POST",
+                  {"message": "Describe this", "model": "mock:8b",
+                   "attachments": [uploaded["id"]]}, raw=True)
+        self.assertEqual(self.provider.last_messages[-1]["images"], [base64.b64encode(png).decode()])
 
     def test_attachment_storage_and_chat_context(self):
         import base64
