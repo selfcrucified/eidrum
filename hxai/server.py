@@ -115,7 +115,7 @@ class Handler(BaseHTTPRequestHandler):
             self.json({"token": self.server.token, "default_persona": DEFAULT_PERSONA, "chats": self.server.store.list_chats()})
             return
         if path == "/api/memory" and method == "GET":
-            if self.headers.get("Origin") != self.server.url or self.headers.get("X-HX-Token") != self.server.token:
+            if self.headers.get("X-HX-Token") != self.server.token:
                 raise RequestError(403, "Запрос не авторизован")
             self.json({"memories": self.server.store.list_memories()})
             return
@@ -143,7 +143,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(self.server.store.update_memory(memory_id, **updates))
             return
         if method == "GET" and path == "/api/search":
-            if self.headers.get("Origin") != self.server.url or self.headers.get("X-HX-Token") != self.server.token:
+            if self.headers.get("X-HX-Token") != self.server.token:
                 raise RequestError(403, "Запрос не авторизован")
             query = parse_qs(urlsplit(self.path).query).get("q", [""])[0]
             self.json({"results": self.server.store.search(query)})
