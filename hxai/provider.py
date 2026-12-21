@@ -25,8 +25,11 @@ class OllamaProvider(ModelProvider):
     def local_candidate(item):
         name=item.get("name","").lower()
         return not (name.endswith(":cloud") or "-cloud" in name or item.get("remote_model") or item.get("remote_host"))
-    def stream(self, model, messages):
-        with self._open("/api/chat", {"model": model, "messages": messages, "stream": True, "think": False}) as response:
+    def stream(self, model, messages, tools=None):
+        payload = {"model": model, "messages": messages, "stream": True, "think": False}
+        if tools:
+            payload["tools"] = tools
+        with self._open("/api/chat", payload) as response:
             for line in response:
                 chunk = json.loads(line.decode("utf-8"))
                 if chunk.get("error"):
