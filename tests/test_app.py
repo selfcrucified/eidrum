@@ -16,7 +16,7 @@ class FakeProvider(ModelProvider):
         self.last_messages = None
 
     def models(self):
-        return ["mock:8b"]
+        return ["mock:8b", "mock-vl:8b"]
 
     def stream(self, model, messages):
         self.last_messages = list(messages)
@@ -128,15 +128,20 @@ class Tests(unittest.TestCase):
                              {"filename": "pixel.png", "data": base64.b64encode(png).decode()})
         self.assertEqual(uploaded["mime"], "image/png")
         self.call("/api/chats/" + chat + "/send", "POST",
-                  {"message": "Describe this", "model": "mock:8b",
+                  {"message": "Describe this", "model": "mock-vl:8b",
                    "attachments": [uploaded["id"]]}, raw=True)
         self.assertEqual(self.provider.last_messages[-1]["images"], [base64.b64encode(png).decode()])
 
     def test_image_requires_vision_model(self):
+        import base64
         chat = self.create()
+        png = b"\\x89PNG\\r\\n\\x1a\\nHEXAI"
+        uploaded = self.call("/api/chats/" + chat + "/attachments", "POST",
+                             {"filename": "pixel.png", "data": base64.b64encode(png).decode()})
         with self.assertRaises(HTTPError) as ctx:
             self.call("/api/chats/" + chat + "/send", "POST",
-                      {"message": "Describe", "model": "mock:8b", "attachments": [999]}, raw=True)
+                      {"message": "Describe", "model": "mock:8b",
+                       "attachments": [uploaded["id"]]}, raw=True)
         self.assertEqual(ctx.exception.code, 400)
 
     def test_attachment_storage_and_chat_context(self):
