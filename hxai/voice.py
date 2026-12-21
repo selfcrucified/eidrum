@@ -1,4 +1,5 @@
-"""Offline speech-to-text using faster-whisper."""
+"""Offline Russian speech recognition using Vosk."""
+import json
 import os
 import tempfile
 import threading
@@ -10,42 +11,43 @@ _LOCK = threading.Lock()
 
 def transcribe(audio, suffix, model_dir):
     global _MODEL
-    from faster_whisper import WhisperModel
+    from vosk import Model, KaldiRecognizer, SetLogLevel
+    import av
     with _LOCK:
         if _MODEL is None:
-            Path(model_dir).mkdir(parents=True, exist_ok=True)
-            _MODEL = WhisperModel("small", device="cpu", compute_type="int8",
-                                  download_root=str(model_dir))
+            model_dir = Path(model_dir)
+            if not model_dir.is_dir():
+                raise RuntimeError("Русская модель Vosk не найдена: " + str(model_dir))
+            SetLogLevel(-1)
+            _MODEL = Model(str(model_dir))
     suffix = suffix if suffix in {".webm", ".wav", ".mp3", ".m4a", ".ogg", ".mp4"} else ".webm"
     path = None
     try:
         with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as handle:
             handle.write(audio)
             path = handle.name
-        segments, info = _MODEL.transcribe(path, beam_size=3, vad_filter=True)
-        text = " ".join(segment.text.strip() for segment in segments).strip()
-        return {"text": text, "language": info.language,
-                "duration": round(info.duration, 2)}
+        recognizer = KaldiRecognizer(_MODEL, 16000)
+        recognizer.SetWords(False)
+        chunks = []
+        with av.open(path) as container:
+            if not container.streams.audio:
+                raise RuntimeError("В записи нет аудиодорожки")
+            stream = container.streams.audio[0]
+            resampler = av.AudioResampler(format="s16", layout="mono", rate=16000)
+            for frame in container.decode(stream):
+                for converted in resampler.resample(frame):
+                    pcm = converted.to_ndarray().tobytes()
+                    if recognizer.AcceptWaveform(pcm):
+                        phrase = json.loads(recognizer.Result()).get("text", "")
+                        if phrase:
+                            chunks.append(phrase)
+            phrase = json.loads(recognizer.FinalResult()).get("text", "")
+            if phrase:
+                chunks.append(phrase)
+        return {"text": " ".join(chunks).strip(), "language": "ru"}
     finally:
         if path:
             try:
                 os.unlink(path)
             except OSError:
                 pass
-
-_PIPER = None
-_PIPER_LOCK = threading.Lock()
-
-
-def synthesize(text, model_path):
-    global _PIPER
-    from piper_tts import PiperVoice
-    with _PIPER_LOCK:
-        if _PIPER is None:
-            _PIPER = PiperVoice.load(str(model_path))
-    import io
-    import wave
-    buffer = io.BytesIO()
-    with wave.open(buffer, "wb") as wav_file:
-        _PIPER.synthesize_wav(text[:5000], wav_file)
-    return buffer.getvalue()
