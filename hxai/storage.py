@@ -100,6 +100,42 @@ class Store:
             else:
                 db.execute("UPDATE chats SET updated=? WHERE id=?", (now, chat_id))
 
+
+    def search(self, query, limit=100):
+        query = query.strip()[:200]
+        if not query:
+            return []
+        needle = query.lower()
+        with self.connect() as db:
+            rows = db.execute(
+                """SELECT DISTINCT c.id,c.title,c.model,c.updated
+                   FROM chats c LEFT JOIN messages m ON m.chat_id=c.id
+                   WHERE instr(lower(c.title),?)>0 OR instr(lower(m.content),?)>0
+                   ORDER BY c.updated DESC LIMIT ?""",
+                (needle, needle, limit),
+            ).fetchall()
+            results = []
+            for row in rows:
+                item = dict(row)
+                match = db.execute(
+                    """SELECT role,content FROM messages
+                       WHERE chat_id=? AND instr(lower(content),?)>0
+                       ORDER BY id DESC LIMIT 1""",
+                    (item["id"], needle),
+                ).fetchone()
+                if match:
+                    content = match["content"]
+                    pos = content.lower().find(needle)
+                    start = max(0, pos - 65)
+                    end = min(len(content), pos + len(query) + 95)
+                    item["snippet"] = ("…" if start else "") + content[start:end] + ("…" if end < len(content) else "")
+                    item["role"] = match["role"]
+                else:
+                    item["snippet"] = item["title"]
+                    item["role"] = "title"
+                results.append(item)
+            return results
+
     def delete(self, chat_id):
         with self.connect() as db:
             if not db.execute("DELETE FROM chats WHERE id=?", (chat_id,)).rowcount:
