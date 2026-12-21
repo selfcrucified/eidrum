@@ -1,5 +1,7 @@
 """Loopback web server and chat API. No network exposure or automatic tool execution."""
+import ast
 import base64
+import math
 import io
 import json
 import shutil
@@ -191,6 +193,146 @@ def restore_backup_bytes(store, payload):
             os.replace(database_path, store.path)
     return {"ok": True, "chats": len(store.list_chats()),
             "memories": len(store.list_memories()), "personas": len(store.list_personas())}
+
+
+
+AGENT_TOOL_DEFINITIONS = [
+    {"type": "function", "function": {"name": "get_system_status",
+     "description": "Получить текущие показатели CPU, RAM, диска, аптайма и сетевого трафика компьютера. Только чтение.",
+     "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "list_processes",
+     "description": "Показать процессы Windows с наибольшим потреблением оперативной памяти. Только чтение.",
+     "parameters": {"type": "object", "properties": {
+       "limit": {"type": "integer", "minimum": 1, "maximum": 20}}, "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "search_project_files",
+     "description": "Найти текст в исходниках и документации проекта HEXAI. Скрытые, системные и секретные каталоги исключены. Только чтение.",
+     "parameters": {"type": "object", "properties": {
+       "query": {"type": "string", "minLength": 2, "maxLength": 100},
+       "limit": {"type": "integer", "minimum": 1, "maximum": 20}},
+       "required": ["query"], "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "read_project_file",
+     "description": "Прочитать текстовый файл внутри проекта HEXAI. Путь должен быть относительным. Секретные файлы и каталоги недоступны. Только чтение.",
+     "parameters": {"type": "object", "properties": {
+       "path": {"type": "string", "minLength": 1, "maxLength": 240}},
+       "required": ["path"], "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "calculate",
+     "description": "Выполнить безопасный арифметический расчёт без доступа к Python, ОС или сети.",
+     "parameters": {"type": "object", "properties": {
+       "expression": {"type": "string", "minLength": 1, "maxLength": 160}},
+       "required": ["expression"], "additionalProperties": False}}}
+]
+
+
+def _safe_calculate(expression):
+    operators = {ast.Add: lambda a,b: a+b, ast.Sub: lambda a,b: a-b,
+                 ast.Mult: lambda a,b: a*b, ast.Div: lambda a,b: a/b,
+                 ast.FloorDiv: lambda a,b: a//b, ast.Mod: lambda a,b: a%b,
+                 ast.Pow: lambda a,b: a**b}
+    unary = {ast.UAdd: lambda a:+a, ast.USub: lambda a:-a}
+    tree = ast.parse(expression, mode="eval")
+    def visit(node):
+        if isinstance(node, ast.Expression):
+            return visit(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int,float)) and not isinstance(node.value,bool):
+            value = node.value
+        elif isinstance(node, ast.BinOp) and type(node.op) in operators:
+            left, right = visit(node.left), visit(node.right)
+            if isinstance(node.op, ast.Pow) and abs(right) > 12:
+                raise ValueError("Степень ограничена значением 12")
+            value = operators[type(node.op)](left, right)
+        elif isinstance(node, ast.UnaryOp) and type(node.op) in unary:
+            value = unary[type(node.op)](visit(node.operand))
+        else:
+            raise ValueError("Разрешены только числа и арифметические операции")
+        if not math.isfinite(float(value)) or abs(value) > 1e100:
+            raise ValueError("Результат выходит за безопасный диапазон")
+        return value
+    return visit(tree)
+
+
+def execute_agent_tool(name, arguments, project_root):
+    if not isinstance(arguments, dict):
+        return {"error": "Аргументы инструмента должны быть объектом"}
+    try:
+        if name == "calculate":
+            expression = arguments.get("expression")
+            if not isinstance(expression, str) or len(expression) > 160:
+                raise ValueError("Некорректное выражение")
+            return {"expression": expression, "result": _safe_calculate(expression)}
+        if name == "get_system_status":
+            import psutil
+            memory = psutil.virtual_memory()
+            disk = psutil.disk_usage(str(project_root))
+            return {"platform": platform.platform(), "cpu_percent": psutil.cpu_percent(interval=0.15),
+                    "ram_total": memory.total, "ram_used": memory.used, "ram_percent": memory.percent,
+                    "disk_total": disk.total, "disk_free": disk.free, "disk_percent": disk.percent,
+                    "uptime_seconds": int(time.time()-psutil.boot_time())}
+        if name == "list_processes":
+            import psutil
+            limit = arguments.get("limit", 10)
+            if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 20:
+                raise ValueError("limit должен быть от 1 до 20")
+            processes = []
+            for process in psutil.process_iter(["pid","name","memory_info"]):
+                try:
+                    info = process.info
+                    processes.append({"pid": info["pid"], "name": info.get("name") or "—",
+                                      "ram_bytes": info["memory_info"].rss if info.get("memory_info") else 0})
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    continue
+            return {"processes": sorted(processes,key=lambda item:item["ram_bytes"],reverse=True)[:limit]}
+        root = Path(project_root).resolve()
+        if name in ("search_project_files", "read_project_file"):
+            excluded = {".git",".venv","venv","node_modules","__pycache__","data","tools",
+                        ".idea",".vscode","backups","secrets","credentials"}
+            allowed = {".py",".md",".txt",".json",".toml",".yaml",".yml",".js",".css",".html",
+                       ".cmd",".bat",".ps1",".sql",".ini",".cfg"}
+            def safe_path(candidate):
+                resolved = candidate.resolve()
+                if not resolved.is_relative_to(root):
+                    raise ValueError("Путь находится за пределами проекта")
+                relative = resolved.relative_to(root)
+                if any(part.lower() in excluded or part.startswith(".") for part in relative.parts):
+                    raise ValueError("Доступ к этому каталогу запрещён")
+                if resolved.name.lower().startswith(("secret","credential")) or resolved.suffix.lower() in {".pem",".key",".p12",".pfx"}:
+                    raise ValueError("Доступ к секретным файлам запрещён")
+                return resolved
+            if name == "read_project_file":
+                relative = arguments.get("path")
+                if not isinstance(relative,str) or not relative or len(relative)>240:
+                    raise ValueError("Некорректный путь")
+                path = safe_path(root / relative)
+                if not path.is_file() or path.suffix.lower() not in allowed:
+                    raise ValueError("Разрешено читать только обычные текстовые файлы проекта")
+                if path.stat().st_size > 100_000:
+                    raise ValueError("Файл превышает лимит 100 КБ")
+                return {"path": path.relative_to(root).as_posix(),
+                        "content": path.read_text(encoding="utf-8-sig",errors="replace")}
+            query = arguments.get("query")
+            limit = arguments.get("limit",10)
+            if not isinstance(query,str) or len(query)<2 or len(query)>100:
+                raise ValueError("Поисковый запрос должен содержать 2–100 символов")
+            if not isinstance(limit,int) or isinstance(limit,bool) or not 1<=limit<=20:
+                raise ValueError("limit должен быть от 1 до 20")
+            results=[]
+            for path in root.rglob("*"):
+                if len(results)>=limit: break
+                try:
+                    if not path.is_file() or path.suffix.lower() not in allowed: continue
+                    safe=safe_path(path)
+                    if safe.stat().st_size>500_000: continue
+                    content=safe.read_text(encoding="utf-8-sig",errors="replace")
+                    position=content.casefold().find(query.casefold())
+                    if position>=0:
+                        line=content.count("\\n",0,position)+1
+                        snippet=content[max(0,position-80):position+len(query)+120].replace("\\n"," ")
+                        results.append({"path":safe.relative_to(root).as_posix(),"line":line,"snippet":snippet})
+                except (OSError,UnicodeError,ValueError):
+                    continue
+            return {"query":query,"results":results}
+        return {"error":"Инструмент не найден"}
+    except Exception as exc:
+        return {"error":str(exc)[:500]}
 
 
 class RequestError(Exception):
