@@ -123,7 +123,7 @@ def execute_agent_tool(name, arguments, project_root, workspace_root=None):
             except FileExistsError:
                 raise ValueError("Файл уже существует; перезапись запрещена")
             digest = hashlib.sha256(target.read_bytes()).hexdigest()
-            return {"created": True, "path": target.relative_to(Path(project_root).resolve()).as_posix(),
+            return {"created": True, "path": "agent_workspace/" + filename,
                     "bytes": target.stat().st_size, "sha256": digest}
         if name == "calculate":
             expression = arguments.get("expression")
