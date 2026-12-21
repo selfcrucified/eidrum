@@ -30,7 +30,7 @@
           <div class="model-group"><label for="models">МОДЕЛЬ</label><div class="select-wrap"><select id="models" disabled><option>Проверка...</option></select><span class="select-chevron" aria-hidden="true">⌄</span></div></div>
           <button id="refresh" class="icon-btn" title="Обновить список моделей" aria-label="Обновить список моделей">⟳</button>
         </div>
-        <div class="topbar-actions"><button id="memory-open" class="secondary">Память</button><button id="settings" class="secondary" disabled>Характер</button></div>
+        <div class="topbar-actions"><button id="image-open" class="secondary">Изображение</button><button id="memory-open" class="secondary">Память</button><button id="settings" class="secondary" disabled>Характер</button></div>
       </header>
       <section id="conversation" class="conversation" aria-live="polite">
         <div id="empty" class="empty">
@@ -57,6 +57,23 @@
       <label for="persona">Системная инструкция для этого чата</label>
       <textarea id="persona" rows="8"></textarea>
       <div class="dialog-actions"><button id="default-persona" type="button" class="secondary">Сбросить</button><button type="submit" class="primary">Сохранить</button></div>
+    </form>
+  </dialog>
+  <dialog id="image-dialog">
+    <form id="image-form" method="dialog">
+      <header class="dialog-header"><h2>Генерация изображений</h2><button id="image-close" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
+      <label for="image-prompt">Описание изображения</label>
+      <textarea id="image-prompt" rows="4" maxlength="5000" placeholder="Например: мрачный подводный мир, затонувшая немецкая подлодка, лучи света..."></textarea>
+      <label for="image-negative">Негативный промпт</label>
+      <textarea id="image-negative" rows="2" maxlength="2000" placeholder="Что исключить из изображения..."></textarea>
+      <div class="image-settings">
+        <label>Ширина<select id="image-width"><option>512</option><option>640</option><option>768</option></select></label>
+        <label>Высота<select id="image-height"><option>512</option><option>640</option><option>768</option></select></label>
+        <label>Шаги<select id="image-steps"><option>16</option><option selected>20</option><option>24</option><option>30</option></select></label>
+      </div>
+      <div class="dialog-actions"><button id="image-generate" type="button" class="primary">Создать</button></div>
+      <div id="image-status" class="image-status"></div>
+      <div id="image-result" class="image-result"></div>
     </form>
   </dialog>
   <dialog id="memory-dialog">
