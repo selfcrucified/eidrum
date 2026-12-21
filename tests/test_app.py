@@ -98,6 +98,30 @@ class Tests(unittest.TestCase):
         return self.call("/api/chats", "POST",
                          {"model": "mock:8b", "persona": "be concise"})["id"]
 
+    def test_agent_workspace_file_creation_is_confined_and_non_overwriting(self):
+        import tempfile
+        from hxai.agent_tools import execute_agent_tool
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            created = execute_agent_tool("create_workspace_file",
+                                         {"filename": "report.md", "content": "# HEXAI report"},
+                                         root)
+            self.assertTrue(created["created"])
+            path = root / "data" / "agent_workspace" / "report.md"
+            self.assertEqual(path.read_text(encoding="utf-8"), "# HEXAI report")
+            duplicate = execute_agent_tool("create_workspace_file",
+                                           {"filename": "report.md", "content": "overwrite"},
+                                           root)
+            self.assertIn("error", duplicate)
+            traversal = execute_agent_tool("create_workspace_file",
+                                            {"filename": "../outside.md", "content": "no"},
+                                            root)
+            self.assertIn("error", traversal)
+            invalid = execute_agent_tool("create_workspace_file",
+                                         {"filename": "script.py", "content": "print(1)"},
+                                         root)
+            self.assertIn("error", invalid)
+
     def test_safe_calculator_rejects_code_execution(self):
         from hxai.agent_tools import _safe_calculate
         self.assertEqual(_safe_calculate("(12 * 8) / 4"), 24)
@@ -357,6 +381,9 @@ class Tests(unittest.TestCase):
         generated = self.path.parent / "generated"
         generated.mkdir(exist_ok=True)
         (generated / "test.png").write_bytes(b"image-data")
+        workspace = self.path.parent / "agent_workspace"
+        workspace.mkdir(exist_ok=True)
+        (workspace / "report.md").write_text("# Backup report", encoding="utf-8")
         request = Request(self.server.url + "/api/backup/export",
                           headers={"X-HX-Token": self.token})
         with urlopen(request, timeout=10) as response:
@@ -365,6 +392,7 @@ class Tests(unittest.TestCase):
             self.assertIn("database.sqlite3", zipped.namelist())
             self.assertIn("attachments/" + attachment.name, zipped.namelist())
             self.assertIn("generated/test.png", zipped.namelist())
+            self.assertIn("agent_workspace/report.md", zipped.namelist())
         self.server.store.delete(chat)
         self.server.store.delete_memory(self.server.store.list_memories()[0]["id"])
         result = self.call("/api/backup/import", "POST", {"data": base64.b64encode(archive).decode()})
@@ -374,6 +402,7 @@ class Tests(unittest.TestCase):
         self.assertTrue(Path(restored[0]["path"]).is_file())
         self.assertEqual(Path(restored[0]["path"]).read_text(encoding="utf-8"), "backup attachment")
         self.assertEqual((generated / "test.png").read_bytes(), b"image-data")
+        self.assertEqual((workspace / "report.md").read_text(encoding="utf-8"), "# Backup report")
 
     def test_restore_migrates_legacy_backup_schema(self):
         import base64
