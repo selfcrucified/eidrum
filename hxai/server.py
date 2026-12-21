@@ -808,8 +808,10 @@ class Handler(BaseHTTPRequestHandler):
                     preflight_call = {"function": {"name": "search_project_files",
                                                    "arguments": preflight_search}}
                     messages.append({"role": "assistant", "content": "", "tool_calls": [preflight_call]})
-                    preflight_result = execute_agent_tool("search_project_files", preflight_search,
-                                                          Path(__file__).resolve().parent.parent)
+                    preflight_result = execute_agent_tool(
+                        "search_project_files", preflight_search, Path(__file__).resolve().parent.parent,
+                        self.server.store.path.parent / "agent_workspace"
+                    )
                     messages.append({"role": "tool", "tool_name": "search_project_files",
                                      "content": json.dumps(preflight_result, ensure_ascii=False)})
                     emit({"type": "tool", "name": "search_project_files",
@@ -822,8 +824,10 @@ class Handler(BaseHTTPRequestHandler):
                             read_call = {"function": {"name": "read_project_file",
                                                       "arguments": {"path": read_path}}}
                             messages.append({"role": "assistant", "content": "", "tool_calls": [read_call]})
-                            read_result = execute_agent_tool("read_project_file", {"path": read_path},
-                                                             Path(__file__).resolve().parent.parent)
+                            read_result = execute_agent_tool(
+                                "read_project_file", {"path": read_path}, Path(__file__).resolve().parent.parent,
+                                self.server.store.path.parent / "agent_workspace"
+                            )
                             messages.append({"role": "tool", "tool_name": "read_project_file",
                                              "content": json.dumps(read_result, ensure_ascii=False)})
                             emit({"type": "tool", "name": "read_project_file",
@@ -883,7 +887,9 @@ class Handler(BaseHTTPRequestHandler):
                     if tool_rounds > 3:
                         result = {"error": "Достигнут лимит в 3 последовательных раундов инструментов"}
                     else:
-                        result = execute_agent_tool(name, arguments, project_root)
+                        result = execute_agent_tool(
+                            name, arguments, project_root, self.server.store.path.parent / "agent_workspace"
+                        )
                     messages.append({"role": "tool", "tool_name": name, "content": json.dumps(result, ensure_ascii=False)})
                     emit({"type": "tool", "name": name, "arguments": arguments,
                           "result": result})
@@ -895,7 +901,10 @@ class Handler(BaseHTTPRequestHandler):
                     read_call = {"function": {"name": "read_project_file",
                                               "arguments": {"path": auto_read_path}}}
                     messages.append({"role": "assistant", "content": "", "tool_calls": [read_call]})
-                    read_result = execute_agent_tool("read_project_file", {"path": auto_read_path}, project_root)
+                    read_result = execute_agent_tool(
+                        "read_project_file", {"path": auto_read_path}, project_root,
+                        self.server.store.path.parent / "agent_workspace"
+                    )
                     messages.append({"role": "tool", "tool_name": "read_project_file",
                                      "content": json.dumps(read_result, ensure_ascii=False)})
                     emit({"type": "tool", "name": "read_project_file",
