@@ -1,6 +1,6 @@
 "use strict";
 const $=id=>document.getElementById(id);
-let token="", defaultPersona="", chats=[], current=null, models=[], online=false, busy=false, aborter=null, pendingFiles=[];
+let token="", defaultPersona="", chats=[], current=null, models=[], online=false, busy=false, aborter=null, pendingFiles=[], recorder=null, recordingChunks=[];
 const hint="Enter — отправить · Shift+Enter — новая строка";
 function notice(text=""){ $("notice").textContent=text; }
 async function api(path,method="GET",body) {
@@ -17,6 +17,7 @@ async function api(path,method="GET",body) {
 function controls(){
   $("new").disabled=busy;
   $("attach").disabled=busy||!online||!models.length;
+  $("voice-record").disabled=busy||!online;
   $("settings").disabled=busy||!current;
   $("models").disabled=busy||!models.length;
   $("prompt").disabled=busy||!online||!models.length;
@@ -115,11 +116,27 @@ function renderMarkdown(target, source){
 function message(role,content){
   const node=document.createElement("article");
   node.className="message "+role;
+  const head=document.createElement("div");head.className="message-head";
   const label=document.createElement("div");
   label.className="message-role";label.textContent=role==="user"?"Ты":"HEXAI";
+  head.append(label);
+  if(role==="assistant"){
+    const speak=document.createElement("button");speak.type="button";speak.className="speak-message";speak.textContent="Озвучить";
+    speak.onclick=()=>{
+      if(!("speechSynthesis" in window)){notice("Системный синтез речи недоступен.");return;}
+      speechSynthesis.cancel();
+      const utterance=new SpeechSynthesisUtterance(content);
+      utterance.lang="ru-RU";utterance.rate=1;
+      const voices=speechSynthesis.getVoices();
+      const voice=voices.find(item=>item.lang.toLowerCase().startsWith("ru"));
+      if(voice)utterance.voice=voice;
+      speechSynthesis.speak(utterance);
+    };
+    head.append(speak);
+  }
   const text=document.createElement("div");text.className="message-content";
   if(role==="assistant")renderMarkdown(text,content);else text.textContent=content;
-  node.append(label,text);$("messages").append(node);return text;
+  node.append(head,text);$("messages").append(node);return text;
 }
 function scrollDown(){ $("conversation").scrollTop=$("conversation").scrollHeight; }
 function renderMessages(messages){
@@ -289,6 +306,33 @@ function renderPendingFiles(){
     remove.onclick=()=>{pendingFiles.splice(index,1);renderPendingFiles();};chip.append(remove);box.append(chip);
   });
 }
+
+async function toggleRecording(){
+  if(recorder&&recorder.state==="recording"){recorder.stop();return;}
+  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){notice("Запись с микрофона не поддерживается этим окном.");return;}
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    recordingChunks=[];
+    const mime=MediaRecorder.isTypeSupported("audio/webm;codecs=opus")?"audio/webm;codecs=opus":"audio/webm";
+    recorder=new MediaRecorder(stream,{mimeType:mime});
+    recorder.ondataavailable=e=>{if(e.data.size)recordingChunks.push(e.data);};
+    recorder.onstop=async()=>{
+      stream.getTracks().forEach(track=>track.stop());
+      $("voice-record").textContent="● Голос";$("voice-record").classList.remove("recording");
+      try{
+        const blob=new Blob(recordingChunks,{type:recorder.mimeType||"audio/webm"});
+        const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]);reader.onerror=()=>reject(new Error("Не удалось прочитать аудио"));reader.readAsDataURL(blob);});
+        notice("Распознаю речь локально…");
+        const result=await api("/api/voice/transcribe","POST",{data:dataUrl,mime:blob.type||"audio/webm"});
+        $("prompt").value=($("prompt").value?$("prompt").value+" ":"")+result.text;
+        notice(result.text?"Распознано · "+(result.language||"язык не определён"):"Речь не распознана.");
+        controls();$("prompt").focus();
+      }catch(e){notice(e.message);}
+    };
+    recorder.start();$("voice-record").textContent="■ Стоп";$("voice-record").classList.add("recording");notice("Запись идёт… Нажми «Стоп», когда закончишь.");
+  }catch(e){notice("Нет доступа к микрофону: "+e.message);}
+}
+$("voice-record").onclick=toggleRecording;
 $("attach").onclick=()=>$("file-input").click();
 $("file-input").onchange=()=>{
   const incoming=Array.from($("file-input").files||[]);
