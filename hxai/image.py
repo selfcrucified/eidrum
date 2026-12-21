@@ -1,0 +1,110 @@
+"""Local ComfyUI image generation adapter."""
+import base64
+import json
+import subprocess
+import threading
+import time
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+
+BASE = "http://127.0.0.1:8188"
+_LOCK = threading.Lock()
+_PROCESS = None
+
+
+def _request(path, payload=None, timeout=30):
+    data = None if payload is None else json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(BASE + path, data=data,
+                                    headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read()
+
+
+def ensure_server(root):
+    global _PROCESS
+    try:
+        _request("/system_stats", timeout=2)
+        return
+    except Exception:
+        pass
+    with _LOCK:
+        try:
+            _request("/system_stats", timeout=2)
+            return
+        except Exception:
+            pass
+        comfy = Path(root) / "tools" / "ComfyUI"
+        python = comfy / ".venv" / "Scripts" / "python.exe"
+        if not python.is_file():
+            raise RuntimeError("ComfyUI ещё не установлен")
+        _PROCESS = subprocess.Popen(
+            [str(python), str(comfy / "main.py"), "--listen", "127.0.0.1",
+             "--port", "8188", "--disable-auto-launch"],
+            cwd=str(comfy), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    for _ in range(90):
+        try:
+            _request("/system_stats", timeout=2)
+            return
+        except Exception:
+            time.sleep(2)
+    raise RuntimeError("ComfyUI не запустился за 3 минуты")
+
+
+def generate_image(root, output_dir, prompt, negative="", width=512, height=512, steps=20):
+    root = Path(root)
+    comfy = root / "tools" / "ComfyUI"
+    checkpoint_dir = comfy / "models" / "checkpoints"
+    checkpoints = sorted(checkpoint_dir.glob("*.safetensors")) + sorted(checkpoint_dir.glob("*.ckpt"))
+    if not checkpoints:
+        raise RuntimeError("Не установлена локальная модель изображений в ComfyUI/models/checkpoints")
+    checkpoint = checkpoints[0].name
+    ensure_server(root)
+    client_id = uuid.uuid4().hex
+    workflow = {
+        "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": checkpoint}},
+        "2": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["1", 1]}},
+        "3": {"class_type": "CLIPTextEncode", "inputs": {"text": negative, "clip": ["1", 1]}},
+        "4": {"class_type": "EmptyLatentImage", "inputs": {"width": width, "height": height, "batch_size": 1}},
+        "5": {"class_type": "KSampler", "inputs": {
+            "seed": int(time.time_ns() % (2**32)), "steps": steps, "cfg": 7.0,
+            "sampler_name": "euler", "scheduler": "normal", "denoise": 1.0,
+            "model": ["1", 0], "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["4", 0]}},
+        "6": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
+        "7": {"class_type": "SaveImage", "inputs": {"filename_prefix": "HEXAI", "images": ["6", 0]}},
+    }
+    queued = json.loads(_request("/prompt", {"prompt": workflow, "client_id": client_id}, timeout=30))
+    prompt_id = queued.get("prompt_id")
+    if not prompt_id:
+        raise RuntimeError("ComfyUI не принял задачу: " + json.dumps(queued, ensure_ascii=False)[:1000])
+    result = None
+    for _ in range(600):
+        time.sleep(1)
+        history = json.loads(_request("/history/" + prompt_id, timeout=15))
+        item = history.get(prompt_id)
+        if item and item.get("outputs"):
+            for node in item["outputs"].values():
+                images = node.get("images", [])
+                if images:
+                    result = images[0]
+                    break
+            if result:
+                break
+        if item and item.get("status", {}).get("status_str") == "error":
+            raise RuntimeError("ComfyUI не смог создать изображение")
+    if not result:
+        raise RuntimeError("Истекло время ожидания генерации изображения")
+    query = urllib.parse.urlencode({"filename": result["filename"],
+                                    "subfolder": result.get("subfolder", ""),
+                                    "type": result.get("type", "output")})
+    image_data = _request("/view?" + query, timeout=60)
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    name = uuid.uuid4().hex + ".png"
+    path = output_dir / name
+    path.write_bytes(image_data)
+    return {"filename": name, "data": base64.b64encode(image_data).decode("ascii"),
+            "width": width, "height": height, "model": checkpoint}
