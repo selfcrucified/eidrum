@@ -745,7 +745,7 @@ class Handler(BaseHTTPRequestHandler):
                         )
                     except Exception:
                         pass
-                self.wfile.write((json.dumps(obj, ensure_ascii=False) + "\\n").encode("utf-8"))
+                self.wfile.write((json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8"))
                 self.wfile.flush()
 
             if agent_mode:
