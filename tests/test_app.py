@@ -156,6 +156,10 @@ class Tests(unittest.TestCase):
         self.assertEqual(next(item for item in self.server.provider.last_messages if item["role"] == "tool")["tool_name"], "calculate")
         self.assertEqual(self.server.provider.calls, 2)
         self.assertTrue(self.server.provider.received_tools)
+        stored_messages = self.server.store.get(chat)["messages"]
+        tool_messages = [item for item in stored_messages if item["role"] == "tool"]
+        self.assertEqual(len(tool_messages), 1)
+        self.assertIn("calculate", tool_messages[0]["content"])
         self.assertIn("96", "".join(frame.get("text", "") for frame in frames if frame["type"] == "delta"))
 
     def test_agent_completes_explicit_search_then_read(self):
