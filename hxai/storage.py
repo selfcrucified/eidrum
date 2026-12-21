@@ -31,6 +31,9 @@ class Store:
             CREATE TABLE IF NOT EXISTS memory_suggestions (
               id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'Общее',
               source_chat TEXT, created REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS persona_profiles (
+              id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
+              persona TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS messages (
               id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
               role TEXT NOT NULL CHECK(role IN ('user','assistant')),
@@ -43,6 +46,10 @@ class Store:
             columns = {row["name"] for row in db.execute("PRAGMA table_info(messages)")}
             if "attachments" not in columns:
                 db.execute("ALTER TABLE messages ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'")
+            if db.execute("SELECT COUNT(*) FROM persona_profiles").fetchone()[0] == 0:
+                now = time.time()
+                db.execute("INSERT INTO persona_profiles(name,persona,created,updated) VALUES(?,?,?,?)",
+                           ("HEXAI", DEFAULT_PERSONA, now, now))
 
     @contextmanager
     def connect(self):
