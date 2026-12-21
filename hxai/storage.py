@@ -1,14 +1,16 @@
-"""SQLite storage. No conversation data leaves this process except model input to local Ollama."""
+"""SQLite storage for local HEXAI conversations."""
 import sqlite3
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
 DEFAULT_PERSONA = (
-    "Ты интеллектуальный русскоязычный собеседник с характером. "
-    "Отвечай естественно, прямо и по делу, с иронией, если это уместно. "
-    "Не выдумывай факты; при недостатке информации отмечай неопределённость."
+    "Ты — локальный ИИ-ассистент HEXAI. Общайся естественно, прямо и по делу. "
+    "Подстраивай тон под пользователя, допускай разговорный язык и юмор. "
+    "Не выдумывай факты; если не знаешь, честно скажи об этом."
 )
+
 
 class Store:
     def __init__(self, path):
@@ -26,45 +28,79 @@ class Store:
               content TEXT NOT NULL, created REAL NOT NULL);
             CREATE INDEX IF NOT EXISTS messages_chat ON messages(chat_id, id);
             """)
+
+    @contextmanager
     def connect(self):
         db = sqlite3.connect(self.path, timeout=10)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
-        return db
+        try:
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
     def list_chats(self):
         with self.connect() as db:
-            return [dict(row) for row in db.execute("SELECT id,title,model,updated FROM chats ORDER BY updated DESC")]
+            return [dict(row) for row in db.execute(
+                "SELECT id,title,model,updated FROM chats ORDER BY updated DESC"
+            )]
+
     def create(self, model="", persona=DEFAULT_PERSONA):
-        now=time.time()
-        chat_id=uuid4().hex
+        now = time.time()
+        chat_id = uuid4().hex
         with self.connect() as db:
-            db.execute("INSERT INTO chats VALUES(?,?,?,?,?,?)",(chat_id,"Новый чат",model,persona,now,now))
+            db.execute(
+                "INSERT INTO chats VALUES(?,?,?,?,?,?)",
+                (chat_id, "Новый чат", model, persona, now, now),
+            )
         return self.get(chat_id)
+
     def get(self, chat_id):
         with self.connect() as db:
-            row=db.execute("SELECT * FROM chats WHERE id=?",(chat_id,)).fetchone()
+            row = db.execute("SELECT * FROM chats WHERE id=?", (chat_id,)).fetchone()
             if row is None:
                 raise KeyError("Чат не найден")
-            result=dict(row)
-            result["messages"]=[dict(m) for m in db.execute("SELECT id,role,content FROM messages WHERE chat_id=? ORDER BY id",(chat_id,))]
+            result = dict(row)
+            result["messages"] = [
+                dict(m) for m in db.execute(
+                    "SELECT id,role,content FROM messages WHERE chat_id=? ORDER BY id",
+                    (chat_id,),
+                )
+            ]
             return result
+
     def update(self, chat_id, title=None, model=None, persona=None):
         self.get(chat_id)
-        fields={"title":title,"model":model,"persona":persona}
-        items=[(k,v) for k,v in fields.items() if v is not None]
+        fields = {"title": title, "model": model, "persona": persona}
+        items = [(k, v) for k, v in fields.items() if v is not None]
         if items:
             with self.connect() as db:
-                db.execute("UPDATE chats SET "+",".join(k+"=?" for k,_ in items)+",updated=? WHERE id=?", [v for _,v in items]+[time.time(),chat_id])
+                db.execute(
+                    "UPDATE chats SET " + ",".join(k + "=?" for k, _ in items) + ",updated=? WHERE id=?",
+                    [v for _, v in items] + [time.time(), chat_id],
+                )
         return self.get(chat_id)
+
     def append(self, chat_id, role, content):
-        now=time.time()
+        now = time.time()
         with self.connect() as db:
-            db.execute("INSERT INTO messages(chat_id,role,content,created) VALUES(?,?,?,?)",(chat_id,role,content,now))
-            if role=="user":
-                db.execute("UPDATE chats SET title=CASE WHEN title='Новый чат' THEN ? ELSE title END,updated=? WHERE id=?",(" ".join(content.split())[:55],now,chat_id))
+            db.execute(
+                "INSERT INTO messages(chat_id,role,content,created) VALUES(?,?,?,?)",
+                (chat_id, role, content, now),
+            )
+            if role == "user":
+                db.execute(
+                    "UPDATE chats SET title=CASE WHEN title='Новый чат' THEN ? ELSE title END,updated=? WHERE id=?",
+                    (" ".join(content.split())[:55], now, chat_id),
+                )
             else:
-                db.execute("UPDATE chats SET updated=? WHERE id=?",(now,chat_id))
+                db.execute("UPDATE chats SET updated=? WHERE id=?", (now, chat_id))
+
     def delete(self, chat_id):
         with self.connect() as db:
-            if not db.execute("DELETE FROM chats WHERE id=?",(chat_id,)).rowcount:
+            if not db.execute("DELETE FROM chats WHERE id=?", (chat_id,)).rowcount:
                 raise KeyError("Чат не найден")
