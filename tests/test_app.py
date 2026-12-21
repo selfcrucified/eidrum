@@ -225,6 +225,34 @@ class Tests(unittest.TestCase):
         self.assertIn("прямые ответы", memories[0]["content"])
         self.assertIn("прямые ответы", self.provider.last_messages[0]["content"])
 
+    def test_local_tools_status_and_processes(self):
+        try:
+            import psutil
+        except ImportError:
+            self.skipTest("psutil not installed in test environment")
+        for endpoint, key in (("/api/tools/status", "cpu_percent"),
+                              ("/api/tools/processes", "processes")):
+            request = Request(self.server.url + endpoint,
+                              headers={"X-HX-Token": self.token})
+            with urlopen(request, timeout=10) as response:
+                result = json.loads(response.read())
+            self.assertIn(key, result)
+
+    def test_windows_launch_is_allowlisted(self):
+        from unittest.mock import patch
+        with patch("hxai.server.subprocess.Popen") as launch:
+            result = self.call("/api/tools/launch", "POST", {"app": "notepad"})
+        self.assertTrue(result["ok"])
+        launch.assert_called_once_with(["notepad.exe"], shell=False, close_fds=True)
+        with self.assertRaises(HTTPError) as ctx:
+            self.call("/api/tools/launch", "POST", {"app": "powershell"})
+        self.assertEqual(ctx.exception.code, 400)
+
+    def test_open_url_rejects_non_http_schemes(self):
+        with self.assertRaises(HTTPError) as ctx:
+            self.call("/api/tools/open-url", "POST", {"url": "javascript:alert(1)"})
+        self.assertEqual(ctx.exception.code, 400)
+
     def test_backup_export_and_restore_roundtrip(self):
         import base64
         import io
