@@ -246,8 +246,8 @@ class Handler(BaseHTTPRequestHandler):
     def generate(self, chat_id, data):
         prompt = self.text(data, "message", limit=100000).strip()
         model = self.text(data, "model", limit=200).strip()
-        if not prompt or not model:
-            raise RequestError(400, "Выбери модель и введи сообщение")
+        if not model:
+            raise RequestError(400, "Выбери модель")
         self.server.acquire(chat_id)
         response_started = False
         chunks = []
@@ -280,6 +280,10 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(attachment_ids, list) or len(attachment_ids) > 8 or any(not isinstance(x, int) for x in attachment_ids):
                 raise RequestError(400, "Некорректный список вложений")
             files = self.server.store.get_attachments(chat_id, attachment_ids)
+            if not prompt and not files:
+                raise RequestError(400, "Введи сообщение или прикрепи файл")
+            if not prompt:
+                prompt = "Проанализируй прикреплённые файлы."
             current = {"role": "user", "content": prompt}
             current_images = [base64.b64encode(Path(file["path"]).read_bytes()).decode("ascii")
                               for file in files if file["mime"].startswith("image/")]
