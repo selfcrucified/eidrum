@@ -42,6 +42,11 @@ class Store:
             CREATE TABLE IF NOT EXISTS attachments (
               id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
               filename TEXT NOT NULL, mime TEXT NOT NULL, path TEXT NOT NULL, extracted_text TEXT NOT NULL DEFAULT '', created REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS tool_events (
+              id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+              message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+              name TEXT NOT NULL, arguments TEXT NOT NULL, result TEXT NOT NULL, created REAL NOT NULL);
+            CREATE INDEX IF NOT EXISTS tool_events_message ON tool_events(chat_id,message_id,id);
             """)
             columns = {row["name"] for row in db.execute("PRAGMA table_info(messages)")}
             if "attachments" not in columns:
@@ -87,12 +92,24 @@ class Store:
             if row is None:
                 raise KeyError("Чат не найден")
             result = dict(row)
-            result["messages"] = [
-                {**dict(m), "attachments": json.loads(m["attachments"] or "[]")} for m in db.execute(
-                    "SELECT id,role,content,attachments FROM messages WHERE chat_id=? ORDER BY id",
-                    (chat_id,),
-                )
-            ]
+            ordered = []
+            for message in db.execute(
+                "SELECT id,role,content,attachments FROM messages WHERE chat_id=? ORDER BY id",
+                (chat_id,),
+            ):
+                item = {**dict(message), "attachments": json.loads(message["attachments"] or "[]")}
+                ordered.append((message["id"], 0, item))
+            for event in db.execute(
+                "SELECT id,message_id,name,arguments,result FROM tool_events WHERE chat_id=? ORDER BY message_id,id",
+                (chat_id,),
+            ):
+                content = json.dumps({"tool": event["name"],
+                                      "arguments": json.loads(event["arguments"]),
+                                      "result": json.loads(event["result"])},
+                                     ensure_ascii=False, indent=2)
+                item = {"id": event["id"], "role": "tool", "content": content, "attachments": []}
+                ordered.append((event["message_id"], event["id"] + 1, item))
+            result["messages"] = [item for _, _, item in sorted(ordered, key=lambda entry: (entry[0], entry[1]))]
             return result
 
     def update(self, chat_id, title=None, model=None, persona=None):
@@ -136,10 +153,11 @@ class Store:
     def append(self, chat_id, role, content, attachments=None):
         now = time.time()
         with self.connect() as db:
-            db.execute(
+            cursor = db.execute(
                 "INSERT INTO messages(chat_id,role,content,created,attachments) VALUES(?,?,?,?,?)",
                 (chat_id, role, content, now, json.dumps(attachments or [])),
             )
+            message_id = cursor.lastrowid
             if role == "user":
                 db.execute(
                     "UPDATE chats SET title=CASE WHEN title='Новый чат' THEN ? ELSE title END,updated=? WHERE id=?",
@@ -147,7 +165,16 @@ class Store:
                 )
             else:
                 db.execute("UPDATE chats SET updated=? WHERE id=?", (now, chat_id))
+        return message_id
 
+    def add_tool_event(self, chat_id, message_id, name, arguments, result):
+        arguments_json = json.dumps(arguments, ensure_ascii=False)[:4000]
+        result_json = json.dumps(result, ensure_ascii=False)[:16000]
+        with self.connect() as db:
+            db.execute(
+                "INSERT INTO tool_events(chat_id,message_id,name,arguments,result,created) VALUES(?,?,?,?,?,?)",
+                (chat_id, message_id, str(name)[:80], arguments_json, result_json, time.time()),
+            )
 
     def search(self, query, limit=100):
         query = query.strip()[:200]
