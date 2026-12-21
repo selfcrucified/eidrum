@@ -5,6 +5,7 @@ import json
 import shutil
 import sqlite3
 import tempfile
+import time
 import zipfile
 import mimetypes
 import os
@@ -125,7 +126,7 @@ def restore_backup_bytes(store, payload):
                 raise ValueError("Подозрительная степень сжатия в архиве")
         if "database.sqlite3" not in archive.namelist():
             raise ValueError("В архиве нет базы данных HEXAI")
-        with tempfile.TemporaryDirectory(prefix="hexai-restore-") as temp:
+        with tempfile.TemporaryDirectory(prefix="hexai-restore-", dir=data_dir.parent) as temp:
             stage = Path(temp)
             database_path = stage / "database.sqlite3"
             database_path.write_bytes(archive.read("database.sqlite3"))
@@ -336,6 +337,37 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(503, "Модуль распознавания речи не установлен")
             except Exception as exc:
                 raise RequestError(500, "Ошибка распознавания речи: " + str(exc))
+            self.json(result)
+            return
+        if path == "/api/backup/export" and method == "GET":
+            if self.headers.get("X-HX-Token") != self.server.token:
+                raise RequestError(403, "Запрос не авторизован")
+            with self.server.guard:
+                if self.server.active:
+                    raise RequestError(409, "Дождись завершения текущей генерации перед созданием копии")
+            payload = create_backup_bytes(self.server.store)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", 'attachment; filename="HEXAI-backup.zip"')
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        if path == "/api/backup/import" and method == "POST":
+            data = self.body()
+            encoded = self.text(data, "data", limit=172 * 1024 * 1024)
+            try:
+                payload = base64.b64decode(encoded, validate=True)
+            except Exception:
+                raise RequestError(400, "Некорректный ZIP-архив")
+            with self.server.guard:
+                if self.server.active:
+                    raise RequestError(409, "Дождись завершения текущей генерации перед восстановлением")
+            try:
+                result = restore_backup_bytes(self.server.store, payload)
+            except (ValueError, zipfile.BadZipFile, OSError, sqlite3.Error) as exc:
+                raise RequestError(400, "Не удалось восстановить резервную копию: " + str(exc))
             self.json(result)
             return
         if path == "/api/personas" and method == "GET":
