@@ -167,3 +167,7 @@ dialog textarea { width:100%; resize:vertical; max-height:50vh; background:var(-
 
 #image-reference { width:100%; margin:6px 0 12px; color:var(--muted); font-size:11px; }
 #image-strength { width:100%; accent-color:#e87578; margin:4px 0 12px; }
+
+.backup-restore { display:flex; flex-direction:column; gap:9px; margin-top:18px; padding-top:14px; border-top:1px solid var(--line); }
+#backup-file { color:var(--muted); font-size:11px; }
+#backup-export,#backup-import { width:100%; }
