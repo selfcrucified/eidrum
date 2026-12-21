@@ -312,6 +312,35 @@ async function renderMemory(){
   }
 }
 
+
+$("backup-open").onclick=()=>$("backup-dialog").showModal();
+$("backup-close").onclick=()=>$("backup-dialog").close();
+$("backup-export").onclick=async()=>{
+  const button=$("backup-export");button.disabled=true;$("backup-status").textContent="Создаю архив локальных данных…";
+  try{
+    const response=await fetch("/api/backup/export",{headers:{"X-HX-Token":token}});
+    if(!response.ok){const err=await response.json();throw new Error(err.error||"Ошибка экспорта");}
+    const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement("a");
+    link.href=url;link.download="HEXAI-backup-"+new Date().toISOString().slice(0,10)+".zip";link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    $("backup-status").textContent="Архив создан · "+(blob.size/1024/1024).toFixed(1)+" МБ.";
+  }catch(e){$("backup-status").textContent=e.message;}
+  finally{button.disabled=false;}
+};
+$("backup-import").onclick=async()=>{
+  const file=$("backup-file").files?.[0];
+  if(!file){$("backup-status").textContent="Выбери ZIP-архив.";return;}
+  if(file.size>128*1024*1024){$("backup-status").textContent="Архив больше 128 МБ.";return;}
+  if(!confirm("Восстановление заменит текущую историю, память, персонажей, вложения и изображения. Перед этим HEXAI создаст автоматическую копию текущих данных. Продолжить?"))return;
+  const button=$("backup-import");button.disabled=true;$("backup-status").textContent="Проверяю архив и восстанавливаю данные…";
+  try{
+    const encoded=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]);reader.onerror=()=>reject(new Error("Не удалось прочитать ZIP"));reader.readAsDataURL(file);});
+    const result=await api("/api/backup/import","POST",{data:encoded});
+    $("backup-status").textContent="Восстановлено: "+result.chats+" чатов, "+result.memories+" фактов памяти, "+result.personas+" персонажей. Обновляю интерфейс…";
+    setTimeout(()=>window.location.reload(),700);
+  }catch(e){$("backup-status").textContent=e.message;}
+  finally{button.disabled=false;}
+};
 $("image-strength").oninput=()=>$("image-strength-value").textContent=$("image-strength").value+"%";
 $("image-open").onclick=()=>$("image-dialog").showModal();
 $("image-close").onclick=()=>$("image-dialog").close();
