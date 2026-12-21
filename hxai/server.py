@@ -191,7 +191,7 @@ class Handler(BaseHTTPRequestHandler):
                     from pypdf import PdfReader
                     import io
                     reader = PdfReader(io.BytesIO(raw))
-                    extracted = "\\n".join(page.extract_text() or "" for page in reader.pages[:80])[:100000]
+                    extracted = "\n".join(page.extract_text() or "" for page in reader.pages[:80])[:100000]
                 except ImportError:
                     raise RequestError(415, "Для чтения PDF установи pypdf")
             elif extension == ".docx":
@@ -200,12 +200,12 @@ class Handler(BaseHTTPRequestHandler):
                     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
                         root = ET.fromstring(archive.read("word/document.xml"))
                     ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
-                    extracted = "\\n".join("".join(node.itertext()) for node in root.findall(".//w:p", ns))[:100000]
+                    extracted = "\n".join("".join(node.itertext()) for node in root.findall(".//w:p", ns))[:100000]
                 except Exception:
                     raise RequestError(400, "Не удалось прочитать DOCX")
             if extension in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
-                signatures = {".png": raw.startswith(b"\\x89PNG\\r\\n\\x1a\\n"), ".jpg": raw.startswith(b"\\xff\\xd8\\xff"),
-                              ".jpeg": raw.startswith(b"\\xff\\xd8\\xff"), ".webp": raw.startswith(b"RIFF") and raw[8:12] == b"WEBP",
+                signatures = {".png": raw.startswith(b"\x89PNG\r\n\x1a\n"), ".jpg": raw.startswith(b"\xff\xd8\xff"),
+                              ".jpeg": raw.startswith(b"\xff\xd8\xff"), ".webp": raw.startswith(b"RIFF") and raw[8:12] == b"WEBP",
                               ".gif": raw.startswith((b"GIF87a", b"GIF89a"))}
                 if not signatures[extension]:
                     raise RequestError(415, "Содержимое файла не соответствует формату изображения")
@@ -274,7 +274,7 @@ class Handler(BaseHTTPRequestHandler):
                     item["images"] = old_images
                 for file in old_files:
                     if file["extracted_text"]:
-                        item["content"] += "\\n\\n[Содержимое вложения: " + file["filename"] + "]\\n" + file["extracted_text"]
+                        item["content"] += "\n\n[Содержимое вложения: " + file["filename"] + "]\n" + file["extracted_text"]
                 messages.append(item)
             attachment_ids = data.get("attachments", [])
             if not isinstance(attachment_ids, list) or len(attachment_ids) > 8 or any(not isinstance(x, int) for x in attachment_ids):
@@ -287,7 +287,7 @@ class Handler(BaseHTTPRequestHandler):
                 current["images"] = current_images
             for file in files:
                 if file["extracted_text"]:
-                    current["content"] += "\\n\\n[Содержимое вложения: " + file["filename"] + "]\\n" + file["extracted_text"]
+                    current["content"] += "\n\n[Содержимое вложения: " + file["filename"] + "]\n" + file["extracted_text"]
             messages.append(current)
 
             self.server.store.append(chat_id, "user", prompt, attachment_ids)
