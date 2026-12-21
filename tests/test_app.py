@@ -81,7 +81,7 @@ class Tests(unittest.TestCase):
                          {"model": "mock:8b", "persona": "be concise"})["id"]
 
     def test_safe_calculator_rejects_code_execution(self):
-        from hxai.server import _safe_calculate
+        from hxai.agent_tools import _safe_calculate
         self.assertEqual(_safe_calculate("(12 * 8) / 4"), 24)
         with self.assertRaises((ValueError, SyntaxError)):
             _safe_calculate("__import__('os').system('whoami')")
@@ -90,7 +90,7 @@ class Tests(unittest.TestCase):
 
     def test_agent_project_tools_are_confined(self):
         import tempfile
-        from hxai.server import execute_agent_tool
+        from hxai.agent_tools import execute_agent_tool
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / "README.md").write_text("HEXAI local agent marker", encoding="utf-8")
