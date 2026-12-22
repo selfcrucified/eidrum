@@ -29,6 +29,14 @@ class FakeProvider(ModelProvider):
                "eval_count": 2, "eval_duration": 1_000_000_000}
 
 
+class DecompositionProvider(FakeProvider):
+    def stream(self, model, messages, tools=None):
+        self.last_messages = list(messages)
+        yield {"message": {"content": json.dumps({"steps": [
+            "Изучить текущее состояние", "Внести ограниченные изменения", "Проверить результат"
+        ]})}, "done": True}
+
+
 class RepairingProvider(FakeProvider):
     def __init__(self):
         super().__init__()
@@ -184,6 +192,15 @@ class Tests(unittest.TestCase):
         self.assertIn("Исправленный конкретный результат", task["steps"][0]["note"])
         self.assertEqual(self.server.provider.execution_calls, 2)
         self.assertEqual(self.server.provider.review_calls, 2)
+
+    def test_agent_task_decomposition_returns_validated_steps(self):
+        self.server.provider = DecompositionProvider()
+        result = self.call("/api/agent/decompose", "POST", {
+            "objective": "Улучшить интерфейс HEXAI и проверить его.",
+            "model": "mock:8b"
+        })
+        self.assertEqual(len(result["steps"]), 3)
+        self.assertEqual(result["steps"][0], "Изучить текущее состояние")
 
     def test_agent_runner_rejects_uninstalled_model(self):
         created = self.call("/api/agent/tasks", "POST", {
