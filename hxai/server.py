@@ -433,12 +433,12 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(404, "Материал не найден")
             self.json({"name": filename, "content": target.read_text(encoding="utf-8", errors="replace")})
             return
-        if path == "/api/agent/tasks" and method == "GET":
+        if path == "/api/agent/tasks" and method in ("GET", "POST"):
             if self.headers.get("X-HX-Token") != self.server.token:
                 raise RequestError(403, "Запрос не авторизован")
-            self.json({"tasks": self.server.store.list_agent_tasks()})
-            return
-        if path == "/api/agent/tasks" and method == "POST":
+            if method == "GET":
+                self.json({"tasks": self.server.store.list_agent_tasks()})
+                return
             data = self.body()
             title = self.text(data, "title", limit=120).strip()
             objective = self.text(data, "objective", limit=4000).strip()
@@ -448,8 +448,10 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 raise RequestError(400, str(exc))
             return
-        agent_task_match = re.fullmatch(r"/api/agent/tasks/(\\d+)", path)
+        agent_task_match = re.fullmatch(r"/api/agent/tasks/(\d+)", path)
         if agent_task_match and method in ("PATCH", "DELETE"):
+            if self.headers.get("X-HX-Token") != self.server.token:
+                raise RequestError(403, "Запрос не авторизован")
             task_id = int(agent_task_match.group(1))
             if method == "DELETE":
                 self.body()
