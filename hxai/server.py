@@ -491,6 +491,8 @@ class Handler(BaseHTTPRequestHandler):
             task_id = int(agent_task_match.group(1))
             if method == "DELETE":
                 self.body()
+                if self.server.agent_runner.snapshot().get("task_id") == task_id:
+                    raise RequestError(409, "Нельзя удалить задачу во время исполнения. Сначала поставь её на паузу.")
                 self.server.store.delete_agent_task(task_id)
                 self.json({"ok": True})
             else:
