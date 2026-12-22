@@ -122,6 +122,19 @@ class Tests(unittest.TestCase):
                                          root)
             self.assertIn("error", invalid)
 
+            outside = root / "outside"
+            outside.mkdir()
+            workspace = root / "data" / "agent_workspace"
+            workspace.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                workspace.symlink_to(outside, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symbolic links are unavailable in this environment")
+            escaped = execute_agent_tool("create_workspace_file",
+                                         {"filename": "escaped.md", "content": "must not escape"},
+                                         root)
+            self.assertIn("error", escaped)
+            self.assertFalse((outside / "escaped.md").exists())
     def test_safe_calculator_rejects_code_execution(self):
         from hxai.agent_tools import _safe_calculate
         self.assertEqual(_safe_calculate("(12 * 8) / 4"), 24)
