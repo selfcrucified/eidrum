@@ -20,6 +20,8 @@
 - Added agent tools for creating plans, listing active work and recording step results.
 - Enabled the agent to list and read its own saved workspace materials for iterative work.
 - Added an explicitly started background task executor with sequential steps, checkpoints, pause requests, bounded tool rounds and RAM protection.
+- Added model-assisted task decomposition into editable, validated execution steps.
+- Added a second-pass quality review for each task step and one bounded self-correction attempt before checkpointing.
 - Hardened workspace creation and downloads against symbolic-link traversal.
 - Serialized backup restore against new inference requests.
 - Persisted tool execution traces inside chat history so they remain visible after reload.
