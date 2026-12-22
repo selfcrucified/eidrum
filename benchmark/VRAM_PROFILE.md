@@ -53,6 +53,21 @@ The CPU-only associative-retrieval fixture was also run with 2,048 irrelevant me
 
 Full local validation after the change: **138/138 application tests**, **4/4 benchmark tests**, and browser JavaScript syntax check passed.
 
+## Model comparison on the same 1,024-message history
+
+The same five strict live cases were run against `dolphin3:8b` using the identical Q8_0/8192 setup and 1,024-message fixture.
+
+| Case | Qwen3 Abliterated 8B | Dolphin3 8B |
+|---|---:|---:|
+| Cross-chat associative link | exact pass | exact pass |
+| Current fact version | exact pass | exact pass |
+| Persona memory isolation | exact pass | extra explanatory text |
+| Deep checkpoint | exact pass | identifier recovered, extra text |
+| Separate-chat resume | exact pass | identifier recovered, extra text |
+| Strict total | **5/5** | **2/5** |
+
+Dolphin3 was faster on two short cases, but failed the exact-answer contract in three cases. It did retrieve both historical identifiers, yet added unwanted text; the isolation case also failed the strict output contract. Qwen3 Abliterated 8B remains the default candidate for EIDRUM because it follows the constrained memory-retrieval instructions more reliably. This is a task-specific comparison, not a universal model ranking.
+
 ## GPU scheduling policy
 
 EIDRUM serializes chat, agent inference, semantic indexing and image generation through one GPU lock. Before ComfyUI starts, Ollama models must be unloaded and the empty model list verified. If Ollama cannot be queried, an unload fails, or a model remains resident, image generation stops rather than risking concurrent VRAM allocation. Before chat inference, EIDRUM asks ComfyUI to free its models. Summary retrieval keeps high-level roots that overlap the recent-window boundary and filters already-included raw message IDs.
