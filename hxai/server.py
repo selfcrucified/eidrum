@@ -1133,4 +1133,5 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self): self.dispatch("GET")
     def do_POST(self): self.dispatch("POST")
     def do_PATCH(self): self.dispatch("PATCH")
+    def do_PUT(self): self.dispatch("PUT")
     def do_DELETE(self): self.dispatch("DELETE")
