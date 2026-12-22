@@ -15,6 +15,8 @@ CATEGORIES = {
     "constraint": "\u041e\u0433\u0440\u0430\u043d\u0438\u0447\u0435\u043d\u0438\u0435",
     "workflow": "\u0420\u0430\u0431\u043e\u0447\u0438\u0439 \u043f\u0440\u043e\u0446\u0435\u0441\u0441",
 }
+DIRECT_SIGNAL = re.compile(r"(?i)(?:\b(?:i prefer|i like|i love|i dislike|i hate|i need|i want|i work|i use|i chose|i choose|i decided|i plan|important to me|we chose|we decided|we will use|the project is|project name is|official name is|always|never|going forward|by default)\b|(?<![\u0430-\u044f\u0451])(?:\u044f \u043f\u0440\u0435\u0434\u043f\u043e\u0447\u0438\u0442\u0430\u044e|\u044f \u043b\u044e\u0431\u043b\u044e|\u044f \u043d\u0435 \u043b\u044e\u0431\u043b\u044e|\u043c\u043d\u0435 \u043d\u0440\u0430\u0432\u0438\u0442\u0441\u044f|\u043c\u043d\u0435 \u043d\u0435 \u043d\u0440\u0430\u0432\u0438\u0442\u0441\u044f|\u043c\u043d\u0435 \u0432\u0430\u0436\u043d\u043e|\u044f \u0440\u0430\u0431\u043e\u0442\u0430\u044e|\u044f \u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u044e|\u044f \u0432\u044b\u0431\u0438\u0440\u0430\u044e|\u044f \u0440\u0435\u0448\u0438\u043b|\u044f \u0445\u043e\u0447\u0443|\u044f \u043f\u043b\u0430\u043d\u0438\u0440\u0443\u044e|\u0443 \u043c\u0435\u043d\u044f \u0435\u0441\u0442\u044c|\u043f\u0440\u043e\u0435\u043a\u0442 \u043f\u0435\u0440\u0435\u0438\u043c\u0435\u043d\u043e\u0432\u044b\u0432\u0430\u0435\u043c|\u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435 \u043f\u0440\u043e\u0435\u043a\u0442\u0430|\u043e\u0444\u0438\u0446\u0438\u0430\u043b\u044c\u043d\u043e\u0435 \u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435|\u043f\u043e \u0443\u043c\u043e\u043b\u0447\u0430\u043d\u0438\u044e|\u0432\u0441\u0435\u0433\u0434\u0430|\u043d\u0438\u043a\u043e\u0433\u0434\u0430|\u043d\u0435 \u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0439|\u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0439 \u0432\u0441\u0435\u0433\u0434\u0430)(?![\u0430-\u044f\u0451]))")
+
 SENSITIVE = re.compile(
     r"(?i)(password|passwd|secret|api[ _-]?key|access token|refresh token|private key|\b\d{3}-\d{2}-\d{4}\b|"
     + "\u043f\u0430\u0440\u043e\u043b|\u0441\u0435\u043a\u0440\u0435\u0442|"
@@ -37,6 +39,8 @@ Rules:
 - Skip greetings, one-off questions, temporary states, speculation, assistant-generated claims, inferred identity, and anything uncertain.
 - Never extract passwords, credentials, API keys, health/medical details, sexual details, religion, political views, financial account data or other sensitive personal data.
 - Do not turn a single purchase or passing curiosity into a lasting preference. Do not duplicate facts already stated in the transcript.
+- Russian examples: "\u042f \u043f\u0440\u0435\u0434\u043f\u043e\u0447\u0438\u0442\u0430\u044e \u043a\u0440\u0430\u0442\u043a\u0438\u0435 \u043e\u0442\u0432\u0435\u0442\u044b" is a durable preference; "\u041f\u0440\u043e\u0435\u043a\u0442 \u043f\u0435\u0440\u0435\u0438\u043c\u0435\u043d\u043e\u0432\u044b\u0432\u0430\u0435\u043c \u0432 EIDRUM" is a project decision. "\u041e\u0431\u044a\u044f\u0441\u043d\u0438 \u0435\u0433\u043e \u0441\u043c\u044b\u0441\u043b", "\u0415\u0449\u0451 \u0430\u043d\u0435\u043a\u0434\u043e\u0442" and "\u042d\u0442\u043e \u043d\u0435 \u0441\u043c\u0435\u0448\u043d\u043e" are one-off requests/reactions and must be skipped.
+- Do not be overly conservative: when the user explicitly states a preference, goal, stable personal fact or project decision in a declarative sentence, extract it even if it appears only once.
 - Use a short stable key only when the fact is naturally single-valued and likely to change over time. Otherwise leave key empty.
 - Return at most 8 high-value candidates. Confidence must reflect evidence quality; omit anything below 0.72.
 - Preserve the language of the user. No markdown and no commentary."""
@@ -129,6 +133,22 @@ def validate_candidates(raw, sources):
     return accepted
 
 
+def _deterministic_candidates(sources):
+    raw=[]
+    for mid,source in sources.items():
+        for sentence in re.split(r"(?<=[.!?])\s+|\n+",source):
+            quote=sentence.strip()
+            if not quote or not DIRECT_SIGNAL.search(quote):
+                continue
+            folded=quote.casefold()
+            if re.search(r"(?i)(i prefer|i like|i love|i dislike|i hate|\u043f\u0440\u0435\u0434\u043f\u043e\u0447\u0438\u0442\u0430\u044e|\u043b\u044e\u0431\u043b\u044e|\u043d\u0440\u0430\u0432\u0438\u0442\u0441\u044f)",folded): category="preference"
+            elif re.search(r"(?i)(project|\u043f\u0440\u043e\u0435\u043a\u0442|\u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435|\u043f\u0435\u0440\u0435\u0438\u043c\u0435\u043d|official name)",folded): category="project"
+            elif re.search(r"(?i)(always|never|by default|\u043f\u043e \u0443\u043c\u043e\u043b\u0447\u0430\u043d\u0438\u044e|\u0432\u0441\u0435\u0433\u0434\u0430|\u043d\u0438\u043a\u043e\u0433\u0434\u0430|\u043d\u0435 \u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0439)",folded): category="constraint"
+            else: category="profile"
+            raw.append({"content":quote,"category":category,"key":"","source_message_id":mid,"evidence_quote":quote,"confidence":0.9})
+    return validate_candidates(raw,sources)
+
+
 def curate(provider, model, messages):
     """Run one bounded local extraction pass and validate every citation."""
     source_text, sources = transcript(messages)
@@ -149,7 +169,13 @@ def curate(provider, model, messages):
                 break
     finally:
         stream.close()
-    return validate_candidates(_json_payload("".join(chunks)), sources)
+    try:
+        model_candidates=validate_candidates(_json_payload("".join(chunks)),sources)
+    except (ValueError,json.JSONDecodeError):
+        model_candidates=[]
+    seen_ids={item["source_message_id"] for item in model_candidates}
+    fallback=[item for item in _deterministic_candidates(sources) if item["source_message_id"] not in seen_ids]
+    return (model_candidates+fallback)[:8]
 
 
 # Durable cursor: curation is incremental and never rescans an unchanged chat.

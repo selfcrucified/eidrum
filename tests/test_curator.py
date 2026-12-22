@@ -66,6 +66,22 @@ class CuratorTests(unittest.TestCase):
                         "source_message_id":mid,"evidence_quote":quote,"confidence":.99})
         self.assertEqual(validate_candidates(raw,sources),[])
 
+    def test_russian_durable_fallback_keeps_preferences_and_project_decisions_only(self):
+        class EmptyProvider(CuratorProvider):
+            def stream(self,model,messages,tools=None):
+                self.last_messages=list(messages)
+                yield {"message":{"content":'{"memories":[]}'},"done":True}
+        messages=[
+            {"id":1,"role":"user","content":"\u042f \u043f\u0440\u0435\u0434\u043f\u043e\u0447\u0438\u0442\u0430\u044e \u043a\u0440\u0430\u0442\u043a\u0438\u0435 \u043e\u0442\u0432\u0435\u0442\u044b \u0438 \u0442\u0451\u043c\u043d\u044b\u0435 \u0438\u043d\u0442\u0435\u0440\u0444\u0435\u0439\u0441\u044b."},
+            {"id":2,"role":"user","content":"\u041f\u0440\u043e\u0435\u043a\u0442 \u043f\u0435\u0440\u0435\u0438\u043c\u0435\u043d\u043e\u0432\u044b\u0432\u0430\u0435\u043c \u0432 EIDRUM."},
+            {"id":3,"role":"user","content":"\u042d\u0442\u043e \u043d\u0435 \u0441\u043c\u0435\u0448\u043d\u043e."},
+            {"id":4,"role":"user","content":"\u041e\u0431\u044a\u044f\u0441\u043d\u0438 \u0435\u0433\u043e \u0441\u043c\u044b\u0441\u043b."},
+        ]
+        result=curate(EmptyProvider(),"mock:8b",messages)
+        self.assertEqual(len(result),2)
+        self.assertEqual([item["category"] for item in result],["\u041f\u0440\u0435\u0434\u043f\u043e\u0447\u0442\u0435\u043d\u0438\u0435","\u041f\u0440\u043e\u0435\u043a\u0442"])
+        self.assertEqual([item["source_message_id"] for item in result],[1,2])
+
     def test_curate_calls_local_provider_and_closes_stream(self):
         class ClosingStream:
             def __init__(self, candidate):
