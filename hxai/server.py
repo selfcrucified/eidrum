@@ -25,6 +25,7 @@ from urllib.parse import urlsplit, parse_qs, unquote
 from .agent_tools import AGENT_TOOL_DEFINITIONS, execute_agent_tool, infer_project_search
 from .provider import OllamaProvider
 from .storage import Store, DEFAULT_PERSONA
+from .agent_runner import AgentTaskRunner
 
 WEB = Path(__file__).parent / "web"
 ASSETS = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"), "/style.css": ("style.css", "text/css; charset=utf-8")}
@@ -267,6 +268,10 @@ class Server(ThreadingHTTPServer):
         self.active = set()
         self.guard = threading.Lock()
         self.gpu_lock = threading.Lock()
+        self.agent_runner = AgentTaskRunner(
+            self.store, self.provider, Path(__file__).resolve().parent.parent,
+            self.store.path.parent / "agent_workspace", self.gpu_lock
+        )
         super().__init__(("127.0.0.1", port), Handler)
 
     @property
@@ -438,6 +443,31 @@ class Handler(BaseHTTPRequestHandler):
             if target.is_symlink() or not target.is_file() or target.stat().st_size > 50000:
                 raise RequestError(404, "Материал не найден")
             self.json({"name": filename, "content": target.read_text(encoding="utf-8", errors="replace")})
+            return
+        if path == "/api/agent/runner" and method == "GET":
+            if self.headers.get("X-HX-Token") != self.server.token:
+                raise RequestError(403, "Запрос не авторизован")
+            self.json(self.server.agent_runner.snapshot())
+            return
+        run_match = re.fullmatch(r"/api/agent/tasks/(\\d+)/(run|pause)", path)
+        if run_match and method == "POST":
+            data = self.body()
+            task_id = int(run_match.group(1))
+            action = run_match.group(2)
+            try:
+                if action == "run":
+                    result = self.server.agent_runner.start(
+                        task_id, self.text(data, "model", limit=200).strip()
+                    )
+                else:
+                    result = self.server.agent_runner.pause(task_id)
+                self.json(result, 202)
+            except KeyError as exc:
+                raise RequestError(404, str(exc))
+            except ValueError as exc:
+                raise RequestError(400, str(exc))
+            except RuntimeError as exc:
+                raise RequestError(409, str(exc))
             return
         if path == "/api/agent/tasks" and method in ("GET", "POST"):
             if self.headers.get("X-HX-Token") != self.server.token:
