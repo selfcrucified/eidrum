@@ -1,5 +1,6 @@
 """Model provider interface and local Ollama adapter."""
 import json
+import os
 from urllib.request import Request, build_opener, ProxyHandler
 
 class ModelProvider:
@@ -17,8 +18,12 @@ class ModelProvider:
 class OllamaProvider(ModelProvider):
     # Explicitly bypass proxy settings for loopback traffic.
     BASE = "http://127.0.0.1:11434"
-    def __init__(self):
+    def __init__(self, keep_alive=None):
         self.opener = build_opener(ProxyHandler({}))
+        # Keep the active chat model resident briefly to avoid repeated cold loads.
+        # Set EIDRUM_OLLAMA_KEEP_ALIVE=0 to restore Ollama's immediate-unload behavior.
+        self.keep_alive = str(keep_alive if keep_alive is not None else
+                              os.environ.get("EIDRUM_OLLAMA_KEEP_ALIVE", "10m")).strip() or "10m"
     def _open(self, path, payload=None, timeout=300):
         data = None if payload is None else json.dumps(payload).encode("utf-8")
         request = Request(self.BASE + path, data=data, headers={"Content-Type": "application/json"})
@@ -58,7 +63,8 @@ class OllamaProvider(ModelProvider):
         name=item.get("name","").lower()
         return not (name.endswith(":cloud") or "-cloud" in name or item.get("remote_model") or item.get("remote_host"))
     def stream(self, model, messages, tools=None):
-        payload = {"model": model, "messages": messages, "stream": True, "think": False}
+        payload = {"model": model, "messages": messages, "stream": True, "think": False,
+                   "keep_alive": self.keep_alive}
         if tools:
             payload["tools"] = tools
         with self._open("/api/chat", payload) as response:
