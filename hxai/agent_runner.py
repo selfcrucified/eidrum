@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 
 from .agent_tools import AGENT_TOOL_DEFINITIONS, execute_agent_tool
+from .agents import select_agent_role, agent_system_prompt, AGENTS
 
 RUNNER_TOOL_DEFINITIONS = [
     item for item in AGENT_TOOL_DEFINITIONS
@@ -27,6 +28,7 @@ class AgentTaskRunner:
         self.task_id = None
         self.model = None
         self.critic_model = None
+        self.current_role = None
 
     def snapshot(self):
         with self.guard:
@@ -34,6 +36,8 @@ class AgentTaskRunner:
             return {"running": running, "task_id": self.task_id if running else None,
                     "model": self.model if running else None,
                     "critic_model": self.critic_model if running else None,
+                    "current_role": self.current_role if running else None,
+                    "current_agent": AGENTS.get(self.current_role, {}).get("name") if running else None,
                     "pause_requested": self.pause_event.is_set() if running else False}
 
     def start(self, task_id, model, critic_model=None):
@@ -83,7 +87,7 @@ class AgentTaskRunner:
             pass
         return None
 
-    def _run_step(self, task, index, model, correction=None):
+    def _run_step(self, task, index, model, correction=None, role="coordinator"):
         step = task["steps"][index]
         messages = [
             {"role": "system", "content": (
@@ -214,7 +218,7 @@ class AgentTaskRunner:
                     return
                 verdict, reason = self._review_step(task, index, result, critic_model)
                 if verdict == "retry":
-                    result, error = self._run_step(task, index, model, correction=reason)
+                    result, error = self._run_step(task, index, model, correction=reason, role=role)
                     if error:
                         self.store.update_agent_task(task_id, status="paused",
                                                      step_index=index, step_status="pending",
