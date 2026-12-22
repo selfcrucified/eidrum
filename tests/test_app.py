@@ -822,6 +822,60 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.call(path, "POST", {"model": ""})["chunks"], 0)
         self.assertEqual(len(self.server.store.get(source)["messages"]), 1)
 
+    def test_versioned_memory_api_and_current_vs_historical_context(self):
+        source=self.create()
+        def send(message,chat=source):
+            self.call("/api/chats/"+chat+"/send","POST",{"message":message,"model":"mock:8b"},raw=True)
+        send("Запомни: компьютер = OLD_RIG")
+        send("Запомни: компьютер = NEW_RIG")
+        items=self.call("/api/memory")["memories"]
+        self.assertEqual(len(items),1)
+        fact=items[0]
+        self.assertEqual(fact["content"],"NEW_RIG")
+        self.assertEqual(fact["revision_count"],1)
+        path="/api/memory/"+str(fact["id"])
+        with self.assertRaises(HTTPError) as ctx:
+            self.call(path+"/history",authorized=False)
+        self.assertEqual(ctx.exception.code,403)
+        self.assertEqual(self.call(path+"/history")["versions"][0]["content"],"OLD_RIG")
+        target=self.create()
+        send("Какой у меня компьютер?",target)
+        system=self.provider.last_messages[0]["content"]
+        self.assertIn("NEW_RIG",system)
+        self.assertIn("АКТУАЛЬНЫЕ",system)
+        self.assertNotIn("ХРОНОЛОГИЯ СОХРАНЁННЫХ ФАКТОВ",system)
+        send("Какой компьютер был раньше?",target)
+        system=self.provider.last_messages[0]["content"]
+        self.assertIn("ХРОНОЛОГИЯ СОХРАНЁННЫХ ФАКТОВ",system)
+        self.assertIn("OLD_RIG",system)
+        with self.assertRaises(HTTPError) as ctx:
+            self.call(path+"/retire","POST",{"confirm":False})
+        self.assertEqual(ctx.exception.code,400)
+        self.call(path+"/retire","POST",{"confirm":True})
+        self.assertEqual(self.server.store.memories_for_chat(self.server.store.get(target)),[])
+        send("Какой компьютер?",self.create())
+        self.assertIn("ОТМЕНЁННЫЕ ФАКТЫ",self.provider.last_messages[0]["content"])
+        self.call(path+"/restore","POST",{"confirm":True})
+        self.assertIsNone(self.call(path+"/history")["current"]["retired_at"])
+
+    def test_keyed_natural_suggestion_conflicts_require_approval(self):
+        chat=self.create()
+        def send(message):
+            self.call("/api/chats/"+chat+"/send","POST",{"message":message,"model":"mock:8b"},raw=True)
+        send("Я живу в городе А.")
+        suggestions=self.call("/api/memory")["suggestions"]
+        self.assertEqual(suggestions[0]["fact_key"],"место проживания")
+        self.assertEqual(self.call("/api/memory")["memories"],[])
+        saved=self.call("/api/memory/suggestions/"+str(suggestions[0]["id"]),"POST",{})
+        send("Я теперь живу в городе Б.")
+        suggestion=self.call("/api/memory")["suggestions"][0]
+        self.assertIn("городе А",suggestion["previous_content"])
+        self.assertEqual(self.call("/api/memory")["memories"][0]["content"],saved["content"])
+        self.call("/api/memory/"+str(saved["id"]),"PATCH",{"content":"Город В"})
+        with self.assertRaises(HTTPError) as ctx:
+            self.call("/api/memory/suggestions/"+str(suggestion["id"]),"POST",{})
+        self.assertEqual(ctx.exception.code,409)
+
     def test_memory_crud_and_chat_context(self):
         memory = self.server.store.add_memory("Prefers concise Russian replies", "Preferences")
         self.assertEqual(memory["category"], "Preferences")

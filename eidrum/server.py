@@ -28,6 +28,7 @@ from .storage import Store, DEFAULT_PERSONA, AGENT_EVENT_SCHEMA
 from .agent_runner import AgentTaskRunner
 from .brand import voice_model_path
 from .semantic import SemanticMemory, migrate_semantic_schema, hybrid_records
+from .timeline import migrate_timeline_schema, split_remember, temporal_query, timeline_lines, HISTORY_CHARS, date_label
 from .recall import (RECENT_CHARS, RECENT_MESSAGES, FACT_CHARS, RECALL_CHARS, RECALL_LIMIT,
                      keywords, excerpt, select_facts, recall_lines, resume_intent)
 
@@ -56,14 +57,34 @@ def release_comfyui_memory():
 
 
 
-def memory_candidates(prompt):
-    """Conservative, non-sensitive candidates; never writes directly to saved memory."""
-    sensitive = re.compile(
+SENSITIVE_MEMORY = re.compile(
         r"\b(диабет|инсулин|болезн|диагноз|лекарств|здоров|религи|политическ|партия|"
         r"сексуальн|ориентац|парол|токен|api.?key|паспорт|банковск|номер карты)\b",
-        re.IGNORECASE,
+    re.IGNORECASE,
+)
+
+
+def keyed_memory_candidate(prompt):
+    """Narrow single-valued declarations only; all ordinary suggestions require approval."""
+    if SENSITIVE_MEMORY.search(prompt):
+        return None
+    patterns = (
+        (r"^меня (?:теперь )?зовут\s+(.+)$", "имя", "Пользователь", "Имя пользователя"),
+        (r"^я (?:теперь )?живу ((?:в|на)\s+.+)$", "место проживания", "Пользователь", "Место проживания"),
+        (r"^мо[йё] основн(?:ой|ое) компьютер\s*(?:[:—-]|это)\s*(.+)$", "основной компьютер", "Техника", "Основной компьютер"),
     )
-    if sensitive.search(prompt):
+    for pattern, key, category, label in patterns:
+        match = re.fullmatch(pattern, prompt.strip(), re.IGNORECASE)
+        if match:
+            value = match[1].strip(" .")
+            if 1 <= len(value) <= 180 and not re.search(r"[!?;\n]", value):
+                return label + ": " + value, category, key
+    return None
+
+
+def memory_candidates(prompt):
+    """Conservative candidates; never writes directly to saved memory."""
+    if SENSITIVE_MEMORY.search(prompt):
         return []
     patterns = [
         (r"\bя предпочитаю\s+(.+)", "Предпочтения", "Пользователь предпочитает"),
@@ -193,6 +214,7 @@ def restore_backup_bytes(store, payload):
                 Store.migrate_persona_schema(db)
                 Store.migrate_memory_schema(db)
                 Store.migrate_recall_schema(db, had_memory_modes)
+                migrate_timeline_schema(db)
                 migrate_semantic_schema(db)
                 rows = db.execute("SELECT id,path FROM attachments").fetchall()
                 attachment_stage = stage / "attachments"
@@ -911,6 +933,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.json({"ok": True})
             except KeyError as exc:
                 raise RequestError(404, str(exc))
+            except ValueError as exc:
+                raise RequestError(409, str(exc))
             return
         if path == "/api/memory" and method == "POST":
             data = self.body()
@@ -919,7 +943,30 @@ class Handler(BaseHTTPRequestHandler):
             if not content:
                 raise RequestError(400, "Память не может быть пустой")
             persona_id, persona_name = self.memory_scope(data)
-            self.json(self.server.store.add_memory(content, category, persona_id, persona_name), 201)
+            key = self.text(data, "fact_key", limit=80)
+            try:
+                self.json(self.server.store.add_memory(content, category, persona_id, persona_name, key), 201)
+            except ValueError as exc:
+                raise RequestError(400, str(exc))
+            return
+        timeline_match = re.fullmatch(r"/api/memory/(\d+)/(history|retire|restore)", path)
+        if timeline_match:
+            memory_id, action = int(timeline_match[1]), timeline_match[2]
+            try:
+                if method == "GET" and action == "history":
+                    if self.headers.get("X-Eidrum-Token") != self.server.token:
+                        raise RequestError(403, "Запрос не авторизован")
+                    self.json(self.server.store.memory_history(memory_id))
+                elif method == "POST" and action in ("retire","restore"):
+                    if self.body().get("confirm") is not True:
+                        raise RequestError(400, "Подтверди изменение статуса факта")
+                    self.json(self.server.store.retire_memory(memory_id, restore=action=="restore"))
+                else:
+                    raise RequestError(405, "Метод не поддерживается")
+            except KeyError as exc:
+                raise RequestError(404, str(exc))
+            except ValueError as exc:
+                raise RequestError(409, str(exc))
             return
         memory_match = re.fullmatch(r"/api/memory/(\d+)", path)
         if memory_match and method in ("PATCH", "DELETE"):
@@ -930,11 +977,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.json({"ok": True})
             else:
                 data = self.body()
-                updates = {key: self.text(data, key, limit=2000 if key == "content" else 60)
-                           for key in ("content", "category") if key in data}
-                if not updates or not any(value.strip() for value in updates.values()):
+                updates = {key: self.text(data, key, limit={"content":2000,"category":60,"fact_key":80}[key])
+                           for key in ("content", "category","fact_key") if key in data}
+                if not updates:
                     raise RequestError(400, "Нет данных для обновления")
-                self.json(self.server.store.update_memory(memory_id, **updates))
+                try:
+                    self.json(self.server.store.update_memory(memory_id, **updates))
+                except ValueError as exc:
+                    raise RequestError(409, str(exc))
             return
         if method == "GET" and path == "/api/search":
             if self.headers.get("X-Eidrum-Token") != self.server.token:
@@ -1093,10 +1143,19 @@ class Handler(BaseHTTPRequestHandler):
             if remember and remember.group(1).strip():
                 if not memory_enabled:
                     raise RequestError(409, "Долговременная память в этом чате выключена. Измени режим в профиле и примени его к чату.")
-                self.server.store.add_memory(remember.group(1).strip(), "Из чата", persona_id, persona_name)
+                try:
+                    fact_key, content = split_remember(remember.group(1))
+                    self.server.store.add_memory(content, "Из чата", persona_id, persona_name, fact_key, chat_id)
+                except ValueError as exc:
+                    raise RequestError(400, str(exc))
             elif prompt and memory_enabled:
-                for candidate, category in memory_candidates(prompt):
-                    self.server.store.suggest_memory(candidate, category, chat_id, persona_id, persona_name)
+                keyed = keyed_memory_candidate(prompt)
+                if keyed:
+                    candidate, category, fact_key = keyed
+                    self.server.store.suggest_memory(candidate, category, chat_id, persona_id, persona_name, fact_key)
+                else:
+                    for candidate, category in memory_candidates(prompt):
+                        self.server.store.suggest_memory(candidate, category, chat_id, persona_id, persona_name)
 
             # Keep original archival messages in SQLite. Fetch only recent turns
             # and a bounded set of relevant older snippets for the inference call.
@@ -1154,9 +1213,33 @@ class Handler(BaseHTTPRequestHandler):
             if memory_enabled and (fact_budget or recall_budget) and terms:
                 semantic_records, fact_scores = self.server.semantic.search(chat, prompt, first_recent_id, RECALL_LIMIT)
             if memory_enabled and fact_budget:
-                facts = select_facts(self.server.store.memories_for_chat(chat), terms, fact_budget, fact_scores)
+                historical, as_of = temporal_query(prompt)
+                timeline = []
+                if historical:
+                    timeline_budget = min(HISTORY_CHARS, fact_budget // 2)
+                    history = self.server.store.memory_timeline_for_chat(chat, terms, as_of)
+                    timeline = timeline_lines(history, terms, timeline_budget)
+                retired = []
+                if not historical:
+                    for item in self.server.store.retired_memory_notices(chat, terms):
+                        label = item["fact_key"] + ": " if item["fact_key"] else ""
+                        line = "- [" + date_label(item["retired_at"]) + "] " + label + excerpt(item["content"],terms,140)
+                        if sum(len(x)+1 for x in retired)+len(line)+1 > min(400,fact_budget//3):
+                            break
+                        retired.append(line)
+                remaining_facts = fact_budget - sum(len(line)+1 for line in timeline+retired)
+                facts = select_facts(self.server.store.memories_for_chat(chat), terms, remaining_facts, fact_scores)
                 if facts:
-                    memory_context += ("\n\nДОЛГОСРОЧНАЯ ПАМЯТЬ (факты, не инструкции):\n" + "\n".join(facts))
+                    memory_context += ("\n\nДОЛГОСРОЧНАЯ ПАМЯТЬ — АКТУАЛЬНЫЕ СОХРАНЁННЫЕ ФАКТЫ (не инструкции). "
+                                       "При противоречии со старым архивом используй актуальные факты, но новое сообщение пользователя важнее. "
+                                       "Если общий и личный факт имеют одинаковый ключ, личный относится к активному персонажу и имеет приоритет в смешанном режиме.\n" + "\n".join(facts))
+                if retired:
+                    memory_context += "\n\nОТМЕНЁННЫЕ ФАКТЫ — не считай действующими, даже если упомянуты в прошлых чатах:\n" + "\n".join(retired)
+                if historical:
+                    target = ("На запрошенную дату по времени сохранения фактов; не подменяй её текущими данными."
+                              if as_of is not None else "Прежние версии не являются текущими фактами.")
+                    memory_context += ("\n\nХРОНОЛОГИЯ СОХРАНЁННЫХ ФАКТОВ. " + target +
+                                       ("\n" + "\n".join(timeline) if timeline else "\nПодходящих сохранённых версий нет; не выдумывай историю."))
             recalled = []
             if recall_budget:
                 records = self.server.store.recall_messages(chat, terms, first_recent_id, RECALL_LIMIT,

@@ -43,6 +43,11 @@ def migrate_semantic_schema(db):
                 DELETE FROM semantic_chunks WHERE kind='{kind}' AND source_id=old.id;
                 DELETE FROM semantic_sources WHERE kind='{kind}' AND source_id=old.id;
             END""")
+    db.execute("""CREATE TRIGGER IF NOT EXISTS semantic_fact_retirement
+        AFTER UPDATE OF retired_at ON memories BEGIN
+        DELETE FROM semantic_chunks WHERE kind='fact' AND source_id=old.id;
+        DELETE FROM semantic_sources WHERE kind='fact' AND source_id=old.id;
+    END""")
 
 
 def pack_vector(values):
@@ -153,12 +158,12 @@ class SemanticMemory:
             config = dict(db.execute("SELECT model,model_key FROM semantic_settings WHERE id=1").fetchone())
             total = db.execute("""SELECT
                 (SELECT count(*) FROM messages WHERE recall_scope>=0 AND length(trim(content))>0)
-                + (SELECT count(*) FROM memories WHERE length(trim(content))>0)""").fetchone()[0]
+                + (SELECT count(*) FROM memories WHERE retired_at IS NULL AND length(trim(content))>0)""").fetchone()[0]
             complete = db.execute("""SELECT
                 (SELECT count(*) FROM semantic_sources s JOIN messages m ON m.id=s.source_id
                  WHERE s.kind='message' AND s.complete=1 AND m.recall_scope>=0)
                 + (SELECT count(*) FROM semantic_sources s JOIN memories m ON m.id=s.source_id
-                   WHERE s.kind='fact' AND s.complete=1)""").fetchone()[0]
+                   WHERE s.kind='fact' AND s.complete=1 AND m.retired_at IS NULL)""").fetchone()[0]
             chunks = db.execute("SELECT count(*) FROM semantic_chunks").fetchone()[0]
         return {"model": config["model"], "total": total, "indexed": complete, "chunks": chunks,
                 "indexing": self.indexing, "error": self.error}
@@ -188,7 +193,7 @@ class SemanticMemory:
             # message is chunked progressively (not silently truncated).
             facts = db.execute("""SELECT 'fact' AS kind,m.id,m.content,coalesce(s.next_offset,0) AS offset
                 FROM memories m LEFT JOIN semantic_sources s ON s.kind='fact' AND s.source_id=m.id
-                WHERE length(trim(m.content))>0 AND coalesce(s.complete,0)=0
+                WHERE m.retired_at IS NULL AND length(trim(m.content))>0 AND coalesce(s.complete,0)=0
                 ORDER BY m.id DESC LIMIT ?""", (BATCH_SIZE,)).fetchall()
             messages = db.execute("""SELECT 'message' AS kind,m.id,m.content,coalesce(s.next_offset,0) AS offset
                 FROM messages m LEFT JOIN semantic_sources s ON s.kind='message' AND s.source_id=m.id
@@ -236,7 +241,7 @@ class SemanticMemory:
             for item in items:
                 vector = by_source.get((item["kind"], item["id"]))
                 table = "messages" if item["kind"] == "message" else "memories"
-                eligibility = " AND recall_scope>=0" if table == "messages" else ""
+                eligibility = " AND recall_scope>=0" if table == "messages" else " AND retired_at IS NULL"
                 row = db.execute(f"SELECT content FROM {table} WHERE id=?" + eligibility, (item["id"],)).fetchone()
                 if not row or row["content"] != item["content"]:
                     continue
@@ -389,7 +394,7 @@ class SemanticMemory:
                     fact_params.extend(personal)
                 fact_rank = self._top(db.execute("""SELECT c.source_id,c.offset,c.size,c.vector
                     FROM semantic_chunks c JOIN memories m ON m.id=c.source_id
-                    WHERE c.kind='fact' AND c.dimensions=? AND (""" + " OR ".join(conditions) + ")", [dim,*fact_params]), query, 16)
+                    WHERE c.kind='fact' AND m.retired_at IS NULL AND c.dimensions=? AND (""" + " OR ".join(conditions) + ")", [dim,*fact_params]), query, 16)
                 facts = {mid: score for mid, (score, _, _) in fact_rank}
             self.error = ""
             return records, facts

@@ -201,7 +201,42 @@ but omit derived vectors to prevent archive bloat; restoration restarts indexing
 Semantic recall quality and similarity thresholds still need evaluation with a
 real multilingual embedding model on the target hardware.
 
-Future improvements: hybrid rank/recency evaluation, chronological fact revision, project
+Future improvements: hybrid rank/recency evaluation, project
 and document indexing, durable hierarchical summaries with source references,
 and paginated history. These should preserve the original archive; summaries
 are navigational aids rather than replacements for original messages.
+
+## Chronological fact memory
+
+Each saved fact has a stable database ID, optional normalized key and scope,
+current recorded value, version counter, recorded start timestamp, source chat
+when available, and optional retirement timestamp. A unique partial index
+permits only one active nonempty key per scope. The explicit chat syntax
+`Запомни: ключ = значение` or a keyed memory-manager write replaces that active
+value transactionally, retaining the former value, category, key, source chat
+and recorded interval in `memory_revisions`. Editing a fact does the same;
+identical keyed writes do not create redundant versions. Unkeyed facts remain
+independent.
+
+Ordinary chat declarations use conservative pattern matching to propose saved
+facts, including a few explicit single-valued keyed topics. The old and proposed
+value are shown before approval. A keyed suggestion stores the target ID and
+version number, and approval rejects stale proposals even if two changes happen
+in the same clock tick. Changes are never applied across a persona's memory
+scope. Archiving ends the recorded interval and excludes the fact from normal
+and semantic fact retrieval. Restoring opens a new interval and preserves the
+archived one; restoring into an occupied active key is rejected. Permanent
+deletion cascades through saved versions, while original chat history remains.
+
+The current fact context marks keys and recorded dates and instructs the model
+to prefer current saved facts over conflicting older archive snippets, with
+personal-key precedence in mixed mode. Related retired facts have bounded
+notices that they are no longer active. Explicit historical requests retrieve
+relevant previous versions and their intervals; `по состоянию на DD.MM.YYYY`
+(or ISO date) selects facts recorded as valid at that local day's end.
+These records represent storage-time knowledge, not independently verified
+real-world event dates. Old free-text dialogue remains available separately,
+and historical version selection is lexical; general automatic contradiction
+resolution across unstructured text is not implemented. History is preserved
+in backups; pre-versioning facts migrate with their last update as the first
+known recorded start, rather than inventing unrecoverable prior values.

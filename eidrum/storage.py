@@ -102,6 +102,8 @@ class Store:
             self.migrate_persona_schema(db)
             self.migrate_memory_schema(db)
             self.migrate_recall_schema(db, had_memory_modes)
+            from .timeline import migrate_timeline_schema
+            migrate_timeline_schema(db)
             from .semantic import migrate_semantic_schema
             migrate_semantic_schema(db)
             self.rebase_attachments(db)
@@ -765,27 +767,78 @@ class Store:
     def list_memories(self):
         with self.connect() as db:
             return [dict(row) for row in db.execute(
-                "SELECT id,content,category,created,updated,persona_id,persona_name FROM memories ORDER BY updated DESC,id DESC"
+                """SELECT m.*, (SELECT count(*) FROM memory_revisions r WHERE r.memory_id=m.id) AS revision_count
+                   FROM memories m ORDER BY m.retired_at IS NOT NULL,m.updated DESC,m.id DESC"""
             )]
 
-
+    @staticmethod
+    def _memory_read_scope(chat, alias=""):
+        mode, persona_id = chat.get("memory_mode", "shared"), chat.get("persona_profile_id")
+        field = alias + "persona_id"
+        if mode == "shared":
+            return field + " IS NULL", ()
+        if mode == "personal" and persona_id is not None:
+            return field + "=?", (persona_id,)
+        if mode == "mixed" and persona_id is not None:
+            return "(" + field + " IS NULL OR " + field + "=?)", (persona_id,)
+        return "0", ()
 
     def memories_for_chat(self, chat):
-        mode = chat.get("memory_mode", "shared")
-        persona_id = chat.get("persona_profile_id")
-        if mode == "shared":
-            where, params = "persona_id IS NULL", ()
-        elif mode == "personal" and persona_id is not None:
-            where, params = "persona_id=?", (persona_id,)
-        elif mode == "mixed" and persona_id is not None:
-            where, params = "(persona_id IS NULL OR persona_id=?)", (persona_id,)
-        else:
-            return []
+        where, params = self._memory_read_scope(chat)
         with self.connect() as db:
             return [dict(row) for row in db.execute(
-                "SELECT id,content,category,persona_id FROM memories WHERE " + where
-                + " ORDER BY updated DESC,id DESC", params
+                "SELECT id,content,category,persona_id,fact_key,valid_from,updated FROM memories WHERE retired_at IS NULL AND ("
+                + where + ") ORDER BY updated DESC,id DESC", params
             )]
+
+    def retired_memory_notices(self, chat, terms, limit=3):
+        from .recall import relevance
+        if not terms:
+            return []
+        where, params = self._memory_read_scope(chat)
+        with self.connect() as db:
+            db.create_function("fact_relevance", 1, lambda text: relevance(text, terms))
+            return [dict(row) for row in db.execute(
+                "SELECT id,content,fact_key,retired_at FROM memories WHERE retired_at IS NOT NULL AND ("
+                + where + ") AND fact_relevance(fact_key || ' ' || category || ' ' || content)>0"
+                " ORDER BY fact_relevance(fact_key || ' ' || category || ' ' || content) DESC,retired_at DESC LIMIT ?",
+                [*params,limit])]
+
+    def memory_history(self, memory_id):
+        with self.connect() as db:
+            row = db.execute("SELECT * FROM memories WHERE id=?", (memory_id,)).fetchone()
+            if row is None:
+                raise KeyError("Запись памяти не найдена")
+            versions = [dict(item) for item in db.execute(
+                "SELECT * FROM memory_revisions WHERE memory_id=? ORDER BY valid_from DESC,id DESC", (memory_id,))]
+            return {"current": dict(row), "versions": versions}
+
+    def memory_timeline_for_chat(self, chat, terms, as_of=None, limit=12):
+        from .recall import relevance
+        from .timeline import timeline_terms
+        where, params = self._memory_read_scope(chat, "m.")
+        fields = """SELECT m.id AS memory_id,m.persona_id,r.content,r.category,r.fact_key,r.valid_from,r.valid_until
+                     FROM memory_revisions r JOIN memories m ON m.id=r.memory_id WHERE """
+        current = """SELECT m.id AS memory_id,m.persona_id,m.content,m.category,m.fact_key,m.valid_from,
+                            m.retired_at AS valid_until FROM memories m WHERE """
+        topics = timeline_terms(terms)
+        if as_of is None:
+            sql = (fields + where + " UNION ALL " + current + "(" + where
+                   + ") AND (m.retired_at IS NOT NULL OR EXISTS (SELECT 1 FROM memory_revisions r WHERE r.memory_id=m.id))")
+            values = [*params, *params]
+        else:
+            sql = (fields + "(" + where + ") AND r.valid_from<=? AND r.valid_until>? UNION ALL "
+                   + current + "(" + where + ") AND m.valid_from<=? AND (m.retired_at IS NULL OR m.retired_at>?)")
+            values = [*params, as_of, as_of, *params, as_of, as_of]
+        with self.connect() as db:
+            if topics:
+                db.create_function("timeline_score", 1, lambda text: relevance(text, topics))
+                ranking = "timeline_score(fact_key || ' ' || category || ' ' || content)"
+                query = ("WITH versions AS (" + sql + ") SELECT * FROM versions WHERE " + ranking
+                         + ">0 ORDER BY " + ranking + " DESC,valid_from DESC,memory_id DESC LIMIT ?")
+            else:
+                query = ("WITH versions AS (" + sql + ") SELECT * FROM versions ORDER BY valid_from DESC,memory_id DESC LIMIT ?")
+            return [dict(row) for row in db.execute(query, [*values, limit])]
 
     def list_memory_scopes(self):
         with self.connect() as db:
@@ -858,70 +911,133 @@ class Store:
 
     def list_memory_suggestions(self):
         with self.connect() as db:
-            return [dict(row) for row in db.execute(
-                "SELECT id,content,category,source_chat,created,persona_id,persona_name FROM memory_suggestions ORDER BY id DESC"
-            )]
+            return [dict(row) for row in db.execute("""
+                SELECT s.*,m.content AS previous_content,
+                       CASE WHEN s.fact_key<>'' AND (m.id IS NOT s.target_id OR m.version_no IS NOT s.target_version)
+                           THEN 1 ELSE 0 END AS stale
+                FROM memory_suggestions s LEFT JOIN memories m ON m.fact_key=s.fact_key
+                    AND s.fact_key<>'' AND m.persona_id IS s.persona_id AND m.retired_at IS NULL
+                ORDER BY s.id DESC""")]
 
-    def suggest_memory(self, content, category="Общее", source_chat=None, persona_id=None, persona_name=""):
+    @staticmethod
+    def _active_key(db, persona_id, key):
+        if not key:
+            return None
+        return db.execute("SELECT * FROM memories WHERE persona_id IS ? AND fact_key=? AND retired_at IS NULL",
+                          (persona_id, key)).fetchone()
+
+    def suggest_memory(self, content, category="Общее", source_chat=None, persona_id=None, persona_name="", fact_key=""):
+        from .timeline import normalize_key
         content = " ".join(content.split()).strip()[:500]
+        key = normalize_key(fact_key)
         if not content:
             return None
         normalized = content.casefold()
         with self.connect() as db:
-            existing = db.execute("SELECT content FROM memories WHERE persona_id IS ? UNION SELECT content FROM memory_suggestions WHERE persona_id IS ?", (persona_id, persona_id)).fetchall()
+            db.execute("BEGIN IMMEDIATE")
+            if key:
+                existing = db.execute("SELECT content FROM memories WHERE persona_id IS ? AND fact_key=? AND retired_at IS NULL UNION SELECT content FROM memory_suggestions WHERE persona_id IS ? AND fact_key=?",
+                                      (persona_id,key,persona_id,key)).fetchall()
+            else:
+                existing = db.execute("SELECT content FROM memories WHERE persona_id IS ? AND retired_at IS NULL UNION SELECT content FROM memory_suggestions WHERE persona_id IS ?", (persona_id, persona_id)).fetchall()
             if any(" ".join(row["content"].casefold().split()) == normalized for row in existing):
                 return None
-            cursor = db.execute(
-                "INSERT INTO memory_suggestions(content,category,source_chat,created,persona_id,persona_name) VALUES(?,?,?,?,?,?)",
-                (content, category.strip() or "Общее", source_chat, time.time(), persona_id, persona_name),
-            )
-            return dict(db.execute(
-                "SELECT id,content,category,source_chat,created,persona_id,persona_name FROM memory_suggestions WHERE id=?",
-                (cursor.lastrowid,),
-            ).fetchone())
+            target = self._active_key(db, persona_id, key)
+            cursor = db.execute("""INSERT INTO memory_suggestions(content,category,source_chat,created,persona_id,persona_name,
+                             fact_key,target_id,target_version) VALUES(?,?,?,?,?,?,?,?,?)""",
+                (content, category.strip() or "Общее", source_chat, time.time(), persona_id, persona_name, key,
+                 target["id"] if target else None, target["version_no"] if target else None))
+            return dict(db.execute("SELECT * FROM memory_suggestions WHERE id=?", (cursor.lastrowid,)).fetchone())
+
+    def _write_memory(self, db, content, category, persona_id, persona_name, key, source_chat):
+        from .timeline import snapshot_version
+        content, category = content.strip(), category.strip() or "Общее"
+        if not content:
+            raise ValueError("Память не может быть пустой")
+        target = self._active_key(db, persona_id, key)
+        now = time.time()
+        if target:
+            # Explicitly keyed writes replace only this active fact in this scope.
+            if target["content"] != content or target["category"] != category:
+                now = max(now, target["valid_from"] + .000001)
+                snapshot_version(db, target, now, "replacement")
+                db.execute("""UPDATE memories SET content=?,category=?,updated=?,valid_from=?,source_chat=?,version_no=version_no+1 WHERE id=?""",
+                           (content,category,now,now,source_chat,target["id"]))
+            return target["id"]
+        return db.execute("""INSERT INTO memories(content,category,created,updated,persona_id,persona_name,
+                          fact_key,valid_from,source_chat) VALUES(?,?,?,?,?,?,?,?,?)""",
+                         (content,category,now,now,persona_id,persona_name,key,now,source_chat)).lastrowid
 
     def approve_memory_suggestion(self, suggestion_id):
         with self.connect() as db:
-            row = db.execute(
-                "SELECT content,category,persona_id,persona_name FROM memory_suggestions WHERE id=?", (suggestion_id,)
-            ).fetchone()
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM memory_suggestions WHERE id=?", (suggestion_id,)).fetchone()
             if row is None:
                 raise KeyError("Предложение памяти не найдено")
-            now = time.time()
-            cursor = db.execute(
-                "INSERT INTO memories(content,category,created,updated,persona_id,persona_name) VALUES(?,?,?,?,?,?)",
-                (row["content"], row["category"], now, now, row["persona_id"], row["persona_name"]),
-            )
+            target = self._active_key(db, row["persona_id"], row["fact_key"])
+            if ((target["id"] if target else None) != row["target_id"]
+                    or (target["version_no"] if target else None) != row["target_version"]):
+                raise ValueError("Предложение устарело: актуальный факт уже изменился. Отклони и сформулируй новое.")
+            memory_id = self._write_memory(db, row["content"],row["category"],row["persona_id"],row["persona_name"],
+                                           row["fact_key"],row["source_chat"])
             db.execute("DELETE FROM memory_suggestions WHERE id=?", (suggestion_id,))
-            memory_id = cursor.lastrowid
-        return next(item for item in self.list_memories() if item["id"] == memory_id)
+        return self.memory_history(memory_id)["current"]
 
     def reject_memory_suggestion(self, suggestion_id):
         with self.connect() as db:
             if not db.execute("DELETE FROM memory_suggestions WHERE id=?", (suggestion_id,)).rowcount:
                 raise KeyError("Предложение памяти не найдено")
 
-    def add_memory(self, content, category="Общее", persona_id=None, persona_name=""):
-        now = time.time()
+    def add_memory(self, content, category="Общее", persona_id=None, persona_name="", fact_key="", source_chat=None):
+        from .timeline import normalize_key
+        key = normalize_key(fact_key)
         with self.connect() as db:
-            cursor = db.execute(
-                "INSERT INTO memories(content,category,created,updated,persona_id,persona_name) VALUES(?,?,?,?,?,?)",
-                (content.strip(), category.strip() or "Общее", now, now, persona_id, persona_name),
-            )
-            memory_id = cursor.lastrowid
-        return next(item for item in self.list_memories() if item["id"] == memory_id)
+            db.execute("BEGIN IMMEDIATE")
+            memory_id = self._write_memory(db,content,category,persona_id,persona_name,key,source_chat)
+        return self.memory_history(memory_id)["current"]
 
-    def update_memory(self, memory_id, content=None, category=None):
+    def update_memory(self, memory_id, content=None, category=None, fact_key=None):
+        from .timeline import normalize_key, snapshot_version
         with self.connect() as db:
-            if db.execute("SELECT id FROM memories WHERE id=?", (memory_id,)).fetchone() is None:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM memories WHERE id=?", (memory_id,)).fetchone()
+            if row is None:
                 raise KeyError("Запись памяти не найдена")
-            fields = [(key, value) for key, value in (("content", content), ("category", category)) if value is not None]
-            if fields:
-                db.execute(
-                    "UPDATE memories SET " + ",".join(key + "=?" for key, _ in fields) + ",updated=? WHERE id=?",
-                    [value for _, value in fields] + [time.time(), memory_id],
-                )
-        return next(item for item in self.list_memories() if item["id"] == memory_id)
+            if row["retired_at"] is not None:
+                raise ValueError("Сначала восстанови архивный факт")
+            new = {"content": row["content"] if content is None else content.strip(),
+                   "category": row["category"] if category is None else category.strip() or "Общее",
+                   "fact_key": row["fact_key"] if fact_key is None else normalize_key(fact_key)}
+            if not new["content"]:
+                raise ValueError("Память не может быть пустой")
+            conflict = self._active_key(db, row["persona_id"], new["fact_key"])
+            if conflict and conflict["id"] != memory_id:
+                raise ValueError("Этот ключ уже занят действующим фактом")
+            if any(row[k]!=v for k,v in new.items()):
+                now = max(time.time(), row["valid_from"] + .000001)
+                snapshot_version(db,row,now,"edit")
+                db.execute("""UPDATE memories SET content=?,category=?,fact_key=?,updated=?,valid_from=?,source_chat=NULL,version_no=version_no+1
+                              WHERE id=?""", (new["content"],new["category"],new["fact_key"],now,now,memory_id))
+        return self.memory_history(memory_id)["current"]
+
+    def retire_memory(self, memory_id, restore=False):
+        from .timeline import snapshot_version
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM memories WHERE id=?", (memory_id,)).fetchone()
+            if row is None:
+                raise KeyError("Запись памяти не найдена")
+            now = time.time()
+            if restore and row["retired_at"] is not None:
+                if self._active_key(db,row["persona_id"],row["fact_key"]):
+                    raise ValueError("У ключа уже есть действующий факт")
+                now = max(now, row["retired_at"] + .000001)
+                snapshot_version(db,row,row["retired_at"],"retired")
+                db.execute("UPDATE memories SET retired_at=NULL,valid_from=?,updated=?,version_no=version_no+1 WHERE id=?", (now,now,memory_id))
+            elif not restore and row["retired_at"] is None:
+                now = max(now, row["valid_from"] + .000001)
+                db.execute("UPDATE memories SET retired_at=?,updated=?,version_no=version_no+1 WHERE id=?", (now,now,memory_id))
+        return self.memory_history(memory_id)["current"]
 
     def delete_memory(self, memory_id):
         with self.connect() as db:

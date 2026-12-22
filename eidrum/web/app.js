@@ -343,7 +343,9 @@ async function renderMemory(preferredScope=null){
   $("memory-add").disabled=scope==="all";
   const matches=item=>scope==="all"||(scope==="shared"?item.persona_id==null:String(item.persona_id)===scope);
   const scopeName=item=>item.persona_id==null?"Общая":(names.get(item.persona_id)||item.persona_name||("Персонаж #"+item.persona_id));
-  const pending=(data.suggestions||[]).filter(matches),memories=(data.memories||[]).filter(matches);
+  const state=$("memory-state").value;
+  const pending=(data.suggestions||[]).filter(matches),memories=(data.memories||[]).filter(matches)
+    .filter(item=>state==="all"||(state==="retired"?item.retired_at!=null:item.retired_at==null));
   memoryStatus("Режим текущего чата: "+memoryModeLabel(current?.memory_mode||selectedNewCharacter()?.memory_mode||"shared")
     +(scope==="all"?". Выбери область, чтобы добавить факт.":". Новые факты сохраняются в выбранной области."));
   const suggestions=$("memory-suggestions");suggestions.replaceChildren();
@@ -352,33 +354,64 @@ async function renderMemory(preferredScope=null){
   }else{
     for(const item of pending){
       const row=document.createElement("div");row.className="memory-item memory-suggestion";
-      const category=document.createElement("span");category.className="memory-category";category.textContent=scopeName(item)+" · "+item.category;
+      const category=document.createElement("span");category.className="memory-category";category.textContent=scopeName(item)+" · "+item.category+(item.fact_key?" · "+item.fact_key:"");
       const content=document.createElement("p");content.textContent=item.content;
+      const previous=document.createElement("p");previous.className="memory-help";
+      if(item.stale)previous.textContent="Предложение устарело: факт уже изменился.";
+      else if(item.previous_content)previous.textContent="Было: "+item.previous_content;
+      previous.hidden=!previous.textContent;
       const actions=document.createElement("div");actions.className="memory-actions";
-      const approve=document.createElement("button");approve.type="button";approve.className="memory-approve";approve.textContent="Сохранить";
+      const approve=document.createElement("button");approve.type="button";approve.className="memory-approve";approve.textContent=item.previous_content?"Обновить факт":"Сохранить";approve.disabled=!!item.stale;
       approve.onclick=async()=>{try{await api("/api/memory/suggestions/"+item.id,"POST",{});await renderMemory();memoryStatus("Сохранено: "+scopeName(item)+".");}catch(e){memoryStatus(e.message);}};
       const reject=document.createElement("button");reject.type="button";reject.className="memory-remove";reject.textContent="Не сохранять";
       reject.onclick=async()=>{try{await api("/api/memory/suggestions/"+item.id,"DELETE",{});await renderMemory();}catch(e){memoryStatus(e.message);}};
-      actions.append(approve,reject);row.append(category,content,actions);suggestions.append(row);
+      actions.append(approve,reject);row.append(category,previous,content,actions);suggestions.append(row);
     }
   }
   const list=$("memory-list");list.replaceChildren();
   if(!memories.length){const empty=document.createElement("p");empty.className="memory-empty";empty.textContent="Сохранённая память пока пуста.";list.append(empty);return;}
+  const date=value=>new Date(value*1000).toLocaleString("ru-RU");
   for(const item of memories){
     const row=document.createElement("div");row.className="memory-item";
-    const category=document.createElement("span");category.className="memory-category";category.textContent=scopeName(item)+" · "+item.category;
+    const category=document.createElement("span");category.className="memory-category";
+    category.textContent=scopeName(item)+" · "+item.category+(item.fact_key?" · "+item.fact_key:"");
     const content=document.createElement("p");content.textContent=item.content;
+    const period=document.createElement("p");period.className="memory-help";
+    period.textContent=(item.retired_at!=null?"Архив · ":"Актуально · ")+"с "+date(item.valid_from)+(item.retired_at!=null?" до "+date(item.retired_at):"");
     const actions=document.createElement("div");actions.className="memory-actions";
-    const edit=document.createElement("button");edit.type="button";edit.textContent="Изменить";
+    const edit=document.createElement("button");edit.type="button";edit.textContent="Изменить";edit.disabled=item.retired_at!=null;
     edit.onclick=async()=>{
-      const next=prompt("Изменить факт:",item.content);if(next===null||!next.trim())return;
+      const next=prompt("Изменить факт (предыдущая версия сохранится):",item.content);if(next===null||!next.trim())return;
       const nextCategory=prompt("Категория:",item.category);if(nextCategory===null)return;
-      try{await api("/api/memory/"+item.id,"PATCH",{content:next.trim(),category:nextCategory.trim()||"Общее"});await renderMemory();}
+      const key=prompt("Ключ обновляемого факта (можно оставить пустым):",item.fact_key||"");if(key===null)return;
+      try{await api("/api/memory/"+item.id,"PATCH",{content:next.trim(),category:nextCategory.trim()||"Общее",fact_key:key.trim()});await renderMemory();}
       catch(e){memoryStatus(e.message);}
     };
+    const history=document.createElement("button");history.type="button";history.textContent="История ("+(item.revision_count||0)+")";
+    const versions=document.createElement("div");versions.className="memory-list";versions.hidden=true;
+    history.onclick=async()=>{
+      if(!versions.hidden){versions.hidden=true;return;}
+      try{
+        const data=await api("/api/memory/"+item.id+"/history");versions.replaceChildren();
+        const all=data.versions||[];
+        if(!all.length){const p=document.createElement("p");p.className="memory-help";p.textContent="Предыдущих версий нет.";versions.append(p);}
+        for(const v of all){
+          const entry=document.createElement("div");entry.className="memory-item";
+          const caption=document.createElement("span");caption.className="memory-category";caption.textContent=date(v.valid_from)+" — "+date(v.valid_until)+(v.fact_key?" · "+v.fact_key:"");
+          const text=document.createElement("p");text.textContent=v.content;entry.append(caption,text);versions.append(entry);
+        }
+        versions.hidden=false;
+      }catch(e){memoryStatus(e.message);}
+    };
+    const retire=document.createElement("button");retire.type="button";retire.textContent=item.retired_at!=null?"Восстановить":"В архив";
+    retire.onclick=async()=>{
+      const action=item.retired_at!=null?"restore":"retire";
+      if(!confirm(action==="restore"?"Вернуть факт в актуальную память?":"Факт больше не будет считаться актуальным. История сохранится."))return;
+      try{await api("/api/memory/"+item.id+"/"+action,"POST",{confirm:true});await renderMemory();}catch(e){memoryStatus(e.message);}
+    };
     const remove=document.createElement("button");remove.type="button";remove.className="memory-remove";remove.textContent="Удалить";
-    remove.onclick=async()=>{if(!confirm("Удалить этот факт из памяти?"))return;try{await api("/api/memory/"+item.id,"DELETE",{});await renderMemory();}catch(e){memoryStatus(e.message);}};
-    actions.append(edit,remove);row.append(category,content,actions);list.append(row);
+    remove.onclick=async()=>{if(!confirm("Удалить факт и все его версии? Исходная переписка при этом останется."))return;try{await api("/api/memory/"+item.id,"DELETE",{});await renderMemory();}catch(e){memoryStatus(e.message);}};
+    actions.append(edit,history,retire,remove);row.append(category,content,period,actions,versions);list.append(row);
   }
 }
 
@@ -780,7 +813,7 @@ $("memory-open").onclick=async()=>{
     if($("memory-dialog").open)semanticTimer=setInterval(()=>{if($("memory-dialog").open)loadSemantic();},3000);
   }catch(e){notice(e.message);}
 };
-$("memory-scope").onchange=async()=>{try{await renderMemory();}catch(e){memoryStatus(e.message);}};
+$("memory-scope").onchange=$("memory-state").onchange=async()=>{try{await renderMemory();}catch(e){memoryStatus(e.message);}};
 $("memory-close").onclick=()=>$("memory-dialog").close();
 $("recall-adopt").onclick=async()=>{
   if(!current?.legacy_recall_count)return;
@@ -806,7 +839,10 @@ $("memory-add").onclick=async()=>{
   if(scope==="all"){memoryStatus("Выбери область памяти.");return;}
   if(!content){memoryStatus("Сначала напиши, что нужно запомнить.");return;}
   try{
-    await api("/api/memory","POST",{content,category,persona_id:scope==="shared"?null:Number(scope)});
+    const fact_key=$("memory-key").value.trim();
+    if(fact_key&&!confirm("Сохранить факт с ключом «"+fact_key+"»? Если он уже существует в выбранной области, предыдущая версия уйдёт в историю."))return;
+    await api("/api/memory","POST",{content,category,fact_key,persona_id:scope==="shared"?null:Number(scope)});
+    $("memory-key").value="";$("memory-state").value="active";
     $("memory-content").value="";await renderMemory();memoryStatus("Факт сохранён в выбранной области.");
   }catch(e){memoryStatus(e.message);}
 };

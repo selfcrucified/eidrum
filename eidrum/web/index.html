@@ -191,9 +191,15 @@
       <select id="memory-scope"><option value="shared">Общая</option></select>
       <p id="memory-status" class="image-status" role="status"></p>
       <section class="memory-section"><h3>Предложения на подтверждение</h3><div id="memory-suggestions" class="memory-list"></div></section>
-      <section class="memory-section"><h3>Сохранённая память</h3><div id="memory-list" class="memory-list"></div></section>
+      <section class="memory-section"><h3>Сохранённая память</h3>
+        <label for="memory-state">Статус</label>
+        <select id="memory-state"><option value="active">Актуальные</option><option value="retired">Архивные</option><option value="all">Все</option></select>
+        <div id="memory-list" class="memory-list"></div>
+      </section>
       <div class="memory-add">
         <input id="memory-category" maxlength="60" placeholder="Категория, например: Предпочтения">
+        <input id="memory-key" maxlength="80" placeholder="Ключ обновляемого факта (необязательно)">
+        <p class="memory-help">Одинаковый ключ в одной области обновляет факт с сохранением старой версии. В чате: «Запомни: ключ = значение».</p>
         <textarea id="memory-content" rows="2" maxlength="2000" placeholder="Что EIDRUM должна помнить..."></textarea>
         <button id="memory-add" type="button" class="primary">Добавить в память</button>
       </div>
