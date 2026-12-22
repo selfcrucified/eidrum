@@ -7,6 +7,7 @@
 - Added user-approved long-term memory suggestions.
 - Added reusable named persona profiles.
 - Made Shunt the single factory conversational character. Added manual NPC creation, new-chat character selection, optional per-character models, and persistent speaker identities for chat history. Preserved custom legacy profiles and existing chats during migration and backup restore.
+- Added shared, personal, mixed and disabled long-term memory modes per character, scoped memory suggestions and ownership-aware memory management. Existing memory stays shared, new NPCs default to personal memory, and deleted character scopes remain accessible in the memory manager.
 - Added hands-free voice conversation mode with local Vosk transcription and system speech playback.
 - Added local ComfyUI image-to-image generation using uploaded reference images.
 - Added ZIP backup and restore with archive validation, schema migration and rollback-safe data replacement.

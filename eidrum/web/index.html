@@ -128,6 +128,13 @@
       <input id="persona-name" maxlength="40" placeholder="Например: Аналитик">
       <label for="persona-model">Предпочитаемая модель</label>
       <select id="persona-model"><option value="">Модель чата</option></select>
+      <label for="persona-memory-mode">Долговременная память</label>
+      <select id="persona-memory-mode">
+        <option value="shared">Общая — читать и записывать общие факты</option>
+        <option value="personal">Личная — только память этого персонажа</option>
+        <option value="mixed">Смешанная — читать обе, записывать в личную</option>
+        <option value="off">Выключена — только история текущего чата</option>
+      </select>
       <label for="persona">Характер и системная инструкция</label>
       <textarea id="persona" rows="8" maxlength="12000"></textarea>
       <div class="persona-actions">
@@ -166,7 +173,10 @@
   <dialog id="memory-dialog">
     <form id="memory-form" method="dialog">
       <header class="dialog-header"><h2>Память EIDRUM</h2><button id="memory-close" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
-      <p class="memory-help">EIDRUM может предложить сохранить устойчивые предпочтения и факты. Ничего не попадёт в память без твоего подтверждения. Всё хранится локально.</p>
+      <p class="memory-help">Предложения сохраняются только после подтверждения. Команда «Запомни:» сохраняет факт в выбранном режиме чата. Всё хранится локально.</p>
+      <label for="memory-scope">Область памяти</label>
+      <select id="memory-scope"><option value="shared">Общая</option></select>
+      <p id="memory-status" class="image-status" role="status"></p>
       <section class="memory-section"><h3>Предложения на подтверждение</h3><div id="memory-suggestions" class="memory-list"></div></section>
       <section class="memory-section"><h3>Сохранённая память</h3><div id="memory-list" class="memory-list"></div></section>
       <div class="memory-add">

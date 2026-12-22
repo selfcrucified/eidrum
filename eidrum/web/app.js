@@ -20,6 +20,7 @@ function controls(){
   $("voice-record").disabled=busy;
   $("settings").disabled=busy||!token;
   $("settings").textContent=current?.persona_name||selectedNewCharacter()?.name||defaultPersonaName;
+  $("memory-open").title="Режим памяти чата: "+memoryModeLabel(current?.memory_mode||selectedNewCharacter()?.memory_mode||"shared");
   $("new-character").disabled=busy||!personaProfiles.length;
   $("models").disabled=busy||!models.length;
   $("prompt").disabled=busy||!online||!models.length;
@@ -308,29 +309,58 @@ async function searchHistory(query){
 }
 $("history-search").oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>searchHistory($("history-search").value),180);};
 
-async function renderMemory(){
+function memoryModeLabel(mode){
+  return ({shared:"общая",personal:"личная",mixed:"смешанная",off:"выключена"})[mode]||"общая";
+}
+function memoryStatus(value=""){$("memory-status").textContent=value;}
+function currentMemoryScope(){
+  const profile=current||selectedNewCharacter();
+  const mode=profile?.memory_mode||"shared";
+  if(mode==="off")return "all";
+  if(mode==="shared")return "shared";
+  const id=current?current.persona_profile_id:profile?.id;
+  return id!=null?String(id):"all";
+}
+async function renderMemory(preferredScope=null){
   const data=await api("/api/memory");
+  const select=$("memory-scope"),previous=preferredScope??select.value;
+  select.replaceChildren(new Option("Общая","shared"));
+  const names=new Map();
+  for(const scope of data.scopes||[]){
+    const title=scope.name+(scope.archived?" (архив)":"");
+    names.set(scope.id,title);
+    select.add(new Option("Личная · "+title,String(scope.id)));
+  }
+  select.add(new Option("Все области (обзор)","all"));
+  select.value=[...select.options].some(o=>o.value===previous)?previous:"shared";
+  const scope=select.value;
+  $("memory-add").disabled=scope==="all";
+  const matches=item=>scope==="all"||(scope==="shared"?item.persona_id==null:String(item.persona_id)===scope);
+  const scopeName=item=>item.persona_id==null?"Общая":(names.get(item.persona_id)||item.persona_name||("Персонаж #"+item.persona_id));
+  const pending=(data.suggestions||[]).filter(matches),memories=(data.memories||[]).filter(matches);
+  memoryStatus("Режим текущего чата: "+memoryModeLabel(current?.memory_mode||selectedNewCharacter()?.memory_mode||"shared")
+    +(scope==="all"?". Выбери область, чтобы добавить факт.":". Новые факты сохраняются в выбранной области."));
   const suggestions=$("memory-suggestions");suggestions.replaceChildren();
-  if(!data.suggestions?.length){
+  if(!pending.length){
     const empty=document.createElement("p");empty.className="memory-empty";empty.textContent="Новых предложений нет.";suggestions.append(empty);
   }else{
-    for(const item of data.suggestions){
+    for(const item of pending){
       const row=document.createElement("div");row.className="memory-item memory-suggestion";
-      const category=document.createElement("span");category.className="memory-category";category.textContent=item.category;
+      const category=document.createElement("span");category.className="memory-category";category.textContent=scopeName(item)+" · "+item.category;
       const content=document.createElement("p");content.textContent=item.content;
       const actions=document.createElement("div");actions.className="memory-actions";
       const approve=document.createElement("button");approve.type="button";approve.className="memory-approve";approve.textContent="Сохранить";
-      approve.onclick=async()=>{try{await api("/api/memory/suggestions/"+item.id,"POST",{});await renderMemory();notice("Факт добавлен в память.");}catch(e){notice(e.message);}};
+      approve.onclick=async()=>{try{await api("/api/memory/suggestions/"+item.id,"POST",{});await renderMemory();memoryStatus("Сохранено: "+scopeName(item)+".");}catch(e){memoryStatus(e.message);}};
       const reject=document.createElement("button");reject.type="button";reject.className="memory-remove";reject.textContent="Не сохранять";
-      reject.onclick=async()=>{try{await api("/api/memory/suggestions/"+item.id,"DELETE",{});await renderMemory();}catch(e){notice(e.message);}};
+      reject.onclick=async()=>{try{await api("/api/memory/suggestions/"+item.id,"DELETE",{});await renderMemory();}catch(e){memoryStatus(e.message);}};
       actions.append(approve,reject);row.append(category,content,actions);suggestions.append(row);
     }
   }
   const list=$("memory-list");list.replaceChildren();
-  if(!data.memories.length){const empty=document.createElement("p");empty.className="memory-empty";empty.textContent="Сохранённая память пока пуста.";list.append(empty);return;}
-  for(const item of data.memories){
+  if(!memories.length){const empty=document.createElement("p");empty.className="memory-empty";empty.textContent="Сохранённая память пока пуста.";list.append(empty);return;}
+  for(const item of memories){
     const row=document.createElement("div");row.className="memory-item";
-    const category=document.createElement("span");category.className="memory-category";category.textContent=item.category;
+    const category=document.createElement("span");category.className="memory-category";category.textContent=scopeName(item)+" · "+item.category;
     const content=document.createElement("p");content.textContent=item.content;
     const actions=document.createElement("div");actions.className="memory-actions";
     const edit=document.createElement("button");edit.type="button";edit.textContent="Изменить";
@@ -338,10 +368,10 @@ async function renderMemory(){
       const next=prompt("Изменить факт:",item.content);if(next===null||!next.trim())return;
       const nextCategory=prompt("Категория:",item.category);if(nextCategory===null)return;
       try{await api("/api/memory/"+item.id,"PATCH",{content:next.trim(),category:nextCategory.trim()||"Общее"});await renderMemory();}
-      catch(e){notice(e.message);}
+      catch(e){memoryStatus(e.message);}
     };
     const remove=document.createElement("button");remove.type="button";remove.className="memory-remove";remove.textContent="Удалить";
-    remove.onclick=async()=>{if(!confirm("Удалить этот факт из памяти?"))return;try{await api("/api/memory/"+item.id,"DELETE",{});await renderMemory();}catch(e){notice(e.message);}};
+    remove.onclick=async()=>{if(!confirm("Удалить этот факт из памяти?"))return;try{await api("/api/memory/"+item.id,"DELETE",{});await renderMemory();}catch(e){memoryStatus(e.message);}};
     actions.append(edit,remove);row.append(category,content,actions);list.append(row);
   }
 }
@@ -703,13 +733,18 @@ $("image-generate").onclick=async()=>{
   }catch(e){$("image-status").textContent=e.message;}
   finally{button.disabled=false;button.textContent="Создать";}
 };
-$("memory-open").onclick=async()=>{try{await renderMemory();$("memory-dialog").showModal();}catch(e){notice(e.message);}};
+$("memory-open").onclick=async()=>{try{await renderMemory(currentMemoryScope());$("memory-dialog").showModal();}catch(e){notice(e.message);}};
+$("memory-scope").onchange=async()=>{try{await renderMemory();}catch(e){memoryStatus(e.message);}};
 $("memory-close").onclick=()=>$("memory-dialog").close();
 $("memory-add").onclick=async()=>{
   const content=$("memory-content").value.trim(),category=$("memory-category").value.trim()||"Общее";
-  if(!content){notice("Сначала напиши, что нужно запомнить.");return;}
-  try{await api("/api/memory","POST",{content,category});$("memory-content").value="";await renderMemory();notice("Факт сохранён в локальной памяти.");}
-  catch(e){notice(e.message);}
+  const scope=$("memory-scope").value;
+  if(scope==="all"){memoryStatus("Выбери область памяти.");return;}
+  if(!content){memoryStatus("Сначала напиши, что нужно запомнить.");return;}
+  try{
+    await api("/api/memory","POST",{content,category,persona_id:scope==="shared"?null:Number(scope)});
+    $("memory-content").value="";await renderMemory();memoryStatus("Факт сохранён в выбранной области.");
+  }catch(e){memoryStatus(e.message);}
 };
 
 function renderPendingFiles(){
@@ -864,6 +899,7 @@ function profileEditor(profile){
   for(const name of models)model.add(new Option(name,name));
   if(profile?.model&&!models.includes(profile.model))model.add(new Option(profile.model+" (не установлена)",profile.model));
   model.value=profile?.model||"";
+  $("persona-memory-mode").value=profile?.memory_mode||"personal";
   $("persona-delete").disabled=!profile||!!profile.is_default;
   $("default-persona").disabled=!profile?.is_default;
   $("persona-apply").disabled=!profile||!current;
@@ -883,7 +919,7 @@ async function loadPersonaProfiles(preferredId=null,newSelectionId=null){
 function savedEditorProfile(){
   const profile=personaProfiles.find(item=>item.id===selectedPersonaId);
   if(!profile){personaStatus("Сначала сохрани нового персонажа.");return null;}
-  if(profile.name!==$("persona-name").value.trim()||profile.persona!==$("persona").value.trim()||profile.model!==$("persona-model").value){
+  if(profile.name!==$("persona-name").value.trim()||profile.persona!==$("persona").value.trim()||profile.model!==$("persona-model").value||profile.memory_mode!==$("persona-memory-mode").value){
     personaStatus("Сначала сохрани изменения профиля.");return null;
   }
   return profile;
@@ -901,16 +937,17 @@ $("default-persona").onclick=()=>{
   if(selectedPersonaId!==defaultPersonaId)return;
   $("persona").value=defaultPersona;
   $("persona-model").value="";
+  $("persona-memory-mode").value="shared";
   personaStatus("Заводской характер Шунта восстановлен в редакторе. Сохрани профиль, чтобы применить изменения.");
 };
 $("persona-save").onclick=async()=>{
-  const name=$("persona-name").value.trim(),persona=$("persona").value.trim(),model=$("persona-model").value;
+  const name=$("persona-name").value.trim(),persona=$("persona").value.trim(),model=$("persona-model").value,memory_mode=$("persona-memory-mode").value;
   if(!name||!persona){personaStatus("Укажи название и инструкцию персонажа.");return;}
   const button=$("persona-save");button.disabled=true;
   try{
     const saved=selectedPersonaId
-      ? await api("/api/personas/"+selectedPersonaId,"PATCH",{name,persona,model})
-      : await api("/api/personas","POST",{name,persona,model});
+      ? await api("/api/personas/"+selectedPersonaId,"PATCH",{name,persona,model,memory_mode})
+      : await api("/api/personas","POST",{name,persona,model,memory_mode});
     await loadPersonaProfiles(saved.id,saved.id);personaStatus("Профиль сохранён локально.");
   }catch(e){personaStatus(e.message);}
   finally{button.disabled=false;}

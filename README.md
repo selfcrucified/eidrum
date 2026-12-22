@@ -44,7 +44,7 @@ Close the previous application before updating or renaming its folder. Keep the 
 - Shunt (Шунт) is the default conversational character: a customisable, sarcastic local EIDRUM companion.
 - Optional agent mode using Ollama native tool calling, with bounded multi-step loops and transparent execution traces.
 - Sandboxed local agent tools: system status, process list, project search, project file reading, safe arithmetic and create-only workspace artifact creation. No shell, overwrite, delete or source-tree write access.
-- Editable long-term memory, shared across chats; conservative non-sensitive suggestions require explicit approval; `Запомни:` is an explicit immediate-save command.
+- Editable long-term memory with four modes per conversational character: shared, personal, mixed (reads shared and own facts, writes own), and off. Shunt and existing profiles retain shared memory; new NPCs default to personal. Conservative non-sensitive suggestions require explicit approval; `Запомни:` saves directly to the chat’s configured memory scope. The memory manager can inspect and edit shared and personal facts, including archived character scopes.
 - Create your own named NPC profiles, choose a preferred local model, select a character before starting a chat, and explicitly switch characters without relabelling earlier messages.
 - Safe Markdown rendering, inline formatting, lists, links and syntax-coloured code blocks.
 - Code copy controls.

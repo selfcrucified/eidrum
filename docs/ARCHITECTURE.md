@@ -106,10 +106,10 @@ are editable, and its original instructions can be restored. All other character
 are created manually.
 
 - Reusable `persona_profiles` carry a name, character prompt, optional preferred
-  local model and default flag. The task specialist registry is not involved.
+  local model, default flag and long-term memory mode. The task specialist registry is not involved.
 - The sidebar selects a character for a new conversation. The character manager
   creates, edits, deletes, starts a chat with, or explicitly applies a profile.
-- Chats snapshot the character's name and prompt, with the originating profile ID.
+- Chats snapshot the character's name, prompt and memory mode, with the originating profile ID.
   Editing or deleting a profile does not silently change existing conversations.
   Each assistant message stores its speaker name so switching never relabels old
   replies. The model receives the active name and labels previous characters' replies.
@@ -117,5 +117,18 @@ are created manually.
   otherwise the current chat model is used. A character does not grant tool permissions.
 - Old untouched EIDRUM profiles migrate to Shunt. Custom legacy profiles and existing
   chat prompts/history are preserved. Character data is included in backup/restore.
-- Avatars, structured character traits, generation controls, character-specific
-  memories and voices remain follow-up options. Memory is still shared across chats.
+- Long-term memory is scoped by stable profile ID, not display name. Shared
+  mode reads/writes global facts; personal reads/writes only its own facts;
+  mixed reads both but writes personal facts; off reads/writes neither.
+  Shunt and older profiles/chats retain shared memory; newly created NPCs start
+  with personal memory. Existing facts migrate as shared. Pending suggestions
+  retain their destination on approval. Deleting a profile archives its memory
+  scope without assigning its facts to a different character.
+- The memory manager can inspect, edit and delete facts across scopes. Changing
+  a profile's mode takes effect for new chats or when explicitly applying that
+  profile to an existing chat. Disabling long-term memory does not hide the
+  current conversation's existing messages, including earlier speakers' replies.
+  Start a separate chat for a separate conversation history. Backup/restore
+  preserves memory scope and mode, as well as facts and pending suggestions.
+- Avatars, structured character traits, generation controls and character-specific
+  voices remain follow-up options.

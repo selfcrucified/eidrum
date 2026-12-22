@@ -1149,6 +1149,140 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.server.store.default_persona()["name"], "Шунт")
         self.assertEqual(self.server.store.list_personas()[1]["model"], "mock:8b")
 
+    def test_character_memory_modes_isolate_reads_and_writes(self):
+        def new_profile(name, mode):
+            return self.call("/api/personas", "POST", {"name": name, "persona": "Ты " + name,
+                                                        "memory_mode": mode})
+        def new_chat(profile):
+            return self.call("/api/chats", "POST", {"model": "mock:8b", "persona_profile_id": profile["id"]})
+        def send(chat, message):
+            self.call("/api/chats/" + chat["id"] + "/send", "POST",
+                      {"message": message, "model": "mock:8b"}, raw=True)
+            return self.provider.last_messages[0]["content"]
+
+        shunt = self.server.store.default_persona()
+        self.assertEqual(shunt["memory_mode"], "shared")
+        first = new_profile("Первый", "personal")
+        second = new_profile("Второй", "personal")
+        shared = self.call("/api/memory", "POST", {"content": "SHARED_FACT"})
+        private = self.call("/api/memory", "POST", {"content": "FIRST_SECRET", "persona_id": first["id"]})
+        self.assertIsNone(shared["persona_id"])
+        self.assertEqual(private["persona_id"], first["id"])
+        c1, c2, c_shunt = new_chat(first), new_chat(second), new_chat(shunt)
+        context = send(c1, "Привет")
+        self.assertIn("FIRST_SECRET", context)
+        self.assertNotIn("SHARED_FACT", context)
+        self.assertNotIn("FIRST_SECRET", send(c2, "Привет"))
+        self.assertNotIn("SHARED_FACT", send(c2, "Снова привет"))
+        context = send(c_shunt, "Привет")
+        self.assertIn("SHARED_FACT", context)
+        self.assertNotIn("FIRST_SECRET", context)
+        send(c1, "Запомни: PRIVATE_WRITE")
+        send(c_shunt, "Запомни: SHARED_WRITE")
+        memories = self.server.store.list_memories()
+        self.assertEqual(next(m for m in memories if m["content"] == "PRIVATE_WRITE")["persona_id"], first["id"])
+        self.assertIsNone(next(m for m in memories if m["content"] == "SHARED_WRITE")["persona_id"])
+
+        # Existing chats keep their memory settings until the profile is explicitly applied.
+        first_mixed = self.call("/api/personas/" + str(first["id"]), "PATCH", {"memory_mode": "mixed"})
+        self.assertEqual(first_mixed["memory_mode"], "mixed")
+        self.assertEqual(self.server.store.get(c1["id"])["memory_mode"], "personal")
+        self.assertNotIn("SHARED_FACT", send(c1, "Проверка старого режима"))
+        self.call("/api/chats/" + c1["id"], "PATCH", {"persona_profile_id": first["id"]})
+        context = send(c1, "Запомни: MIXED_WRITE")
+        self.assertIn("SHARED_FACT", context)
+        self.assertIn("FIRST_SECRET", context)
+        self.assertEqual(next(m for m in self.server.store.list_memories() if m["content"] == "MIXED_WRITE")["persona_id"], first["id"])
+
+        off = self.call("/api/personas/" + str(first["id"]), "PATCH", {"memory_mode": "off"})
+        c_off = new_chat(off)
+        context = send(c_off, "Я люблю чёрный кофе.")
+        self.assertNotIn("FIRST_SECRET", context)
+        self.assertNotIn("SHARED_FACT", context)
+        self.assertIn("Долговременная память выключена", context)
+        self.assertEqual(self.server.store.list_memory_suggestions(), [])
+        with self.assertRaises(HTTPError) as ctx:
+            send(c_off, "Запомни: OFF_WRITE")
+        self.assertEqual(ctx.exception.code, 409)
+        self.assertFalse(any(m["content"] == "OFF_WRITE" for m in self.server.store.list_memories()))
+        # Raw prompt edits detach the persona; no silent exposure to shared memory.
+        self.call("/api/chats/" + c1["id"], "PATCH", {"persona": "Независимый промпт"})
+        self.assertEqual(self.server.store.get(c1["id"])["memory_mode"], "off")
+        self.assertIsNone(self.server.store.get(c1["id"])["persona_profile_id"])
+
+    def test_character_memory_suggestions_preserve_scope_after_switch_and_profile_deletion(self):
+        profile = self.call("/api/personas", "POST", {"name": "NPC", "persona": "Собеседник"})
+        self.assertEqual(profile["memory_mode"], "personal")
+        other = self.call("/api/personas", "POST", {"name": "Другой", "persona": "Собеседник"})
+        chats = [self.call("/api/chats", "POST", {"model": "mock:8b", "persona_profile_id": p["id"]})
+                 for p in (profile, other)]
+        for chat in chats:
+            self.call("/api/chats/" + chat["id"] + "/send", "POST",
+                      {"message": "Я люблю чёрный кофе.", "model": "mock:8b"}, raw=True)
+        suggestions = self.server.store.list_memory_suggestions()
+        self.assertEqual({s["persona_id"] for s in suggestions}, {profile["id"], other["id"]})
+        self.assertEqual(len(suggestions), 2)
+        suggestion = next(s for s in suggestions if s["persona_id"] == profile["id"])
+        self.call("/api/personas/" + str(profile["id"]), "DELETE", {})
+        saved = self.call("/api/memory/suggestions/" + str(suggestion["id"]), "POST", {})
+        self.assertEqual(saved["persona_id"], profile["id"])
+        self.assertEqual(saved["persona_name"], "NPC")
+        scopes = self.call("/api/memory")["scopes"]
+        archived = next(s for s in scopes if s["id"] == profile["id"])
+        self.assertTrue(archived["archived"])
+        self.call("/api/chats/" + chats[0]["id"] + "/send", "POST",
+                  {"message": "Что помнишь?", "model": "mock:8b"}, raw=True)
+        self.assertIn(saved["content"], self.provider.last_messages[0]["content"])
+        self.call("/api/chats/" + chats[1]["id"] + "/send", "POST",
+                  {"message": "Что помнишь?", "model": "mock:8b"}, raw=True)
+        self.assertNotIn(saved["content"], self.provider.last_messages[0]["content"])
+
+    def test_memory_scope_validation_and_backup_roundtrip(self):
+        from eidrum.server import create_backup_bytes
+        for invalid in ("unknown", None, [], 123):
+            with self.assertRaises(HTTPError) as ctx:
+                self.call("/api/personas", "POST", {"name": "bad", "persona": "prompt", "memory_mode": invalid})
+            self.assertEqual(ctx.exception.code, 400)
+        for invalid in (False, 0, "1", 2**70):
+            with self.assertRaises(HTTPError) as ctx:
+                self.call("/api/memory", "POST", {"content": "bad", "persona_id": invalid})
+            self.assertEqual(ctx.exception.code, 400)
+        with self.assertRaises(HTTPError) as ctx:
+            self.call("/api/memory", "POST", {"content": "bad", "persona_id": 999999})
+        self.assertEqual(ctx.exception.code, 404)
+        profile = self.call("/api/personas", "POST", {"name": "Смешанный", "persona": "prompt", "memory_mode": "mixed"})
+        chat = self.server.store.create(persona_profile_id=profile["id"])
+        mem = self.call("/api/memory", "POST", {"content": "LOCAL_SCOPE_BACKUP", "persona_id": profile["id"]})
+        suggestion = self.server.store.suggest_memory("pending", source_chat=chat["id"],
+                                                       persona_id=profile["id"], persona_name=profile["name"])
+        archive = create_backup_bytes(self.server.store)
+        self.server.store.delete_memory(mem["id"])
+        self.server.store.reject_memory_suggestion(suggestion["id"])
+        self.call("/api/backup/import", "POST", {"data": base64.b64encode(archive).decode()})
+        self.assertEqual(self.server.store.get(chat["id"])["memory_mode"], "mixed")
+        self.assertEqual(self.server.store.list_memories()[0]["persona_id"], profile["id"])
+        self.assertEqual(self.server.store.list_memory_suggestions()[0]["persona_id"], profile["id"])
+
+    def test_old_memory_migrates_as_shared(self):
+        import sqlite3
+        path = self.path.parent / "memory-legacy.sqlite"
+        db = sqlite3.connect(path)
+        db.executescript("""
+            CREATE TABLE memories (id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT 'Общее', created REAL NOT NULL, updated REAL NOT NULL);
+            CREATE TABLE memory_suggestions (id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT 'Общее', source_chat TEXT, created REAL NOT NULL);
+            INSERT INTO memories(content,created,updated) VALUES('legacy shared fact',1,1);
+            INSERT INTO memory_suggestions(content,created) VALUES('legacy shared suggestion',1);
+        """)
+        db.commit()
+        db.close()
+        store = Store(path)
+        self.assertIsNone(store.list_memories()[0]["persona_id"])
+        self.assertIsNone(store.list_memory_suggestions()[0]["persona_id"])
+        self.assertEqual(store.default_persona()["memory_mode"], "shared")
+        self.assertEqual(store.create()["memory_mode"], "shared")
+
     def test_memory_suggestion_requires_approval(self):
         chat = self.create()
         self.call("/api/chats/" + chat + "/send", "POST",

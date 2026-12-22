@@ -30,6 +30,9 @@ DEFAULT_PERSONA = (
 )
 
 
+MEMORY_MODES = frozenset({"shared", "personal", "mixed", "off"})
+
+
 AGENT_EVENT_SCHEMA = """
 CREATE TABLE IF NOT EXISTS agent_task_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -96,6 +99,7 @@ class Store:
             if "attachments" not in columns:
                 db.execute("ALTER TABLE messages ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'")
             self.migrate_persona_schema(db)
+            self.migrate_memory_schema(db)
             self.rebase_attachments(db)
 
     def rebase_attachments(self, db):
@@ -162,6 +166,37 @@ class Store:
             db.execute("INSERT INTO persona_profiles(name,persona,created,updated,is_default) VALUES(?,?,?,?,1)",
                        (DEFAULT_PERSONA_NAME, DEFAULT_PERSONA, now, now))
 
+    @staticmethod
+    def migrate_memory_schema(db):
+        """Keep old memory shared and add stable, optional character ownership."""
+        for table in ("persona_profiles", "chats"):
+            columns = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
+            if "memory_mode" not in columns:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN memory_mode TEXT NOT NULL DEFAULT 'shared'")
+        for table in ("memories", "memory_suggestions"):
+            columns = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
+            if "persona_id" not in columns:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN persona_id INTEGER")
+            if "persona_name" not in columns:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN persona_name TEXT NOT NULL DEFAULT ''")
+            db.execute(f"CREATE INDEX IF NOT EXISTS {table}_persona ON {table}(persona_id,id)")
+
+    @staticmethod
+    def validate_memory_mode(mode):
+        if not isinstance(mode, str) or mode not in MEMORY_MODES:
+            raise ValueError("Недопустимый режим памяти")
+        return mode
+
+    @staticmethod
+    def memory_write_scope(chat):
+        """Return the write target, never falling back to shared from a private chat."""
+        mode = chat.get("memory_mode", "shared")
+        if mode == "shared":
+            return None, ""
+        if mode in {"personal", "mixed"} and chat.get("persona_profile_id") is not None:
+            return chat["persona_profile_id"], chat.get("persona_name", "")
+        raise ValueError("Долговременная память в этом чате выключена")
+
     @contextmanager
     def connect(self):
         db = sqlite3.connect(self.path, timeout=10)
@@ -179,7 +214,7 @@ class Store:
     def list_chats(self):
         with self.connect() as db:
             return [dict(row) for row in db.execute(
-                "SELECT id,title,model,persona_name,persona_profile_id,updated FROM chats ORDER BY updated DESC"
+                "SELECT id,title,model,persona_name,persona_profile_id,memory_mode,updated FROM chats ORDER BY updated DESC"
             )]
 
     def create(self, model="", persona=None, persona_profile_id=None):
@@ -195,11 +230,13 @@ class Store:
                     raise KeyError("Персонаж не найден")
                 persona, persona_name, persona_profile_id = profile["persona"], profile["name"], profile["id"]
                 model = model or profile["model"]
+                memory_mode = profile["memory_mode"]
             else:
                 persona_name = "EIDRUM"
+                memory_mode = "shared"
             db.execute(
-                "INSERT INTO chats(id,title,model,persona,created,updated,persona_profile_id,persona_name) VALUES(?,?,?,?,?,?,?,?)",
-                (chat_id, "Новый чат", model, persona, now, now, persona_profile_id, persona_name),
+                "INSERT INTO chats(id,title,model,persona,created,updated,persona_profile_id,persona_name,memory_mode) VALUES(?,?,?,?,?,?,?,?,?)",
+                (chat_id, "Новый чат", model, persona, now, now, persona_profile_id, persona_name, memory_mode),
             )
         return self.get(chat_id)
 
@@ -237,10 +274,14 @@ class Store:
                 profile = db.execute("SELECT * FROM persona_profiles WHERE id=?", (persona_profile_id,)).fetchone()
                 if profile is None:
                     raise KeyError("Персонаж не найден")
-                fields.update(persona=profile["persona"], persona_name=profile["name"], persona_profile_id=profile["id"])
+                fields.update(persona=profile["persona"], persona_name=profile["name"], persona_profile_id=profile["id"],
+                              memory_mode=profile["memory_mode"])
             elif persona is not None:
                 # A legacy raw prompt edit becomes an independent snapshot.
                 fields["persona_profile_id"] = None
+                old_mode = db.execute("SELECT memory_mode FROM chats WHERE id=?", (chat_id,)).fetchone()["memory_mode"]
+                if old_mode in {"personal", "mixed"}:
+                    fields["memory_mode"] = "off"
             if fields:
                 db.execute(
                     "UPDATE chats SET " + ",".join(k + "=?" for k in fields) + ",updated=? WHERE id=?",
@@ -553,42 +594,80 @@ class Store:
     def list_memories(self):
         with self.connect() as db:
             return [dict(row) for row in db.execute(
-                "SELECT id,content,category,created,updated FROM memories ORDER BY updated DESC,id DESC"
+                "SELECT id,content,category,created,updated,persona_id,persona_name FROM memories ORDER BY updated DESC,id DESC"
             )]
 
 
 
+    def memories_for_chat(self, chat):
+        mode = chat.get("memory_mode", "shared")
+        persona_id = chat.get("persona_profile_id")
+        if mode == "shared":
+            where, params = "persona_id IS NULL", ()
+        elif mode == "personal" and persona_id is not None:
+            where, params = "persona_id=?", (persona_id,)
+        elif mode == "mixed" and persona_id is not None:
+            where, params = "(persona_id IS NULL OR persona_id=?)", (persona_id,)
+        else:
+            return []
+        with self.connect() as db:
+            return [dict(row) for row in db.execute(
+                "SELECT id,content,category,persona_id FROM memories WHERE " + where
+                + " ORDER BY updated DESC,id DESC", params
+            )]
+
+    def list_memory_scopes(self):
+        with self.connect() as db:
+            scopes = {row["id"]: {"id": row["id"], "name": row["name"], "archived": False}
+                      for row in db.execute("SELECT id,name FROM persona_profiles ORDER BY is_default DESC,id")}
+            for table, field in (("chats", "persona_profile_id"), ("memories", "persona_id"),
+                                 ("memory_suggestions", "persona_id")):
+                for row in db.execute(f"SELECT {field} AS id,persona_name FROM {table} WHERE {field} IS NOT NULL ORDER BY rowid DESC"):
+                    scopes.setdefault(row["id"], {"id": row["id"], "name": row["persona_name"] or f"#{row['id']}", "archived": True})
+            return list(scopes.values())
+
+    def memory_scope_name(self, persona_id):
+        if persona_id is None:
+            return ""
+        for scope in self.list_memory_scopes():
+            if scope["id"] == persona_id:
+                return scope["name"]
+        raise KeyError("Персонаж для памяти не найден")
+
     def list_personas(self):
         with self.connect() as db:
             return [dict(row) for row in db.execute(
-                "SELECT id,name,persona,model,is_default,created,updated FROM persona_profiles ORDER BY is_default DESC,id"
+                "SELECT id,name,persona,model,is_default,memory_mode,created,updated FROM persona_profiles ORDER BY is_default DESC,id"
             )]
 
     def default_persona(self):
         with self.connect() as db:
             return dict(db.execute("SELECT * FROM persona_profiles WHERE is_default=1").fetchone())
 
-    def add_persona(self, name, persona, model=""):
+    def add_persona(self, name, persona, model="", memory_mode="personal"):
+        self.validate_memory_mode(memory_mode)
         now = time.time()
         with self.connect() as db:
             try:
                 cursor = db.execute(
-                    "INSERT INTO persona_profiles(name,persona,model,created,updated) VALUES(?,?,?,?,?)",
-                    (name.strip(), persona.strip(), model.strip(), now, now),
+                    "INSERT INTO persona_profiles(name,persona,model,created,updated,memory_mode) VALUES(?,?,?,?,?,?)",
+                    (name.strip(), persona.strip(), model.strip(), now, now, memory_mode),
                 )
             except sqlite3.IntegrityError:
                 raise ValueError("Персонаж с таким именем уже существует")
             persona_id = cursor.lastrowid
         return next(item for item in self.list_personas() if item["id"] == persona_id)
 
-    def update_persona(self, persona_id, name=None, persona=None, model=None):
+    def update_persona(self, persona_id, name=None, persona=None, model=None, memory_mode=None):
+        if memory_mode is not None:
+            self.validate_memory_mode(memory_mode)
         with self.connect() as db:
             row = db.execute("SELECT id,is_default FROM persona_profiles WHERE id=?", (persona_id,)).fetchone()
             if row is None:
                 raise KeyError("Персонаж не найден")
             if row["is_default"] and name is not None and name.strip() != DEFAULT_PERSONA_NAME:
                 raise ValueError("Шунт — базовый персонаж, его имя фиксировано")
-            fields = [(key, value.strip()) for key, value in (("name", name), ("persona", persona), ("model", model)) if value is not None]
+            fields = [(key, value.strip()) for key, value in (("name", name), ("persona", persona), ("model", model), ("memory_mode", memory_mode)) if value is not None]
             if fields:
                 try:
                     db.execute("UPDATE persona_profiles SET " + ",".join(key + "=?" for key, _ in fields) +
@@ -609,38 +688,38 @@ class Store:
     def list_memory_suggestions(self):
         with self.connect() as db:
             return [dict(row) for row in db.execute(
-                "SELECT id,content,category,source_chat,created FROM memory_suggestions ORDER BY id DESC"
+                "SELECT id,content,category,source_chat,created,persona_id,persona_name FROM memory_suggestions ORDER BY id DESC"
             )]
 
-    def suggest_memory(self, content, category="Общее", source_chat=None):
+    def suggest_memory(self, content, category="Общее", source_chat=None, persona_id=None, persona_name=""):
         content = " ".join(content.split()).strip()[:500]
         if not content:
             return None
         normalized = content.casefold()
         with self.connect() as db:
-            existing = db.execute("SELECT content FROM memories UNION SELECT content FROM memory_suggestions").fetchall()
+            existing = db.execute("SELECT content FROM memories WHERE persona_id IS ? UNION SELECT content FROM memory_suggestions WHERE persona_id IS ?", (persona_id, persona_id)).fetchall()
             if any(" ".join(row["content"].casefold().split()) == normalized for row in existing):
                 return None
             cursor = db.execute(
-                "INSERT INTO memory_suggestions(content,category,source_chat,created) VALUES(?,?,?,?)",
-                (content, category.strip() or "Общее", source_chat, time.time()),
+                "INSERT INTO memory_suggestions(content,category,source_chat,created,persona_id,persona_name) VALUES(?,?,?,?,?,?)",
+                (content, category.strip() or "Общее", source_chat, time.time(), persona_id, persona_name),
             )
             return dict(db.execute(
-                "SELECT id,content,category,source_chat,created FROM memory_suggestions WHERE id=?",
+                "SELECT id,content,category,source_chat,created,persona_id,persona_name FROM memory_suggestions WHERE id=?",
                 (cursor.lastrowid,),
             ).fetchone())
 
     def approve_memory_suggestion(self, suggestion_id):
         with self.connect() as db:
             row = db.execute(
-                "SELECT content,category FROM memory_suggestions WHERE id=?", (suggestion_id,)
+                "SELECT content,category,persona_id,persona_name FROM memory_suggestions WHERE id=?", (suggestion_id,)
             ).fetchone()
             if row is None:
                 raise KeyError("Предложение памяти не найдено")
             now = time.time()
             cursor = db.execute(
-                "INSERT INTO memories(content,category,created,updated) VALUES(?,?,?,?)",
-                (row["content"], row["category"], now, now),
+                "INSERT INTO memories(content,category,created,updated,persona_id,persona_name) VALUES(?,?,?,?,?,?)",
+                (row["content"], row["category"], now, now, row["persona_id"], row["persona_name"]),
             )
             db.execute("DELETE FROM memory_suggestions WHERE id=?", (suggestion_id,))
             memory_id = cursor.lastrowid
@@ -651,12 +730,12 @@ class Store:
             if not db.execute("DELETE FROM memory_suggestions WHERE id=?", (suggestion_id,)).rowcount:
                 raise KeyError("Предложение памяти не найдено")
 
-    def add_memory(self, content, category="Общее"):
+    def add_memory(self, content, category="Общее", persona_id=None, persona_name=""):
         now = time.time()
         with self.connect() as db:
             cursor = db.execute(
-                "INSERT INTO memories(content,category,created,updated) VALUES(?,?,?,?)",
-                (content.strip(), category.strip() or "Общее", now, now),
+                "INSERT INTO memories(content,category,created,updated,persona_id,persona_name) VALUES(?,?,?,?,?,?)",
+                (content.strip(), category.strip() or "Общее", now, now, persona_id, persona_name),
             )
             memory_id = cursor.lastrowid
         return next(item for item in self.list_memories() if item["id"] == memory_id)
