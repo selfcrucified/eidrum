@@ -274,7 +274,7 @@ async function send(){
         else if(frame.type==="done"){
           finished=true;
           $("metrics").classList.remove("generating");
-          $("metrics").textContent=frame.tokens_per_second!==null?frame.tokens_per_second+" токенов/с":hint;
+          $("metrics").textContent=(frame.tokens_per_second!==null?frame.tokens_per_second+" токенов/с":hint)+(frame.recalled?" · из архива: "+frame.recalled:"");
         }
       }
     }
@@ -323,6 +323,12 @@ function currentMemoryScope(){
 }
 async function renderMemory(preferredScope=null){
   const data=await api("/api/memory");
+  const adopt=$("recall-adopt");
+  adopt.hidden=!current?.legacy_recall_count||current?.memory_mode==="off";
+  adopt.textContent="Подключить старую историю чата ("+(current?.legacy_recall_count||0)+")";
+  const adoptAll=$("recall-adopt-all");
+  adoptAll.hidden=!data.legacy_recall_count;
+  adoptAll.textContent="Подключить старую историю всех чатов ("+(data.legacy_recall_count||0)+")";
   const select=$("memory-scope"),previous=preferredScope??select.value;
   select.replaceChildren(new Option("Общая","shared"));
   const names=new Map();
@@ -736,6 +742,24 @@ $("image-generate").onclick=async()=>{
 $("memory-open").onclick=async()=>{try{await renderMemory(currentMemoryScope());$("memory-dialog").showModal();}catch(e){notice(e.message);}};
 $("memory-scope").onchange=async()=>{try{await renderMemory();}catch(e){memoryStatus(e.message);}};
 $("memory-close").onclick=()=>$("memory-dialog").close();
+$("recall-adopt").onclick=async()=>{
+  if(!current?.legacy_recall_count)return;
+  const scope=current.memory_mode==="shared"?"общую":("личную ("+current.persona_name+")");
+  if(!confirm("Старые сообщения не имеют сохранённой области доступа. Разрешить поиск по ним из других чатов через "+scope+" память? Если здесь обсуждалось личное с другими персонажами, лучше оставить историю как есть."))return;
+  try{
+    const result=await api("/api/chats/"+current.id+"/recall","POST",{confirm:true});
+    current=await api("/api/chats/"+current.id);
+    await renderMemory();memoryStatus("Подключено старых сообщений: "+result.included+".");
+  }catch(e){memoryStatus(e.message);}
+};
+$("recall-adopt-all").onclick=async()=>{
+  if(!confirm("Подключить все старые сообщения с неизвестной областью доступа к текущим режимам их чатов? Чаты с отключённой памятью останутся закрыты. Если раньше ты менял персонажей или режимы памяти, некоторые старые личные сообщения могут стать общими. В таком случае подключай нужные чаты отдельно."))return;
+  try{
+    const result=await api("/api/memory/recall","POST",{confirm:true});
+    if(current)current=await api("/api/chats/"+current.id);
+    await renderMemory();memoryStatus("Подключено старых сообщений: "+result.included+".");
+  }catch(e){memoryStatus(e.message);}
+};
 $("memory-add").onclick=async()=>{
   const content=$("memory-content").value.trim(),category=$("memory-category").value.trim()||"Общее";
   const scope=$("memory-scope").value;

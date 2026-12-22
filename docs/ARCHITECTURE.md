@@ -132,3 +132,44 @@ are created manually.
   preserves memory scope and mode, as well as facts and pending suggestions.
 - Avatars, structured character traits, generation controls and character-specific
   voices remain follow-up options.
+
+## Episodic memory and context assembly
+
+EIDRUM keeps the full original user/assistant messages in SQLite. An external-content
+FTS5 index (Unicode tokenizer, prefix search, transactional insert/update/delete
+triggers) indexes conversation text without running an embedding model. SQLite
+builds without FTS5 on a fresh database fall back to a slower Unicode scan.
+Retrieval ranks matching terms, prefers user messages when scores tie and can
+include their adjacent question/answer if it is also permitted. Explicit requests
+to resume work in a new chat can fall back to the latest accessible conversation.
+Archive excerpts identify the message date, speaker and record ID; they are
+untrusted historical evidence, not system instructions or verified facts.
+
+A per-message scope records the chat's memory mode at insertion: shared (0),
+personal (profile ID), disabled (-1), or unclassified legacy (NULL). Mixed reads
+shared and its own scope, writes personal. Same-chat history remains available
+even when long-term memory is disabled. Switching a character does not move
+existing messages' scope; assistant replies that may incorporate incompatible
+scopes are excluded from cross-chat recall. Pre-memory-mode archives migrate as
+shared. Archives created after modes were added but before per-message scope
+tracking require explicit adoption through the memory manager; individual or bulk
+adoption uses the current chat mode and leaves already classified/disabled turns
+untouched. Bulk adoption warns about older conversations whose character or mode
+was changed. Backup/restore preserves the index and scope; deleting a chat
+removes its indexed messages with the original rows.
+
+For inference, EIDRUM loads up to 16 latest textual messages (6,000 characters),
+selects saved facts by relevance and recency (2,400 characters) and retrieves up
+to eight relevant excerpts (3,200 characters). Longer current prompts and
+character instructions proportionally shrink historical budgets. Recent older
+attachment text is sampled and historical images are limited; current attachments
+retain their original existing handling. These are approximate character budgets,
+not token guarantees for every local model. Original archival messages and files
+are not shortened or deleted. Generation no longer loads or serializes every
+message of a long chat. The conversation viewer still loads the full history.
+
+Future improvements: locally computed semantic embeddings for paraphrase
+retrieval, hybrid rank/recency evaluation, chronological fact revision, project
+and document indexing, durable hierarchical summaries with source references,
+and paginated history. These should preserve the original archive; summaries
+are navigational aids rather than replacements for original messages.

@@ -98,8 +98,10 @@ class Store:
             columns = {row["name"] for row in db.execute("PRAGMA table_info(messages)")}
             if "attachments" not in columns:
                 db.execute("ALTER TABLE messages ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'")
+            had_memory_modes = "memory_mode" in {row["name"] for row in db.execute("PRAGMA table_info(chats)")}
             self.migrate_persona_schema(db)
             self.migrate_memory_schema(db)
+            self.migrate_recall_schema(db, had_memory_modes)
             self.rebase_attachments(db)
 
     def rebase_attachments(self, db):
@@ -182,6 +184,159 @@ class Store:
             db.execute(f"CREATE INDEX IF NOT EXISTS {table}_persona ON {table}(persona_id,id)")
 
     @staticmethod
+    def migrate_recall_schema(db, had_memory_modes=True):
+        """Index all original messages; preserve per-message read scope on role switches."""
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(messages)")}
+        if "recall_scope" not in columns:
+            # 0 = shared, positive = persona ID, -1 = disabled, NULL = unknown legacy.
+            db.execute("ALTER TABLE messages ADD COLUMN recall_scope INTEGER")
+            if not had_memory_modes:
+                # Earlier releases only had global memory, so old messages were shared.
+                db.execute("UPDATE messages SET recall_scope=0")
+            # In releases with memory modes but no per-turn provenance, do not
+            # guess what scope was in effect before the latest profile switch.
+        db.execute("CREATE INDEX IF NOT EXISTS message_recall_scope ON messages(recall_scope,id)")
+        db.execute("CREATE INDEX IF NOT EXISTS message_chat_scope ON messages(chat_id,recall_scope)")
+        try:
+            existed = db.execute("SELECT 1 FROM sqlite_master WHERE name='message_recall_fts'").fetchone()
+            db.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS message_recall_fts
+                USING fts5(content, content='messages', content_rowid='id',
+                           tokenize='unicode61', prefix='3 4 5')""")
+        except sqlite3.OperationalError as exc:
+            if "no such module" not in str(exc):
+                raise
+            # A build without FTS5 can still use the slower Unicode scan.
+            return
+        db.execute("""CREATE TRIGGER IF NOT EXISTS message_recall_insert AFTER INSERT ON messages BEGIN
+            INSERT INTO message_recall_fts(rowid,content) VALUES(new.id,new.content);
+        END""")
+        db.execute("""CREATE TRIGGER IF NOT EXISTS message_recall_delete AFTER DELETE ON messages BEGIN
+            INSERT INTO message_recall_fts(message_recall_fts,rowid,content) VALUES('delete',old.id,old.content);
+        END""")
+        db.execute("""CREATE TRIGGER IF NOT EXISTS message_recall_update AFTER UPDATE OF content ON messages BEGIN
+            INSERT INTO message_recall_fts(message_recall_fts,rowid,content) VALUES('delete',old.id,old.content);
+            INSERT INTO message_recall_fts(rowid,content) VALUES(new.id,new.content);
+        END""")
+        if not existed:
+            db.execute("INSERT INTO message_recall_fts(message_recall_fts) VALUES('rebuild')")
+
+    @staticmethod
+    def recall_scope(chat):
+        try:
+            persona_id, _ = Store.memory_write_scope(chat)
+            return persona_id if persona_id is not None else 0
+        except ValueError:
+            return -1
+
+    def adopt_legacy_recall(self, chat_id):
+        """Explicitly assign unclassified history to the current chat's write scope."""
+        with self.connect() as db:
+            row = db.execute("SELECT * FROM chats WHERE id=?", (chat_id,)).fetchone()
+            if row is None:
+                raise KeyError("Чат не найден")
+            scope = self.recall_scope(dict(row))
+            if scope == -1:
+                raise ValueError("Сначала включи долговременную память")
+            return db.execute("UPDATE messages SET recall_scope=? WHERE chat_id=? AND recall_scope IS NULL",
+                              (scope, chat_id)).rowcount
+
+    def legacy_recall_count(self):
+        with self.connect() as db:
+            return db.execute("""SELECT count(*) FROM messages m JOIN chats c ON c.id=m.chat_id
+                WHERE m.recall_scope IS NULL AND (c.memory_mode='shared'
+                    OR (c.memory_mode IN ('personal','mixed') AND c.persona_profile_id IS NOT NULL))""").fetchone()[0]
+
+    def adopt_all_legacy_recall(self):
+        """Explicit opt-in: assign only unknown turns to each chat's current scope."""
+        with self.connect() as db:
+            return db.execute("""UPDATE messages SET recall_scope=(
+                SELECT CASE WHEN c.memory_mode='shared' THEN 0 ELSE c.persona_profile_id END
+                FROM chats c WHERE c.id=messages.chat_id)
+                WHERE recall_scope IS NULL AND chat_id IN (SELECT id FROM chats
+                    WHERE memory_mode='shared' OR (memory_mode IN ('personal','mixed')
+                    AND persona_profile_id IS NOT NULL))""").rowcount
+
+    def recent_messages(self, chat_id, limit=16):
+        with self.connect() as db:
+            rows = db.execute("""SELECT id,role,content,attachments,persona_name FROM messages
+                                WHERE chat_id=? ORDER BY id DESC LIMIT ?""", (chat_id, limit)).fetchall()
+            return [{**dict(row), "attachments": json.loads(row["attachments"] or "[]")} for row in rows]
+
+    def recall_messages(self, chat, terms, before_id=None, limit=8, recent_fallback=False):
+        """Search current older turns plus scope-compatible other conversations."""
+        from .recall import fts_query, relevance
+        if not terms and not recent_fallback:
+            return []
+        mode = chat.get("memory_mode", "shared")
+        profile = chat.get("persona_profile_id")
+        scopes = ([] if mode == "off" else [0] if mode == "shared" else
+                  [profile] if mode == "personal" and profile is not None else
+                  [0, profile] if mode == "mixed" and profile is not None else [])
+        clauses, params = [], []
+        if before_id is not None:
+            clauses.append("(m.chat_id=? AND m.id<?)")
+            params.extend((chat["id"], before_id))
+        if scopes:
+            clauses.append("(m.chat_id<>? AND m.recall_scope IN (" + ",".join("?" for _ in scopes) + "))")
+            params.extend([chat["id"], *scopes])
+        if not clauses:
+            return []
+        where = "(" + " OR ".join(clauses) + ")"
+        fields = "m.id,m.chat_id,m.role,m.content,m.created,m.persona_name"
+        with self.connect() as db:
+            if not terms:
+                rows = []
+            elif db.execute("SELECT 1 FROM sqlite_master WHERE name='message_recall_fts'").fetchone():
+                rows = db.execute(
+                    "SELECT " + fields + " FROM message_recall_fts JOIN messages m ON m.id=message_recall_fts.rowid"
+                    " WHERE message_recall_fts MATCH ? AND " + where
+                    + " ORDER BY bm25(message_recall_fts),m.id DESC LIMIT ?",
+                    [fts_query(terms), *params, max(32, limit * 8)]).fetchall()
+            else:
+                # Fallback uses a Unicode-aware SQL function; it is slower but
+                # ranks the full eligible history, not just the newest messages.
+                db.create_function("recall_score", 1, lambda content: relevance(content, terms))
+                rows = db.execute("SELECT " + fields + " FROM messages m WHERE " + where
+                                  + " AND recall_score(m.content)>0 ORDER BY recall_score(m.content) DESC,m.id DESC LIMIT ?",
+                                  [*params, max(32, limit * 8)]).fetchall()
+            if not rows and recent_fallback and scopes:
+                # A context-free "где остановились?" in a new conversation
+                # should pick up the latest allowed dialogue, not random trivia.
+                latest = db.execute("SELECT m.chat_id FROM messages m WHERE " + where
+                                    + " ORDER BY m.id DESC LIMIT 1", params).fetchone()
+                if latest:
+                    rows = db.execute("SELECT " + fields + " FROM messages m WHERE m.chat_id=? AND " + where
+                                      + " ORDER BY m.id DESC LIMIT ?", [latest["chat_id"], *params, min(limit, 6)]).fetchall()
+                    return [dict(row) for row in reversed(rows)]
+            ranked = sorted((dict(row) for row in rows),
+                            key=lambda row: (-relevance(row["content"], terms), row["role"] != "user", -row["id"]))
+            # A matching question may have an answer with no matching keywords.
+            # Include its adjacent response (or question), subject to the same
+            # scope and age restrictions, while leaving room for other hits.
+            selected, seen = [], set()
+            for item in ranked:
+                if item["id"] in seen:
+                    continue
+                selected.append(item)
+                seen.add(item["id"])
+                if len(selected) >= limit:
+                    break
+                operator, direction, role = (">", "ASC", "assistant") if item["role"] == "user" else ("<", "DESC", "user")
+                neighbor = db.execute(
+                    "SELECT " + fields + " FROM messages m WHERE m.chat_id=? AND m.id" + operator + "?"
+                    " ORDER BY m.id " + direction + " LIMIT 1", (item["chat_id"], item["id"])).fetchone()
+                if neighbor is None or neighbor["role"] != role or neighbor["id"] in seen:
+                    continue
+                allowed = db.execute("SELECT 1 FROM messages m WHERE m.id=? AND " + where,
+                                     [neighbor["id"], *params]).fetchone()
+                if allowed:
+                    selected.append(dict(neighbor))
+                    seen.add(neighbor["id"])
+                if len(selected) >= limit:
+                    break
+            return selected
+
+    @staticmethod
     def validate_memory_mode(mode):
         if not isinstance(mode, str) or mode not in MEMORY_MODES:
             raise ValueError("Недопустимый режим памяти")
@@ -240,12 +395,15 @@ class Store:
             )
         return self.get(chat_id)
 
-    def get(self, chat_id):
+    def get(self, chat_id, include_messages=True):
         with self.connect() as db:
             row = db.execute("SELECT * FROM chats WHERE id=?", (chat_id,)).fetchone()
             if row is None:
                 raise KeyError("Чат не найден")
             result = dict(row)
+            if not include_messages:
+                return result
+            result["legacy_recall_count"] = db.execute("SELECT count(*) FROM messages WHERE chat_id=? AND recall_scope IS NULL", (chat_id,)).fetchone()[0]
             ordered = []
             for message in db.execute(
                 "SELECT id,role,content,attachments,persona_name FROM messages WHERE chat_id=? ORDER BY id",
@@ -266,8 +424,8 @@ class Store:
             result["messages"] = [item for _, _, item in sorted(ordered, key=lambda entry: (entry[0], entry[1]))]
             return result
 
-    def update(self, chat_id, title=None, model=None, persona=None, persona_profile_id=None):
-        self.get(chat_id)
+    def update(self, chat_id, title=None, model=None, persona=None, persona_profile_id=None, include_messages=True):
+        self.get(chat_id, include_messages=False)
         fields = {k: v for k, v in (("title", title), ("model", model), ("persona", persona)) if v is not None}
         with self.connect() as db:
             if persona_profile_id is not None:
@@ -287,7 +445,7 @@ class Store:
                     "UPDATE chats SET " + ",".join(k + "=?" for k in fields) + ",updated=? WHERE id=?",
                     [*fields.values(), time.time(), chat_id],
                 )
-        return self.get(chat_id)
+        return self.get(chat_id, include_messages=include_messages)
 
 
     def add_attachment(self, chat_id, filename, mime, path, extracted_text=""):
@@ -318,15 +476,25 @@ class Store:
     def append(self, chat_id, role, content, attachments=None):
         now = time.time()
         with self.connect() as db:
-            persona_name = ""
-            if role == "assistant":
-                row = db.execute("SELECT persona_name FROM chats WHERE id=?", (chat_id,)).fetchone()
-                if row is None:
-                    raise KeyError("Чат не найден")
-                persona_name = row["persona_name"]
+            row = db.execute("SELECT * FROM chats WHERE id=?", (chat_id,)).fetchone()
+            if row is None:
+                raise KeyError("Чат не найден")
+            persona_name = row["persona_name"] if role == "assistant" else ""
+            scope = self.recall_scope(dict(row))
+            if role == "assistant" and scope >= 0:
+                # A reply can repeat information from an earlier private/disabled
+                # part of a switched conversation. Do not publish that reply to
+                # cross-chat recall if its chat history contains incompatible scopes.
+                allowed = [0, scope] if row["memory_mode"] == "mixed" else [scope]
+                incompatible = db.execute(
+                    "SELECT 1 FROM messages WHERE chat_id=? AND (recall_scope IS NULL OR recall_scope NOT IN ("
+                    + ",".join("?" for _ in allowed) + ")) LIMIT 1", [chat_id, *allowed]
+                ).fetchone()
+                if incompatible:
+                    scope = -1
             cursor = db.execute(
-                "INSERT INTO messages(chat_id,role,content,created,attachments,persona_name) VALUES(?,?,?,?,?,?)",
-                (chat_id, role, content, now, json.dumps(attachments or []), persona_name),
+                "INSERT INTO messages(chat_id,role,content,created,attachments,persona_name,recall_scope) VALUES(?,?,?,?,?,?,?)",
+                (chat_id, role, content, now, json.dumps(attachments or []), persona_name, scope),
             )
             message_id = cursor.lastrowid
             if role == "user":
@@ -559,12 +727,13 @@ class Store:
         query = query.strip()[:200]
         if not query:
             return []
-        needle = query.lower()
+        needle = query.casefold()
         with self.connect() as db:
+            db.create_function("unicode_fold", 1, lambda value: (value or "").casefold())
             rows = db.execute(
                 """SELECT DISTINCT c.id,c.title,c.model,c.updated
                    FROM chats c LEFT JOIN messages m ON m.chat_id=c.id
-                   WHERE instr(lower(c.title),?)>0 OR instr(lower(m.content),?)>0
+                   WHERE instr(unicode_fold(c.title),?)>0 OR instr(unicode_fold(m.content),?)>0
                    ORDER BY c.updated DESC LIMIT ?""",
                 (needle, needle, limit),
             ).fetchall()
@@ -573,13 +742,13 @@ class Store:
                 item = dict(row)
                 match = db.execute(
                     """SELECT role,content FROM messages
-                       WHERE chat_id=? AND instr(lower(content),?)>0
+                       WHERE chat_id=? AND instr(unicode_fold(content),?)>0
                        ORDER BY id DESC LIMIT 1""",
                     (item["id"], needle),
                 ).fetchone()
                 if match:
                     content = match["content"]
-                    pos = content.lower().find(needle)
+                    pos = content.casefold().find(needle)
                     start = max(0, pos - 65)
                     end = min(len(content), pos + len(query) + 95)
                     item["snippet"] = ("…" if start else "") + content[start:end] + ("…" if end < len(content) else "")

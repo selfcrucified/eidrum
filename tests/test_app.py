@@ -737,6 +737,55 @@ class Tests(unittest.TestCase):
         with urlopen(request, timeout=10) as response:
             self.assertEqual(json.loads(response.read())["results"], [])
 
+    def test_episodic_recall_and_bounded_context(self):
+        from eidrum.recall import RECENT_CHARS, FACT_CHARS, RECALL_CHARS
+        source = self.create()
+        self.server.store.append(source, "user", "У меня мотоцикл.")
+        self.server.store.append(source, "assistant", "Bajaj Pulsar NS200.")
+        target = self.create()
+        self.server.store.append(target, "user", "Имя кошки: Снежинка.")
+        for i in range(45):
+            self.server.store.append(target, "user", ("другой текст " * 180) + str(i))
+        self.server.store.add_memory("Мотоцикл в гараже", "Факт")
+        self.call("/api/chats/" + target + "/send", "POST",
+                  {"message": "Напомни имя кошки и какой мотоцикл?", "model": "mock:8b"}, raw=True)
+        sent = self.provider.last_messages
+        self.assertIn("Bajaj Pulsar NS200", sent[0]["content"])
+        self.assertIn("Снежинка", sent[0]["content"])
+        self.assertIn("Мотоцикл в гараже", sent[0]["content"])
+        self.assertLess(sum(len(m["content"]) for m in sent),
+                        RECENT_CHARS + FACT_CHARS + RECALL_CHARS + 3500)
+        self.assertEqual(self.server.store.get(target)["messages"][0]["content"], "Имя кошки: Снежинка.")
+        self.assertEqual(len(self.server.store.get(target)["messages"]), 48)
+
+    def test_legacy_recall_adoption_api_and_backup(self):
+        from eidrum.server import create_backup_bytes
+        source = self.create()
+        mid = self.server.store.append(source, "user", "уникальный архивный маяк")
+        with self.server.store.connect() as db:
+            db.execute("UPDATE messages SET recall_scope=NULL WHERE id=?", (mid,))
+        target = self.create()
+        path = "/api/chats/" + source + "/recall"
+        with self.assertRaises(HTTPError) as ctx:
+            self.call(path, "POST", {"confirm": False})
+        self.assertEqual(ctx.exception.code, 400)
+        self.assertEqual(self.call("/api/memory")["legacy_recall_count"], 1)
+        with self.assertRaises(HTTPError) as ctx:
+            self.call("/api/memory/recall", "POST", {"confirm": False})
+        self.assertEqual(ctx.exception.code, 400)
+        self.assertEqual(self.call(path, "POST", {"confirm": True})["included"], 1)
+        other = self.server.store.append(source, "user", "второй маяк")
+        with self.server.store.connect() as db:
+            db.execute("UPDATE messages SET recall_scope=NULL WHERE id=?", (other,))
+        self.assertEqual(self.call("/api/memory/recall", "POST", {"confirm": True})["included"], 1)
+        archive = create_backup_bytes(self.server.store)
+        self.call("/api/chats/" + source, "DELETE", {})
+        self.call("/api/backup/import", "POST", {"data": base64.b64encode(archive).decode()})
+        self.call("/api/chats/" + target + "/send", "POST",
+                  {"message": "маяк", "model": "mock:8b"}, raw=True)
+        self.assertIn("уникальный архивный маяк", self.provider.last_messages[0]["content"])
+        self.assertEqual(self.server.store.get(source)["legacy_recall_count"], 0)
+
     def test_memory_crud_and_chat_context(self):
         memory = self.server.store.add_memory("Prefers concise Russian replies", "Preferences")
         self.assertEqual(memory["category"], "Preferences")

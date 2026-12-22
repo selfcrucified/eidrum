@@ -40,7 +40,7 @@ Close the previous application before updating or renaming its folder. Keep the 
 ## Features
 
 - Local Ollama adapter with streaming responses and model selection.
-- SQLite chat history and authenticated loopback API.
+- SQLite chat history and authenticated loopback API. Full original conversations stay on disk; CPU-only indexed episodic recall searches eligible past chats automatically and supplies relevant excerpts with dates, speakers and record IDs. The recent dialogue, saved facts and retrieved excerpts have independent character budgets to control inference cost.
 - Shunt (Шунт) is the default conversational character: a customisable, sarcastic local EIDRUM companion.
 - Optional agent mode using Ollama native tool calling, with bounded multi-step loops and transparent execution traces.
 - Sandboxed local agent tools: system status, process list, project search, project file reading, safe arithmetic and create-only workspace artifact creation. No shell, overwrite, delete or source-tree write access.
@@ -77,6 +77,8 @@ node --check eidrum/web/app.js
 ## Current limitations
 
 - Automatic memory suggestions use conservative phrase matching; suggestions require explicit user approval.
+- Episodic recall currently uses Unicode lexical/prefix matching rather than semantic vector embeddings. It can miss paraphrases or facts without matching words. Explicit continuation requests in new chats can recover the latest accessible dialogue. New messages have persistent memory scopes. Older archives from versions that supported scopes but did not record per-message ownership can be enabled in the memory manager per chat or all at once, with explicit confirmation; unclassified messages still remain searchable within their own chat.
+- Historical context is bounded by approximate character budgets, not exact model-specific token counts. Current user text/attachments are not silently truncated by the history budget. Earlier image binaries are capped and older extracted attachment text is sampled only in recent context; historical attachment-content indexing is not yet implemented.
 - Image generation requires the separately downloaded local checkpoint; the checkpoint is not bundled in Git.
 - Hands-free voice mode depends on microphone permissions and an available local Ollama model.
 - The current Vosk Russian model is compact and may be less accurate than larger speech models.
