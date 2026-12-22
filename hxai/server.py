@@ -556,10 +556,10 @@ class Handler(BaseHTTPRequestHandler):
             with self.server.guard:
                 if self.server.active:
                     raise RequestError(409, "Дождись завершения текущей генерации перед восстановлением")
-            try:
-                result = restore_backup_bytes(self.server.store, payload)
-            except (ValueError, zipfile.BadZipFile, OSError, sqlite3.Error) as exc:
-                raise RequestError(400, "Не удалось восстановить резервную копию: " + str(exc))
+                try:
+                    result = restore_backup_bytes(self.server.store, payload)
+                except (ValueError, zipfile.BadZipFile, OSError, sqlite3.Error) as exc:
+                    raise RequestError(400, "Не удалось восстановить резервную копию: " + str(exc))
             self.json(result)
             return
         if path == "/api/personas" and method == "GET":
