@@ -6,7 +6,6 @@ import time
 MAX_MESSAGES = 48
 MAX_INPUT_CHARS = 18000
 MIN_CONFIDENCE = 0.72
-DURABLE_SIGNAL = None  # strict expression assigned below
 CATEGORIES = {
     "profile": "\u041f\u0440\u043e\u0444\u0438\u043b\u044c",
     "preference": "\u041f\u0440\u0435\u0434\u043f\u043e\u0447\u0442\u0435\u043d\u0438\u0435",
