@@ -517,6 +517,28 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, TypeError, json.JSONDecodeError):
                 raise RequestError(502, "Не удалось получить корректный план. Попробуй другую модель.")
             return
+        if path == "/api/agent/profiles" and method in ("GET", "PUT"):
+            if self.headers.get("X-HX-Token") != self.server.token:
+                raise RequestError(403, "Запрос не авторизован")
+            if method == "GET":
+                self.json({"profiles": self.server.store.list_agent_profiles()})
+                return
+            data = self.body()
+            profiles = data.get("profiles")
+            if not isinstance(profiles, list):
+                raise RequestError(400, "Нужен список профилей")
+            installed = set(self.server.provider.models())
+            for profile in profiles:
+                if not isinstance(profile, dict):
+                    raise RequestError(400, "Некорректный профиль")
+                model = profile.get("model", "")
+                if model and model not in installed:
+                    raise RequestError(400, "Модель профиля не установлена: " + str(model)[:200])
+            try:
+                self.json({"profiles": self.server.store.save_agent_profiles(profiles)})
+            except ValueError as exc:
+                raise RequestError(400, str(exc))
+            return
         if path == "/api/agent/tasks" and method in ("GET", "POST"):
             if self.headers.get("X-HX-Token") != self.server.token:
                 raise RequestError(403, "Запрос не авторизован")
