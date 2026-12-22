@@ -47,6 +47,12 @@ class Store:
               message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
               name TEXT NOT NULL, arguments TEXT NOT NULL, result TEXT NOT NULL, created REAL NOT NULL);
             CREATE INDEX IF NOT EXISTS tool_events_message ON tool_events(chat_id,message_id,id);
+            CREATE TABLE IF NOT EXISTS agent_tasks (
+              id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
+              objective TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'planned',
+              steps TEXT NOT NULL DEFAULT '[]', notes TEXT NOT NULL DEFAULT '',
+              created REAL NOT NULL, updated REAL NOT NULL);
+            CREATE INDEX IF NOT EXISTS agent_tasks_updated ON agent_tasks(status,updated DESC);
             """)
             columns = {row["name"] for row in db.execute("PRAGMA table_info(messages)")}
             if "attachments" not in columns:
@@ -175,6 +181,81 @@ class Store:
                 "INSERT INTO tool_events(chat_id,message_id,name,arguments,result,created) VALUES(?,?,?,?,?,?)",
                 (chat_id, message_id, str(name)[:80], arguments_json, result_json, time.time()),
             )
+
+
+    def list_agent_tasks(self, limit=100):
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT * FROM agent_tasks ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 WHEN 'planned' THEN 2 ELSE 3 END,updated DESC LIMIT ?",
+                (max(1, min(int(limit), 200)),),
+            ).fetchall()
+            return [self._agent_task_dict(row) for row in rows]
+
+    @staticmethod
+    def _agent_task_dict(row):
+        item = dict(row)
+        item["steps"] = json.loads(item.get("steps") or "[]")
+        return item
+
+    def get_agent_task(self, task_id):
+        with self.connect() as db:
+            row = db.execute("SELECT * FROM agent_tasks WHERE id=?", (task_id,)).fetchone()
+            if row is None:
+                raise KeyError("Задача агента не найдена")
+            return self._agent_task_dict(row)
+
+    def create_agent_task(self, title, objective, steps):
+        title = " ".join(title.split()).strip()[:120]
+        objective = objective.strip()[:4000]
+        if not title or not objective or not isinstance(steps, list) or not 1 <= len(steps) <= 20:
+            raise ValueError("Нужны название, цель и от 1 до 20 шагов")
+        normalized = []
+        for step in steps:
+            if not isinstance(step, str) or not step.strip() or len(step) > 240:
+                raise ValueError("Каждый шаг должен быть непустой строкой до 240 символов")
+            normalized.append({"title": step.strip(), "status": "pending", "note": ""})
+        now = time.time()
+        with self.connect() as db:
+            cursor = db.execute(
+                "INSERT INTO agent_tasks(title,objective,status,steps,notes,created,updated) VALUES(?,?,?,?,?,?,?)",
+                (title, objective, "planned", json.dumps(normalized, ensure_ascii=False), "", now, now),
+            )
+            task_id = cursor.lastrowid
+        return self.get_agent_task(task_id)
+
+    def update_agent_task(self, task_id, status=None, step_index=None, step_status=None, note=None):
+        allowed_status = {"planned", "active", "paused", "completed", "failed"}
+        allowed_step = {"pending", "in_progress", "completed", "blocked"}
+        with self.connect() as db:
+            row = db.execute("SELECT * FROM agent_tasks WHERE id=?", (task_id,)).fetchone()
+            if row is None:
+                raise KeyError("Задача агента не найдена")
+            item = self._agent_task_dict(row)
+            if status is not None:
+                if status not in allowed_status:
+                    raise ValueError("Недопустимый статус задачи")
+                item["status"] = status
+            if step_index is not None:
+                if not isinstance(step_index, int) or isinstance(step_index, bool) or not 0 <= step_index < len(item["steps"]):
+                    raise ValueError("Индекс шага вне плана")
+                if step_status not in allowed_step:
+                    raise ValueError("Недопустимый статус шага")
+                item["steps"][step_index]["status"] = step_status
+                if note is not None:
+                    item["steps"][step_index]["note"] = note.strip()[:1000]
+            elif note is not None:
+                item["notes"] = note.strip()[:4000]
+            db.execute(
+                "UPDATE agent_tasks SET status=?,steps=?,notes=?,updated=? WHERE id=?",
+                (item["status"], json.dumps(item["steps"], ensure_ascii=False),
+                 item["notes"], time.time(), task_id),
+            )
+        return self.get_agent_task(task_id)
+
+    def delete_agent_task(self, task_id):
+        with self.connect() as db:
+            if not db.execute("DELETE FROM agent_tasks WHERE id=?", (task_id,)).rowcount:
+                raise KeyError("Задача агента не найдена")
 
     def search(self, query, limit=100):
         query = query.strip()[:200]
