@@ -256,7 +256,7 @@ class Store:
         for step in steps:
             if not isinstance(step, str) or not step.strip() or len(step) > 240:
                 raise ValueError("Каждый шаг должен быть непустой строкой до 240 символов")
-            normalized.append({"title": step.strip(), "status": "pending", "note": ""})
+            normalized.append({"title": step.strip(), "status": "pending", "note": "", "agent_role": None, "agent_model": None})
         now = time.time()
         with self.connect() as db:
             cursor = db.execute(
@@ -266,7 +266,7 @@ class Store:
             task_id = cursor.lastrowid
         return self.get_agent_task(task_id)
 
-    def update_agent_task(self, task_id, status=None, step_index=None, step_status=None, note=None):
+    def update_agent_task(self, task_id, status=None, step_index=None, step_status=None, note=None, agent_role=None, agent_model=None):
         allowed_status = {"planned", "active", "paused", "completed", "failed"}
         allowed_step = {"pending", "in_progress", "completed", "blocked"}
         with self.connect() as db:
@@ -286,6 +286,10 @@ class Store:
                 item["steps"][step_index]["status"] = step_status
                 if note is not None:
                     item["steps"][step_index]["note"] = note.strip()[:1000]
+                if agent_role is not None:
+                    item["steps"][step_index]["agent_role"] = str(agent_role)[:40]
+                if agent_model is not None:
+                    item["steps"][step_index]["agent_model"] = str(agent_model)[:200]
             elif note is not None:
                 item["notes"] = note.strip()[:4000]
             db.execute(
