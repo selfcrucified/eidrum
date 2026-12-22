@@ -71,6 +71,32 @@ class KnowledgeTests(unittest.TestCase):
         finally:
             server.shutdown(); server.server_close(); thread.join(timeout=3)
 
+    def test_parser_handles_code_fences_alternate_keys_and_trailing_text(self):
+        class AlternateProvider(GraphProvider):
+            def stream(self,model,messages,tools=None):
+                raw="""```json
+{"relations":[{"subject":"EIDRUM","type":"has","object":"local AI assistant"}]}
+```
+Additional note: extraction complete.
+"""
+                yield {"message":{"content":raw},"done":True}
+        result=extract(AlternateProvider(),"mock:8b","EIDRUM is a local AI assistant.")
+        self.assertEqual(len(result),1)
+        self.assertEqual(result[0][2],"is a")
+        self.assertEqual(result[0][5],"EIDRUM is a local AI assistant.")
+        self.assertEqual(result[0][6],0.85)
+
+    def test_parser_resolves_explicit_pronoun_from_previous_sentence(self):
+        class PronounProvider(GraphProvider):
+            def stream(self,model,messages,tools=None):
+                raw={"relations":[{"subject":"EIDRUM","predicate":"stores","object":"approved memories"}]}
+                yield {"message":{"content":json.dumps(raw)},"done":True}
+        source="EIDRUM is a local AI assistant. It stores approved memories in SQLite."
+        result=extract(PronounProvider(),"mock:8b",source)
+        self.assertEqual(len(result),1)
+        self.assertEqual(result[0][2],"stores")
+        self.assertEqual(result[0][5],source)
+
     def test_invalid_or_unsubstantiated_evidence_is_rejected(self):
         class BadProvider(GraphProvider):
             def stream(self,model,messages,tools=None):

@@ -19,7 +19,8 @@ AFTER UPDATE OF retired_at ON memories WHEN new.retired_at IS NOT NULL BEGIN
   DELETE FROM knowledge_state WHERE memory_id=old.id;
 END;
 """
-PROMPT = """Extract explicit relationships from approved memory facts. Return JSON only: {"relations":[{"subject":"...","subject_type":"person|project|product|organization|concept|place|other","predicate":"short verb phrase","object":"...","object_type":"person|project|product|organization|concept|place|other","evidence":"exact substring from the fact","confidence":0.0}]}. Max 5. Only explicit facts, no guesses, no generic user-interest inference. Evidence must be exact and confidence >=0.8. No sensitive personal facts. If no clear relation return empty array."""
+PROMPT = """Extract up to five explicit relationships from the supplied fact. Return exactly one JSON object with this schema and these exact keys: {"relations":[{"subject":"Alice","subject_type":"person","predicate":"uses","object":"EIDRUM","object_type":"project","evidence":"Alice uses EIDRUM","confidence":0.95}]}. Every relation MUST include subject, subject_type, predicate, object, object_type, evidence, confidence. Evidence must be copied verbatim from one sentence in the source. Never invent entities or relationships. Do not use a key named type or relation_type. Do not add prose or multiple JSON objects. If no explicit relation exists return {"relations":[]}."""
+
 
 def migrate_knowledge_schema(db): db.executescript(SCHEMA)
 
@@ -31,19 +32,57 @@ def extract(provider, model, content):
             if part: chunks.append(part)
             if chunk.get("done"): break
     finally: stream.close()
-    raw="".join(chunks).strip(); raw=re.sub(r"^```(?:json)?\s*|\s*```$","",raw,flags=re.I)
-    a,b=raw.find("{"),raw.rfind("}")
-    if a<0 or b<=a: raise ValueError("Invalid graph JSON")
-    data=json.loads(raw[a:b+1]); rows=data.get("relations") if isinstance(data,dict) else None
-    if not isinstance(rows,list): raise ValueError("Missing relations")
+    raw="".join(chunks).strip()
+    raw=re.sub(r"<think>.*?</think>","",raw,flags=re.I|re.S)
+    raw=re.sub(r"```(?:json)?|```","",raw,flags=re.I).strip()
+    decoder=json.JSONDecoder(); data=None
+    for index,char in enumerate(raw):
+        if char!="{": continue
+        try: candidate,_=decoder.raw_decode(raw,index)
+        except json.JSONDecodeError: continue
+        if isinstance(candidate,dict) and isinstance(candidate.get("relations"),list):
+            data=candidate; break
+    if data is None: raise ValueError("Invalid graph JSON")
+    allowed={"person","project","product","organization","concept","place","other"}
+    sentences=[part.strip() for part in re.split(r"(?<=[.!?])\s+|\n+",content) if part.strip()]
     result=[]
-    for r in rows[:5]:
-        if not isinstance(r,dict): continue
-        subject=r.get("subject"); obj=r.get("object"); pred=r.get("predicate"); ev=r.get("evidence"); conf=r.get("confidence")
-        if not all(isinstance(x,str) and 1<=len(x.strip())<=100 for x in (subject,obj,pred)) or not isinstance(ev,str) or not ev.strip() or ev.strip().casefold() not in content.casefold(): continue
-        if isinstance(conf,bool) or not isinstance(conf,(int,float)) or not .8<=conf<=1: continue
-        result.append((subject.strip(),str(r.get("subject_type","other")),pred.strip(),obj.strip(),str(r.get("object_type","other")),ev.strip(),float(conf)))
+    for row in data["relations"][:5]:
+        if not isinstance(row,dict): continue
+        subject=row.get("subject"); obj=row.get("object")
+        model_predicate=row.get("predicate") or row.get("relation") or row.get("type")
+        if not all(isinstance(value,str) and 1<=len(value.strip())<=100 for value in (subject,obj)): continue
+        subject,obj=subject.strip(),obj.strip()
+        source_sentence=None; predicate=""
+        for index,sentence in enumerate(sentences):
+            folded=sentence.casefold(); si=folded.find(subject.casefold()); oi=folded.find(obj.casefold())
+            subject_token=subject; evidence=sentence
+            if si<0 and index>0 and subject.casefold() in sentences[index-1].casefold():
+                pronoun=re.match(r"\s*(it|they|he|she|this|that|these|those)\b",sentence,re.I)
+                if pronoun:
+                    subject_token=pronoun.group(1); si=pronoun.start(1)
+                    previous=sentences[index-1]
+                    source_start=content.casefold().find(previous.casefold())
+                    sentence_start=content.casefold().find(sentence.casefold(),source_start+len(previous))
+                    if source_start>=0 and sentence_start>=0:
+                        evidence=content[source_start:sentence_start+len(sentence)]
+            if si<0 or oi<0: continue
+            if si<oi:
+                predicate=sentence[si+len(subject_token):oi].strip(" \t,;:-")
+                if re.search(r"\b(and|but|then)\b",predicate,re.I):
+                    predicate=re.split(r"\b(?:and|but|then)\b",predicate,flags=re.I)[-1].strip(" \t,;:-")
+                if not predicate and isinstance(model_predicate,str) and model_predicate.strip().casefold() in folded:
+                    predicate=model_predicate.strip()
+            elif isinstance(model_predicate,str) and model_predicate.strip().casefold() in folded:
+                predicate=model_predicate.strip()
+            if predicate and len(predicate)<=80:
+                source_sentence=evidence; break
+        if source_sentence is None: continue
+        confidence=row.get("confidence",0.85)
+        if isinstance(confidence,bool) or not isinstance(confidence,(int,float)) or not .8<=confidence<=1: continue
+        st=str(row.get("subject_type","other")).casefold(); ot=str(row.get("object_type","other")).casefold()
+        result.append((subject,st if st in allowed else "other",predicate,obj,ot if ot in allowed else "other",source_sentence,float(confidence)))
     return result
+
 
 class KnowledgeGraph:
     def __init__(self,store,provider,inference_lock,active=None,autostart=True):
