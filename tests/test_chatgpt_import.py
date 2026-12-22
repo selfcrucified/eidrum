@@ -12,6 +12,7 @@ from pathlib import Path
 from eidrum.chatgpt_import import import_chatgpt_export, parse_chatgpt_export, preview_chatgpt_export
 from eidrum.storage import Store
 from eidrum.server import Server
+from eidrum.recall import keywords
 
 
 def fixture():
@@ -85,10 +86,13 @@ class ChatGPTImportTests(unittest.TestCase):
             scope = db.execute("SELECT recall_scope FROM messages WHERE chat_id=? ORDER BY id LIMIT 1",
                                (chat["id"],)).fetchone()[0]
         self.assertEqual(scope, 0)
+        new_chat = self.store.create()
+        recalled = self.store.recall_messages(new_chat, keywords("Hello EIDRUM"), before_id=None, limit=8)
+        self.assertTrue(any(item["content"] == "Hello EIDRUM" for item in recalled))
         repeated = import_chatgpt_export(self.store, raw)
         self.assertEqual(repeated["imported_chats"], 0)
         self.assertEqual(repeated["skipped_chats"], 1)
-        self.assertEqual(len(self.store.list_chats()), 1)
+        self.assertEqual(len(self.store.list_chats()), 2)
         self.assertEqual(preview_chatgpt_export(raw, self.store)["already_imported"], 1)
 
     def test_changed_export_is_not_silently_overwritten(self):
