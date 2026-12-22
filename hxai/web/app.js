@@ -345,6 +345,11 @@ async function refreshAgentTasks(){
   critic.replaceChildren(new Option("Та же модель, что исполнитель",""));
   for(const option of $("models").options){if(option.value)critic.add(new Option(option.textContent,option.value));}
   critic.value=[...critic.options].some(option=>option.value===selected)?selected:"";
+  const critic=$("agent-critic-model");
+  const selected=critic.value;
+  critic.replaceChildren(new Option("Та же модель, что исполнитель",""));
+  for(const option of $("models").options){if(option.value)critic.add(new Option(option.textContent,option.value));}
+  critic.value=[...critic.options].some(option=>option.value===selected)?selected:"";
   const list=$("agent-tasks-list");list.replaceChildren();
   try{
     const data=await api("/api/agent/tasks");
