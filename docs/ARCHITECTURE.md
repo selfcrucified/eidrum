@@ -23,7 +23,7 @@
 
 ## Agent sandbox
 
-The current tool set is read-only:
+The tool set is read-only except for one narrowly scoped create-only workspace operation:
 
 - system status and process list
 - search within source/documentation files in the repository
