@@ -261,4 +261,6 @@ class AgentTaskRunner:
                 self.task_id = None
                 self.model = None
                 self.critic_model = None
+                self.current_role = None
+                self.current_agent_model = None
                 self.pause_event.clear()
