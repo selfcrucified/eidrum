@@ -179,6 +179,7 @@ class Tests(unittest.TestCase):
 
     def test_agent_runner_self_corrects_once_after_failed_review(self):
         self.server.provider = RepairingProvider()
+        self.server.agent_runner.provider = self.server.provider
         created = self.call("/api/agent/tasks", "POST", {
             "title": "Самоисправление", "objective": "Получить проверяемый результат.",
             "steps": ["Подготовить конкретный результат"]
