@@ -196,6 +196,20 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.server.provider.execution_calls, 2)
         self.assertEqual(self.server.provider.review_calls, 2)
 
+    def test_agent_specialist_profiles_persist_and_validate_models(self):
+        profiles = self.server.store.list_agent_profiles()
+        self.assertEqual(len(profiles), 5)
+        developer = next(item for item in profiles if item["role"] == "developer")
+        developer["model"] = "mock-vl:8b"
+        developer["instructions"] = "Пиши минимальные изменения и обязательно проверяй их."
+        saved = self.call("/api/agent/profiles", "PUT", {"profiles": profiles})
+        updated = next(item for item in saved["profiles"] if item["role"] == "developer")
+        self.assertEqual(updated["model"], "mock-vl:8b")
+        self.assertIn("минимальные изменения", updated["instructions"])
+        profiles[0]["model"] = "missing:model"
+        with self.assertRaises(HTTPError):
+            self.call("/api/agent/profiles", "PUT", {"profiles": profiles})
+
     def test_specialist_agent_role_routing(self):
         from hxai.agents import select_agent_role, AGENTS
         self.assertEqual(select_agent_role("Изучить текущее состояние"), "researcher")
