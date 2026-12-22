@@ -449,7 +449,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(403, "Запрос не авторизован")
             self.json(self.server.agent_runner.snapshot())
             return
-        run_match = re.fullmatch(r"/api/agent/tasks/(\\d+)/(run|pause)", path)
+        run_match = re.fullmatch(r"/api/agent/tasks/(\d+)/(run|pause)", path)
         if run_match and method == "POST":
             data = self.body()
             task_id = int(run_match.group(1))
