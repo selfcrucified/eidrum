@@ -338,8 +338,48 @@ async function renderMemory(){
 
 
 const agentTaskStatuses={planned:"План",active:"В работе",paused:"На паузе",completed:"Завершена",failed:"Ошибка"};
+const agentRoleLabels={coordinator:"Координатор",researcher:"Исследователь",developer:"Разработчик",auditor:"Аудитор",archivist:"Архивариус"};
+async function refreshAgentProfiles(){
+  const list=$("agent-profiles-list");if(!list)return;
+  list.replaceChildren();
+  try{
+    const data=await api("/api/agent/profiles");
+    for(const profile of data.profiles){
+      const card=document.createElement("article");card.className="agent-profile-card";
+      const head=document.createElement("strong");head.textContent=profile.name+" · "+profile.purpose;card.append(head);
+      const modelLabel=document.createElement("label");modelLabel.textContent="Локальная модель";
+      const model=document.createElement("select");model.id="agent-profile-"+profile.role+"-model";
+      model.add(new Option("Модель исполнителя по умолчанию",""));
+      for(const option of $("models").options){if(option.value)model.add(new Option(option.textContent,option.value));}
+      model.value=profile.model||"";
+      modelLabel.append(model);card.append(modelLabel);
+      const instructionLabel=document.createElement("label");instructionLabel.textContent="Инструкция специалиста";
+      const instructions=document.createElement("textarea");instructions.id="agent-profile-"+profile.role+"-instructions";
+      instructions.rows=3;instructions.maxLength=5000;instructions.value=profile.instructions;
+      instructionLabel.append(instructions);card.append(instructionLabel);
+      list.append(card);
+    }
+  }catch(e){const error=document.createElement("span");error.className="search-empty";error.textContent="Не удалось загрузить профили: "+e.message;list.append(error);}
+}
+$("agent-profiles-refresh").onclick=refreshAgentProfiles;
+$("agent-profiles-save").onclick=async()=>{
+  const button=$("agent-profiles-save");button.disabled=true;
+  try{
+    const data=await api("/api/agent/profiles");
+    const profiles=data.profiles.map(profile=>({
+      role:profile.role,
+      model:$("agent-profile-"+profile.role+"-model").value,
+      instructions:$("agent-profile-"+profile.role+"-instructions").value
+    }));
+    await api("/api/agent/profiles","PUT",{profiles});
+    $("agent-tasks-status").textContent="Профили специалистов сохранены.";
+    await refreshAgentProfiles();
+  }catch(e){$("agent-tasks-status").textContent=e.message;}
+  finally{button.disabled=false;}
+};
 const agentStepStatuses={pending:"Ожидает",in_progress:"В работе",completed:"Готово",blocked:"Блокер"};
 async function refreshAgentTasks(){
+  await refreshAgentProfiles();
   const critic=$("agent-critic-model");
   const selected=critic.value;
   critic.replaceChildren(new Option("Та же модель, что исполнитель",""));
