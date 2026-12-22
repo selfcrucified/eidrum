@@ -198,6 +198,11 @@ class Store:
     def _agent_task_dict(row):
         item = dict(row)
         item["steps"] = json.loads(item.get("steps") or "[]")
+        from .agents import select_agent_role
+        for step in item["steps"]:
+            # Old plans did not carry assignments. Derive a preview without a migration.
+            step.setdefault("assigned_role", "")
+            step["suggested_role"] = select_agent_role(step.get("title"))
         return item
 
     def get_agent_task(self, task_id):
@@ -256,7 +261,7 @@ class Store:
         for step in steps:
             if not isinstance(step, str) or not step.strip() or len(step) > 240:
                 raise ValueError("Каждый шаг должен быть непустой строкой до 240 символов")
-            normalized.append({"title": step.strip(), "status": "pending", "note": "", "agent_role": None, "agent_model": None})
+            normalized.append({"title": step.strip(), "status": "pending", "note": "", "agent_role": None, "agent_model": None, "assigned_role": ""})
         now = time.time()
         with self.connect() as db:
             cursor = db.execute(
@@ -266,7 +271,13 @@ class Store:
             task_id = cursor.lastrowid
         return self.get_agent_task(task_id)
 
-    def update_agent_task(self, task_id, status=None, step_index=None, step_status=None, note=None, agent_role=None, agent_model=None):
+    def update_agent_task(self, task_id, status=None, step_index=None, step_status=None, note=None, agent_role=None, agent_model=None, assigned_role=None):
+        from .agents import AGENTS
+        if assigned_role is not None:
+            if not isinstance(assigned_role, str) or (assigned_role and assigned_role not in AGENTS):
+                raise ValueError("Недопустимая роль специалиста")
+            if step_index is None:
+                raise ValueError("Для назначения специалиста укажи этап")
         allowed_status = {"planned", "active", "paused", "completed", "failed"}
         allowed_step = {"pending", "in_progress", "completed", "blocked"}
         with self.connect() as db:
@@ -281,15 +292,26 @@ class Store:
             if step_index is not None:
                 if not isinstance(step_index, int) or isinstance(step_index, bool) or not 0 <= step_index < len(item["steps"]):
                     raise ValueError("Индекс шага вне плана")
-                if step_status not in allowed_step:
+                step = item["steps"][step_index]
+                if step_status is not None:
+                    if step_status not in allowed_step:
+                        raise ValueError("Недопустимый статус шага")
+                    if step["status"] == "completed" and step_status != "completed":
+                        # Reopening invalidates the previous completion checkpoint.
+                        step.update(agent_role=None, agent_model=None, note="")
+                    step["status"] = step_status
+                elif assigned_role is None:
                     raise ValueError("Недопустимый статус шага")
-                item["steps"][step_index]["status"] = step_status
+                if assigned_role is not None:
+                    if step["status"] == "completed":
+                        raise ValueError("Сначала открой завершённый этап повторно")
+                    step["assigned_role"] = assigned_role
                 if note is not None:
-                    item["steps"][step_index]["note"] = note.strip()[:1000]
+                    step["note"] = note.strip()[:1000]
                 if agent_role is not None:
-                    item["steps"][step_index]["agent_role"] = str(agent_role)[:40]
+                    step["agent_role"] = str(agent_role)[:40]
                 if agent_model is not None:
-                    item["steps"][step_index]["agent_model"] = str(agent_model)[:200]
+                    step["agent_model"] = str(agent_model)[:200]
             elif note is not None:
                 item["notes"] = note.strip()[:4000]
             db.execute(

@@ -47,6 +47,14 @@ def select_agent_role(step_title):
             return role
     return "coordinator"
 
+def resolve_agent_role(step):
+    """Use a valid explicit assignment; otherwise route by the step title."""
+    role = step.get("assigned_role")
+    if isinstance(role, str) and role in AGENTS:
+        return role
+    return select_agent_role(step.get("title"))
+
+
 def agent_system_prompt(role, profile_instructions=None):
     agent = AGENTS.get(role, AGENTS["coordinator"])
     instructions = profile_instructions if isinstance(profile_instructions, str) and profile_instructions.strip() else agent["instructions"]

@@ -27,6 +27,7 @@
 - Added persistent editable specialist profiles with custom instructions and optional per-role Ollama model assignments.
 - Added a specialist profile editor to the task board and live status for the active specialist/model.
 - Added shared task context: each completed specialist checkpoint records its role/model and is passed as untrusted reference material to subsequent specialists.
+- Added user-selectable specialist assignments for individual task steps, automatic role previews, and visible execution identity/model on completed steps. Old task plans remain compatible.
 - Enforced the background runner’s tool allowlist at dispatch, blocked external edits and restore during task execution, and honored pauses between model and critic operations.
 - Fixed task-board run/continue controls for saved active plans with no running worker, and preserved line breaks when importing model-generated plans.
 - Hardened workspace creation and downloads against symbolic-link traversal.

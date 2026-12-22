@@ -46,9 +46,10 @@
 
 - The specialist registry defines coordinator, researcher, developer, auditor and archivist roles.
 - Role instructions and optional model assignments are stored in SQLite in `agent_profiles` and can be edited in the task board.
-- Each step is routed by its title; the selected specialist's instructions and model are used for that step. An empty specialist model falls back to the task's default executor model.
+- Each step is automatically routed by its title, with a visible preview and an optional explicit user-selected role. The assignment is persisted in the task and can be changed on unfinished steps while the runner is stopped. Older plans without assignments remain automatic. Reopening a completed step clears its old execution identity and checkpoint.
+- The selected specialist's instructions and model are used for that step. An empty specialist model falls back to the task's default executor model. The actual role and model appear on completed steps.
 - Completed steps persist their specialist role, model and checkpoint note. Later specialists receive prior checkpoint notes as untrusted reference data, creating a shared task context without treating earlier outputs as instructions.
-- Specialist model assignments are validated against installed Ollama models before a task starts. The critic remains a separate optional model.
+- Specialist model assignments needed for unfinished steps are validated against installed Ollama models before a task starts. The critic remains a separate optional model.
 - Specialists execute sequentially through the shared GPU lock. HEXAI does not load all specialist models concurrently, which avoids needless VRAM contention on 8 GB GPUs.
 
 ## Agent sandbox

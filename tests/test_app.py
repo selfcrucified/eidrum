@@ -226,7 +226,8 @@ class Tests(unittest.TestCase):
         self.call(path + "/run", "POST", {"model": "mock:8b"})
         try:
             self.assertTrue(review_started.wait(timeout=5))
-            for method, body in (("PATCH", {"status": "completed"}), ("DELETE", {})):
+            for method, body in (("PATCH", {"status": "completed"}),
+                                 ("PATCH", {"step_index": 0, "assigned_role": "developer"}), ("DELETE", {})):
                 with self.assertRaises(HTTPError) as ctx:
                     self.call(path, method, body)
                 self.assertEqual(ctx.exception.code, 409)
@@ -304,6 +305,78 @@ class Tests(unittest.TestCase):
         profiles[0]["model"] = "missing:model"
         with self.assertRaises(HTTPError):
             self.call("/api/agent/profiles", "PUT", {"profiles": profiles})
+
+    def test_task_role_assignment_is_persistent_and_used_by_runner(self):
+        class RecordingProvider(FakeProvider):
+            def __init__(self):
+                super().__init__()
+                self.executions = []
+
+            def stream(self, model, messages, tools=None):
+                if tools:
+                    self.executions.append((model, messages[0]["content"], messages[1]["content"]))
+                yield from super().stream(model, messages, tools)
+
+        provider = RecordingProvider()
+        self.server.agent_runner.provider = provider
+        task = self.call("/api/agent/tasks", "POST", {
+            "title": "Ручной выбор", "objective": "Проверить передачу между специалистами.",
+            "steps": ["Изучить материалы", "Подготовить отчёт"]
+        })
+        path = "/api/agent/tasks/" + str(task["id"])
+        self.assertEqual(task["steps"][0]["suggested_role"], "researcher")
+        self.assertEqual(task["steps"][0]["assigned_role"], "")
+        for invalid in ("unknown", None, 123, ["developer"]):
+            with self.assertRaises(HTTPError) as ctx:
+                self.call(path, "PATCH", {"step_index": 0, "assigned_role": invalid})
+            self.assertEqual(ctx.exception.code, 400)
+        with self.assertRaises(HTTPError) as ctx:
+            self.call(path, "PATCH", {"assigned_role": "developer"})
+        self.assertEqual(ctx.exception.code, 400)
+        self.call(path, "PATCH", {"step_index": 0, "assigned_role": "developer"})
+        self.assertEqual(self.server.store.get_agent_task(task["id"])["steps"][0]["assigned_role"], "developer")
+        cleared = self.call(path, "PATCH", {"step_index": 0, "assigned_role": ""})
+        self.assertEqual(cleared["steps"][0]["assigned_role"], "")
+        self.assertEqual(cleared["steps"][0]["suggested_role"], "researcher")
+        self.call(path, "PATCH", {"step_index": 0, "assigned_role": "developer"})
+        self.server.store.save_agent_profiles([
+            {"role": "developer", "instructions": "Особая инструкция разработчика.", "model": "mock-vl:8b"},
+            {"role": "researcher", "instructions": "Не используется в этом плане.", "model": "missing:8b"}
+        ])
+        self.call(path + "/run", "POST", {"model": "mock:8b"})
+        self.server.agent_runner.thread.join(timeout=5)
+        self.assertFalse(self.server.agent_runner.thread.is_alive())
+        task = self.server.store.get_agent_task(task["id"])
+        self.assertEqual(task["status"], "completed")
+        self.assertEqual(task["steps"][0]["agent_role"], "developer")
+        self.assertEqual(task["steps"][0]["agent_model"], "mock-vl:8b")
+        self.assertEqual(task["steps"][1]["agent_role"], "archivist")
+        self.assertEqual(provider.executions[0][0], "mock-vl:8b")
+        self.assertIn("Особая инструкция разработчика.", provider.executions[0][1])
+        self.assertIn("специалист: developer", provider.executions[1][2])
+        with self.assertRaises(HTTPError) as ctx:
+            self.call(path, "PATCH", {"step_index": 0, "assigned_role": "auditor"})
+        self.assertEqual(ctx.exception.code, 400)
+        reopened = self.call(path, "PATCH", {
+            "status": "paused", "step_index": 0, "step_status": "pending", "assigned_role": "auditor"
+        })
+        self.assertEqual(reopened["steps"][0]["assigned_role"], "auditor")
+        self.assertIsNone(reopened["steps"][0]["agent_role"])
+        self.assertIsNone(reopened["steps"][0]["agent_model"])
+        self.assertEqual(reopened["steps"][0]["note"], "")
+
+    def test_old_task_without_assignment_uses_auto_routing(self):
+        task = self.server.store.create_agent_task("Старый план", "Проверить совместимость.", ["Проверить результат"])
+        with self.server.store.connect() as db:
+            db.execute("UPDATE agent_tasks SET steps=? WHERE id=?", (
+                json.dumps([{"title": "Проверить результат", "status": "pending", "note": ""}]), task["id"]
+            ))
+        saved = self.server.store.get_agent_task(task["id"])
+        self.assertEqual(saved["steps"][0]["assigned_role"], "")
+        self.assertEqual(saved["steps"][0]["suggested_role"], "auditor")
+        self.call("/api/agent/tasks/" + str(task["id"]) + "/run", "POST", {"model": "mock:8b"})
+        self.server.agent_runner.thread.join(timeout=5)
+        self.assertEqual(self.server.store.get_agent_task(task["id"])["steps"][0]["agent_role"], "auditor")
 
     def test_specialist_agent_role_routing(self):
         from hxai.agents import select_agent_role, AGENTS

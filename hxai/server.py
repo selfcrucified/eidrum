@@ -575,6 +575,9 @@ class Handler(BaseHTTPRequestHandler):
                 step_index = data.get("step_index")
                 step_status = data.get("step_status")
                 note = data.get("note")
+                assigned_role = data.get("assigned_role")
+                if "assigned_role" in data and not isinstance(assigned_role, str):
+                    raise RequestError(400, "Некорректная роль специалиста")
                 if status is not None and not isinstance(status, str):
                     raise RequestError(400, "Некорректный статус задачи")
                 if step_index is not None and (not isinstance(step_index, int) or isinstance(step_index, bool)):
@@ -585,7 +588,9 @@ class Handler(BaseHTTPRequestHandler):
                     raise RequestError(400, "Некорректная заметка")
                 try:
                     with self.server.agent_runner.external_edit(task_id):
-                        updated = self.server.store.update_agent_task(task_id, status, step_index, step_status, note)
+                        updated = self.server.store.update_agent_task(
+                            task_id, status, step_index, step_status, note, assigned_role=assigned_role
+                        )
                     self.json(updated)
                 except RuntimeError as exc:
                     raise RequestError(409, str(exc))

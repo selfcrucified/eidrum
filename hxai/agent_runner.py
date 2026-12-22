@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .agent_tools import AGENT_TOOL_DEFINITIONS, execute_agent_tool
-from .agents import select_agent_role, agent_system_prompt, AGENTS
+from .agents import resolve_agent_role, agent_system_prompt, AGENTS
 
 RUNNER_TOOL_DEFINITIONS = [
     item for item in AGENT_TOOL_DEFINITIONS
@@ -67,8 +67,9 @@ class AgentTaskRunner:
             if critic_model not in installed:
                 raise ValueError("Модель проверяющего не установлена")
             profiles = self.store.list_agent_profiles()
+            required_roles = {resolve_agent_role(step) for step in task["steps"] if step["status"] != "completed"}
             for profile in profiles:
-                if profile["model"] and profile["model"] not in installed:
+                if profile["role"] in required_roles and profile["model"] and profile["model"] not in installed:
                     raise ValueError("Модель профиля не установлена: " + profile["model"])
             self.store.update_agent_task(task_id, status="active", note="Исполнение запущено.")
             self.pause_event.clear()
@@ -230,7 +231,7 @@ class AgentTaskRunner:
                                              step_status="in_progress",
                                              note="Исполнение этапа запущено.")
                 task = self.store.get_agent_task(task_id)
-                role = select_agent_role(step["title"])
+                role = resolve_agent_role(step)
                 profile = profiles.get(role, {})
                 agent_model = profile.get("model") or model
                 handoff_context = "\n".join(

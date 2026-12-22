@@ -339,44 +339,6 @@ async function renderMemory(){
 
 const agentTaskStatuses={planned:"План",active:"В работе",paused:"На паузе",completed:"Завершена",failed:"Ошибка"};
 const agentRoleLabels={coordinator:"Координатор",researcher:"Исследователь",developer:"Разработчик",auditor:"Аудитор",archivist:"Архивариус"};
-async function refreshAgentProfiles(){
-  const list=$("agent-profiles-list");if(!list)return;
-  list.replaceChildren();
-  try{
-    const data=await api("/api/agent/profiles");
-    for(const profile of data.profiles){
-      const card=document.createElement("article");card.className="agent-profile-card";
-      const head=document.createElement("strong");head.textContent=profile.name+" · "+profile.purpose;card.append(head);
-      const modelLabel=document.createElement("label");modelLabel.textContent="Локальная модель";
-      const model=document.createElement("select");model.id="agent-profile-"+profile.role+"-model";
-      model.add(new Option("Модель исполнителя по умолчанию",""));
-      for(const option of $("models").options){if(option.value)model.add(new Option(option.textContent,option.value));}
-      model.value=profile.model||"";
-      modelLabel.append(model);card.append(modelLabel);
-      const instructionLabel=document.createElement("label");instructionLabel.textContent="Инструкция специалиста";
-      const instructions=document.createElement("textarea");instructions.id="agent-profile-"+profile.role+"-instructions";
-      instructions.rows=3;instructions.maxLength=5000;instructions.value=profile.instructions;
-      instructionLabel.append(instructions);card.append(instructionLabel);
-      list.append(card);
-    }
-  }catch(e){const error=document.createElement("span");error.className="search-empty";error.textContent="Не удалось загрузить профили: "+e.message;list.append(error);}
-}
-$("agent-profiles-refresh").onclick=refreshAgentProfiles;
-$("agent-profiles-save").onclick=async()=>{
-  const button=$("agent-profiles-save");button.disabled=true;
-  try{
-    const data=await api("/api/agent/profiles");
-    const profiles=data.profiles.map(profile=>({
-      role:profile.role,
-      model:$("agent-profile-"+profile.role+"-model").value,
-      instructions:$("agent-profile-"+profile.role+"-instructions").value
-    }));
-    await api("/api/agent/profiles","PUT",{profiles});
-    $("agent-tasks-status").textContent="Профили специалистов сохранены.";
-    await refreshAgentProfiles();
-  }catch(e){$("agent-tasks-status").textContent=e.message;}
-  finally{button.disabled=false;}
-};
 const agentStepStatuses={pending:"Ожидает",in_progress:"В работе",completed:"Готово",blocked:"Блокер"};
 async function refreshAgentProfiles(){
   const list=$("agent-profiles-list");list.replaceChildren();
@@ -389,7 +351,9 @@ async function refreshAgentProfiles(){
       const model=document.createElement("select");model.className="agent-profile-model";
       model.add(new Option("Модель исполнителя по умолчанию",""));
       for(const option of $("models").options){if(option.value)model.add(new Option(option.textContent,option.value));}
-      model.value=[...model.options].some(option=>option.value===profile.model)?profile.model:"";
+      if(profile.model&&![...model.options].some(option=>option.value===profile.model))
+        model.add(new Option(profile.model+" (не установлена)",profile.model));
+      model.value=profile.model||"";
       modelLabel.append(model);card.append(modelLabel);
       const instructionLabel=document.createElement("label");instructionLabel.textContent="Инструкция специалиста";
       const instructions=document.createElement("textarea");instructions.className="agent-profile-instructions";
@@ -417,7 +381,6 @@ $("agent-profiles-refresh").onclick=refreshAgentProfiles;
 $("agent-profiles-save").onclick=saveAgentProfiles;
 
 async function refreshAgentTasks(){
-  await refreshAgentProfiles();
   const critic=$("agent-critic-model");
   const selected=critic.value;
   critic.replaceChildren(new Option("Та же модель, что исполнитель",""));
@@ -456,6 +419,32 @@ async function refreshAgentTasks(){
           catch(e){$("agent-tasks-status").textContent=e.message;}
         };
         row.append(label,button);steps.append(row);
+        if(step.status==="completed"){
+          const completedBy=document.createElement("p");completedBy.className="agent-step-meta";
+          completedBy.textContent=step.agent_role
+            ? "Выполнил: "+(agentRoleLabels[step.agent_role]||step.agent_role)+(step.agent_model?" · "+step.agent_model:"")
+            : "Отмечено вручную";
+          steps.append(completedBy);
+        }else{
+          const roleLabel=document.createElement("label");roleLabel.className="agent-step-role";
+          roleLabel.append("Специалист");
+          const role=document.createElement("select");
+          role.setAttribute("aria-label","Специалист этапа "+(index+1));
+          const automatic=agentRoleLabels[step.suggested_role]||"Координатор";
+          role.add(new Option("Авто · "+automatic,""));
+          for(const [key,name] of Object.entries(agentRoleLabels))role.add(new Option(name,key));
+          role.value=step.assigned_role||"";
+          const previousRole=role.value;
+          role.disabled=executing;
+          role.onchange=async()=>{
+            role.disabled=true;
+            try{
+              await api("/api/agent/tasks/"+task.id,"PATCH",{step_index:index,assigned_role:role.value});
+              await refreshAgentTasks();
+            }catch(e){role.value=previousRole;role.disabled=false;$("agent-tasks-status").textContent=e.message;}
+          };
+          roleLabel.append(role);steps.append(roleLabel);
+        }
         if(step.note){const note=document.createElement("p");note.className="agent-task-note";note.textContent=step.note;steps.append(note);}
       });
       card.append(steps);
