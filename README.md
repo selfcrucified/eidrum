@@ -80,4 +80,4 @@ node --check hxai/web/app.js
 - PDF text extraction does not perform OCR on scanned pages.
 - DOCX extraction reads document text, not complex layout, comments or embedded objects.
 - No cloud services or remote inference providers are implemented.
-- Agent mode is intentionally read-only; file writes, shell commands and system changes are not exposed to model-generated tool calls.
+- Agent mode has narrowly scoped write access only for creating new MD/TXT/JSON/CSV files in the isolated workspace. It cannot overwrite or delete files, modify source code, execute shell commands or change system settings.
