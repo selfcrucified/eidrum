@@ -42,6 +42,14 @@
 - Specialists currently hand off sequentially inside one task worker. They share the same local inference slot and can use a separately selected critic model for quality review.
 - This is role-based multi-agent orchestration, not concurrent model loading or independent long-running agent processes. Sequential scheduling avoids competing for the 8 GB GPU memory budget.
 
+## Specialist agent profiles
+
+- The specialist registry defines coordinator, researcher, developer, auditor and archivist roles.
+- Role instructions and optional model assignments are stored in SQLite in `agent_profiles` and can be edited in the task board.
+- Each step is routed by its title; the selected specialist's instructions and model are used for that step. An empty specialist model falls back to the task's default executor model.
+- Specialist model assignments are validated against installed Ollama models before a task starts. The critic remains a separate optional model.
+- Specialists execute sequentially through the shared GPU lock. HEXAI does not load all specialist models concurrently, which avoids needless VRAM contention on 8 GB GPUs.
+
 ## Agent sandbox
 
 The tool set is read-only except for one narrowly scoped create-only workspace operation:
