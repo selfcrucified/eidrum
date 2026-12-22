@@ -57,6 +57,12 @@
       <p class="memory-help">Планы сохраняются локально. Исполнитель и проверяющий могут работать на разных локальных моделях. Запуск выполняется вручную. Исполнитель проходит этапы по очереди, сохраняет контрольные точки и при нехватке RAM автоматически ставит работу на паузу.</p>
       <div class="tools-toolbar"><strong>Сохранённые задачи</strong><button id="agent-tasks-refresh" type="button" class="secondary">Обновить</button></div>
       <div id="agent-tasks-list" class="agent-tasks-list"><span class="search-empty">Загружаю…</span></div>
+      <section class="agent-profile-editor">
+        <div class="tools-toolbar"><strong>Профили специалистов</strong><button id="agent-profiles-refresh" type="button" class="secondary">Обновить</button></div>
+        <p class="memory-help">Для каждой роли можно задать отдельную локальную модель и собственную инструкцию. Пустая модель использует модель исполнителя по умолчанию. Все специалисты работают последовательно, без одновременной загрузки моделей.</p>
+        <div id="agent-profiles-list" class="agent-profiles-list"><span class="search-empty">Загружаю профили…</span></div>
+        <button id="agent-profiles-save" type="button" class="secondary">Сохранить профили</button>
+      </section>
       <section class="agent-task-create">
         <label for="agent-critic-model">Модель-проверяющий</label>
         <select id="agent-critic-model"><option value="">Та же модель, что исполнитель</option></select>
