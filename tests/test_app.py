@@ -117,13 +117,17 @@ class Tests(unittest.TestCase):
             "note": "Остановились перед добавлением проверок."
         })
         self.assertEqual(paused["status"], "paused")
-        listed = self.call("/api/agent/tasks")["tasks"]
+        request = Request(self.server.url + "/api/agent/tasks", headers={"X-HX-Token": self.token})
+        with urlopen(request, timeout=10) as response:
+            listed = json.loads(response.read())["tasks"]
         self.assertEqual(listed[0]["id"], task_id)
         self.assertEqual(listed[0]["steps"][1]["status"], "in_progress")
         resumed = self.call("/api/agent/tasks/" + str(task_id), "PATCH", {"status": "active"})
         self.assertEqual(resumed["status"], "active")
         self.call("/api/agent/tasks/" + str(task_id), "DELETE", {})
-        self.assertEqual(self.call("/api/agent/tasks")["tasks"], [])
+        request = Request(self.server.url + "/api/agent/tasks", headers={"X-HX-Token": self.token})
+        with urlopen(request, timeout=10) as response:
+            self.assertEqual(json.loads(response.read())["tasks"], [])
 
     def test_agent_task_api_requires_session_token(self):
         request = Request(self.server.url + "/api/agent/tasks",
