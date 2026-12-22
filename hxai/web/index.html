@@ -63,7 +63,7 @@
         <input id="agent-task-title" maxlength="120" placeholder="Например: Ревизия HEXAI">
         <label for="agent-task-objective">Цель</label>
         <textarea id="agent-task-objective" rows="2" maxlength="4000" placeholder="Что должно получиться в итоге"></textarea>
-        <label for="agent-task-steps">Этапы, каждый с новой строки</label>
+        <div class="agent-decompose-row"><label for="agent-task-steps">Этапы, каждый с новой строки</label><button id="agent-task-decompose" type="button" class="secondary">Разбить цель на этапы</button></div>
         <textarea id="agent-task-steps" rows="4" placeholder="Изучить текущее состояние&#10;Составить план изменений&#10;Внести изменения и проверить"></textarea>
         <button id="agent-task-create" type="button" class="primary">Сохранить план</button>
       </section>
