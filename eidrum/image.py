@@ -56,24 +56,41 @@ def ensure_server(root):
 
 
 def _unload_ollama_models():
+    """Release chat-model VRAM before ComfyUI starts; fail closed on uncertainty."""
     try:
-        running = json.loads(_request_ollama("/api/ps")).get("models", [])
-    except Exception:
-        return
+        running = json.loads(_request_ollama("/api/ps", timeout=5)).get("models", [])
+    except Exception as exc:
+        raise RuntimeError("\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u043e\u0432\u0435\u0440\u0438\u0442\u044c \u0437\u0430\u043d\u044f\u0442\u043e\u0441\u0442\u044c VRAM \u0432 Ollama; \u0433\u0435\u043d\u0435\u0440\u0430\u0446\u0438\u044f \u0438\u0437\u043e\u0431\u0440\u0430\u0436\u0435\u043d\u0438\u044f \u043e\u0441\u0442\u0430\u043d\u043e\u0432\u043b\u0435\u043d\u0430") from exc
     for model in running:
         name = model.get("name")
-        if name:
-            try:
-                _request_ollama("/api/generate", {"model": name, "prompt": "", "stream": False, "keep_alive": 0})
-            except Exception:
-                pass
+        if not name:
+            continue
+        try:
+            _request_ollama("/api/generate", {
+                "model": name, "prompt": "", "stream": False, "keep_alive": 0
+            }, timeout=60)
+        except Exception as exc:
+            raise RuntimeError("\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0432\u044b\u0433\u0440\u0443\u0437\u0438\u0442\u044c \u043c\u043e\u0434\u0435\u043b\u044c Ollama \u0438\u0437 VRAM: " + name) from exc
+
+    deadline = time.monotonic() + 10
+    while True:
+        try:
+            remaining = json.loads(_request_ollama("/api/ps", timeout=5)).get("models", [])
+        except Exception as exc:
+            raise RuntimeError("\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u043e\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u044c \u043e\u0441\u0432\u043e\u0431\u043e\u0436\u0434\u0435\u043d\u0438\u0435 VRAM \u0432 Ollama") from exc
+        if not remaining:
+            return
+        if time.monotonic() >= deadline:
+            names = ", ".join(item.get("name", "unknown") for item in remaining)
+            raise RuntimeError("\u041c\u043e\u0434\u0435\u043b\u0438 Ollama \u0432\u0441\u0451 \u0435\u0449\u0451 \u0437\u0430\u043d\u0438\u043c\u0430\u044e\u0442 VRAM; \u0437\u0430\u043f\u0443\u0441\u043a ComfyUI \u043e\u0442\u043c\u0435\u043d\u0451\u043d: " + names)
+        time.sleep(0.25)
 
 
-def _request_ollama(path, payload=None):
+def _request_ollama(path, payload=None, timeout=60):
     data = None if payload is None else json.dumps(payload).encode("utf-8")
     request = urllib.request.Request("http://127.0.0.1:11434" + path, data=data,
                                     headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=60) as response:
+    with urllib.request.urlopen(request, timeout=timeout) as response:
         return response.read()
 
 
