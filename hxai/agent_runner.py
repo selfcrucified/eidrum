@@ -26,15 +26,17 @@ class AgentTaskRunner:
         self.pause_event = threading.Event()
         self.task_id = None
         self.model = None
+        self.critic_model = None
 
     def snapshot(self):
         with self.guard:
             running = bool(self.thread and self.thread.is_alive())
             return {"running": running, "task_id": self.task_id if running else None,
                     "model": self.model if running else None,
+                    "critic_model": self.critic_model if running else None,
                     "pause_requested": self.pause_event.is_set() if running else False}
 
-    def start(self, task_id, model):
+    def start(self, task_id, model, critic_model=None):
         with self.guard:
             if self.thread and self.thread.is_alive():
                 raise RuntimeError("Другой агент уже выполняет задачу")
@@ -45,14 +47,18 @@ class AgentTaskRunner:
                 raise ValueError("Выбери локальную модель")
             if model not in self.provider.models():
                 raise ValueError("Выбранная модель не установлена")
+            critic_model = critic_model or model
+            if critic_model not in self.provider.models():
+                raise ValueError("Модель проверяющего не установлена")
             self.pause_event.clear()
             self.task_id = task_id
             self.model = model
+            self.critic_model = critic_model
             self.store.update_agent_task(task_id, status="active", note="Исполнение запущено.")
-            self.thread = threading.Thread(target=self._run, args=(task_id, model),
+            self.thread = threading.Thread(target=self._run, args=(task_id, model, critic_model),
                                            name=f"hexai-agent-{task_id}", daemon=True)
             self.thread.start()
-            return {"running": True, "task_id": task_id, "model": model, "pause_requested": False}
+            return {"running": True, "task_id": task_id, "model": model, "critic_model": critic_model, "pause_requested": False}
 
     def pause(self, task_id):
         with self.guard:
@@ -186,7 +192,7 @@ class AgentTaskRunner:
             reason = "Проверяющий не указал причину."
         return verdict["verdict"], reason[:700]
 
-    def _run(self, task_id, model):
+    def _run(self, task_id, model, critic_model):
         try:
             task = self.store.get_agent_task(task_id)
             for index, step in enumerate(task["steps"]):
@@ -206,7 +212,7 @@ class AgentTaskRunner:
                                                  step_index=index, step_status="pending",
                                                  note=error)
                     return
-                verdict, reason = self._review_step(task, index, result, model)
+                verdict, reason = self._review_step(task, index, result, critic_model)
                 if verdict == "retry":
                     result, error = self._run_step(task, index, model, correction=reason)
                     if error:
@@ -235,4 +241,5 @@ class AgentTaskRunner:
             with self.guard:
                 self.task_id = None
                 self.model = None
+                self.critic_model = None
                 self.pause_event.clear()
