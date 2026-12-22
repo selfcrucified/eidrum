@@ -1,5 +1,3 @@
-[Reading 119 lines from start (total: 119 lines, 0 remaining)]
-
 """Offline smoke test: simulates Ollama over localhost. No real model required."""
 import json
 import tempfile
@@ -119,5 +117,3 @@ class TestBenchmark(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-[executed on device: Dude (017d8407-7354-481f-a185-f732abc610b9)]

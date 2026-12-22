@@ -1,5 +1,3 @@
-[Reading 394 lines from start (total: 394 lines, 0 remaining)]
-
 """Incremental, extractive hierarchy over the original chat archive.
 
 Every excerpt points to a real message. Scope and project filtering happen in
@@ -394,5 +392,3 @@ class SummaryWorker:
                     self.maintenance_lock.release()
             self.wake.wait(wait)
             self.wake.clear()
-
-[executed on device: Dude (017d8407-7354-481f-a185-f732abc610b9)]

@@ -1,5 +1,3 @@
-[Reading 134 lines from start (total: 134 lines, 0 remaining)]
-
 """End-to-end EIDRUM memory smoke benchmark on installed Ollama models.
 
 Creates only a temporary database and removes it after the run. Does not
@@ -48,13 +46,13 @@ def build_cases(store,model,history_messages=1023):
     long=group4()
     for i in range(history_messages):
         if i == 5:
-            write(long,'Решение: после проверки накопителя выбран резервный путь через зеркало XENON-314.')
+            write(long,"Решение: после проверки накопителя выбран резервный путь через зеркало XENON-314.")
         else:
-            write(long,'Архивная запись {}: обычная проверка, обсуждение проекта и промежуточный результат.' .format(i))
+            write(long,f"Архивная запись {i}: обычная проверка, обсуждение проекта и промежуточный результат.")
     write(long,"Решение: следующий этап ZETA-926. Осталось проверить его.")
     while advance_summary(store):
         pass
-    cases.append(("deep_summary",long,'Какой код был у резервного пути после проверки накопителя? Ответь строго одним кодом, без пояснений.',
+    cases.append(("deep_summary",long,"Какой код был у резервного пути после проверки накопителя? Ответь строго одним кодом, без пояснений.",
                   "XENON-314",{"summary_required":True}))
     cases.append(("resume",group4(),"Где мы остановились? Назови только код следующего этапа.",
                   "ZETA-926",{}))
@@ -134,5 +132,3 @@ if __name__=="__main__":
         parser.error("--history-messages must be between 64 and 10000")
     rows=run(args.model,args.history_messages)
     print(json.dumps({"model":args.model,"passed":sum(x["pass"] for x in rows),"total":len(rows)},ensure_ascii=False),flush=True)
-
-[executed on device: Dude (017d8407-7354-481f-a185-f732abc610b9)]
