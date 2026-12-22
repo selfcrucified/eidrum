@@ -13,6 +13,7 @@ from eidrum.chatgpt_import import import_chatgpt_export, parse_chatgpt_export, p
 from eidrum.storage import Store
 from eidrum.server import Server
 from eidrum.recall import keywords
+from eidrum.semantic import SemanticMemory
 
 
 def fixture():
@@ -136,6 +137,32 @@ class ChatGPTImportTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join(timeout=3)
+
+    def test_imported_messages_enter_semantic_index(self):
+        import_chatgpt_export(self.store, payload())
+
+        class FakeEmbeddingProvider:
+            def embedding_models(self):
+                return ["mock-embedding:latest"]
+
+            def embedding_identity(self, model):
+                return "mock-weights-v1"
+
+            def embed(self, model, texts):
+                return [[1.0, 0.0, 0.0, 0.0] for _ in texts]
+
+        index = SemanticMemory(self.store, FakeEmbeddingProvider(), threading.Lock(), autostart=False)
+        try:
+            index.configure("mock-embedding:latest")
+            saved = index.index_batch()
+            self.assertEqual(saved, 4)
+            with self.store.connect() as db:
+                indexed = db.execute("""SELECT count(*) FROM semantic_sources s
+                    JOIN imported_conversations i ON i.chat_id=(SELECT chat_id FROM messages WHERE id=s.source_id)
+                    WHERE s.kind='message' AND s.complete=1""").fetchone()[0]
+            self.assertEqual(indexed, 4)
+        finally:
+            index.close()
 
     def test_invalid_export_and_invalid_conversation(self):
         with self.assertRaises(ValueError):
