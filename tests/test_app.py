@@ -240,6 +240,18 @@ class Tests(unittest.TestCase):
             urlopen(request, timeout=10)
         self.assertEqual(ctx.exception.code, 400)
 
+    def test_agent_profiles_api_persists_custom_instructions_and_model(self):
+        data = self.call("/api/agent/profiles")
+        self.assertEqual(len(data["profiles"]), 5)
+        profiles = data["profiles"]
+        researcher = next(item for item in profiles if item["role"] == "researcher")
+        researcher["instructions"] = "Проверяй каждый источник и отделяй факты от гипотез."
+        researcher["model"] = "mock:8b"
+        saved = self.call("/api/agent/profiles", "PUT", {"profiles": profiles})
+        updated = next(item for item in saved["profiles"] if item["role"] == "researcher")
+        self.assertEqual(updated["instructions"], researcher["instructions"])
+        self.assertEqual(updated["model"], "mock:8b")
+
     def test_agent_task_api_requires_session_token(self):
         request = Request(self.server.url + "/api/agent/tasks",
                           headers={"Origin": self.server.url})
