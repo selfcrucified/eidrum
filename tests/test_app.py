@@ -196,6 +196,19 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.server.provider.execution_calls, 2)
         self.assertEqual(self.server.provider.review_calls, 2)
 
+    def test_agent_task_checkpoints_keep_specialist_handoff_metadata(self):
+        task = self.server.store.create_agent_task(
+            "Передача контекста", "Проверить передачу результата.", ["Изучить материалы", "Подготовить отчёт"]
+        )
+        self.server.store.update_agent_task(
+            task["id"], step_index=0, step_status="completed",
+            note="Найдены три релевантных файла.", agent_role="researcher", agent_model="mock:8b"
+        )
+        saved = self.server.store.get_agent_task(task["id"])
+        self.assertEqual(saved["steps"][0]["agent_role"], "researcher")
+        self.assertEqual(saved["steps"][0]["agent_model"], "mock:8b")
+        self.assertIn("три релевантных файла", saved["steps"][0]["note"])
+
     def test_agent_specialist_profiles_persist_and_validate_models(self):
         profiles = self.server.store.list_agent_profiles()
         self.assertEqual(len(profiles), 5)
