@@ -26,6 +26,7 @@ from .provider import OllamaProvider
 from .storage import Store, DEFAULT_PERSONA, AGENT_EVENT_SCHEMA
 from .agent_runner import AgentTaskRunner
 from .chatgpt_import import preview_chatgpt_export, import_chatgpt_export
+from .curator import curate as curate_memory
 from .brand import voice_model_path
 from .semantic import SemanticMemory, migrate_semantic_schema, hybrid_records
 from .projects import UNSET, migrate_project_schema, project_context, workspace_for_project
@@ -1165,6 +1166,57 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError as exc:
                     raise RequestError(400, str(exc))
             self.json(self.server.semantic.status())
+            return
+        if path == "/api/memory/curate" and method == "POST":
+            if self.headers.get("X-Eidrum-Token") != self.server.token:
+                raise RequestError(403, "\u0414\u043e\u0441\u0442\u0443\u043f \u043d\u0435 \u0430\u0432\u0442\u043e\u0440\u0438\u0437\u043e\u0432\u0430\u043d")
+            data = self.body()
+            chat_id = self.text(data, "chat_id", limit=64).strip()
+            if not re.fullmatch(r"[a-f0-9]{32}", chat_id):
+                raise RequestError(400, "\u041d\u0435\u043a\u043e\u0440\u0440\u0435\u043a\u0442\u043d\u044b\u0439 ID \u0447\u0430\u0442\u0430")
+            self.server.acquire(chat_id)
+            locked = False
+            try:
+                if not self.server.gpu_lock.acquire(blocking=False):
+                    raise RequestError(409, "\u041b\u043e\u043a\u0430\u043b\u044c\u043d\u0430\u044f \u043c\u043e\u0434\u0435\u043b\u044c \u0437\u0430\u043d\u044f\u0442\u0430. \u041f\u043e\u043f\u0440\u043e\u0431\u0443\u0439 \u043f\u043e\u0437\u0436\u0435.")
+                locked = True
+                try:
+                    chat = self.server.store.get(chat_id, include_messages=False)
+                except KeyError:
+                    raise RequestError(404, "\u0427\u0430\u0442 \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d")
+                if chat.get("memory_mode") == "off":
+                    raise RequestError(409, "\u041f\u0430\u043c\u044f\u0442\u044c \u0434\u043b\u044f \u044d\u0442\u043e\u0433\u043e \u043f\u0435\u0440\u0441\u043e\u043d\u0430\u0436\u0430 \u043e\u0442\u043a\u043b\u044e\u0447\u0435\u043d\u0430.")
+                model = chat.get("model", "")
+                if model not in self.server.provider.models():
+                    raise RequestError(400, "\u041b\u043e\u043a\u0430\u043b\u044c\u043d\u0430\u044f \u043c\u043e\u0434\u0435\u043b\u044c \u044d\u0442\u043e\u0433\u043e \u0447\u0430\u0442\u0430 \u043d\u0435 \u0443\u0441\u0442\u0430\u043d\u043e\u0432\u043b\u0435\u043d\u0430.")
+                with self.server.store.connect() as db:
+                    rows = [dict(row) for row in db.execute(
+                        "SELECT id,role,content FROM messages WHERE chat_id=? AND role IN ('user','assistant') "
+                        "ORDER BY id DESC LIMIT 48", (chat_id,))]
+                rows.reverse()
+                if not any(row["role"] == "user" for row in rows):
+                    raise RequestError(400, "\u0412 \u0447\u0430\u0442\u0435 \u043d\u0435\u0442 \u0441\u043e\u043e\u0431\u0449\u0435\u043d\u0438\u0439 \u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b\u044f \u0434\u043b\u044f \u0430\u043d\u0430\u043b\u0438\u0437\u0430.")
+                try:
+                    candidates = curate_memory(self.server.provider, model, rows)
+                except (ValueError, RuntimeError, OSError) as exc:
+                    raise RequestError(502, "\u041e\u0448\u0438\u0431\u043a\u0430 \u0430\u043d\u0430\u043b\u0438\u0437\u0430 \u043f\u0430\u043c\u044f\u0442\u0438: " + str(exc)[:300])
+                persona_id, persona_name = self.server.store.memory_write_scope(chat)
+                added = 0
+                for item in candidates:
+                    saved = self.server.store.suggest_memory(
+                        item["content"], item["category"], chat_id, persona_id, persona_name,
+                        item["fact_key"], chat.get("project_id"),
+                        source_message_id=item["source_message_id"], evidence_quote=item["evidence_quote"],
+                        confidence=item["confidence"], origin=item["origin"])
+                    added += bool(saved)
+                if added:
+                    self.server.semantic.notify()
+                self.json({"model": model, "candidates": len(candidates), "added": added,
+                           "duplicates": len(candidates)-added})
+            finally:
+                if locked:
+                    self.server.gpu_lock.release()
+                self.server.release(chat_id)
             return
         if path == "/api/memory" and method == "GET":
             if self.headers.get("X-Eidrum-Token") != self.server.token:

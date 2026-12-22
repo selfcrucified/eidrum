@@ -203,6 +203,17 @@ class Store:
             if "persona_name" not in columns:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN persona_name TEXT NOT NULL DEFAULT ''")
             db.execute(f"CREATE INDEX IF NOT EXISTS {table}_persona ON {table}(persona_id,id)")
+        suggestion_columns = {row["name"] for row in db.execute("PRAGMA table_info(memory_suggestions)")}
+        for name, declaration in (("source_message_id", "INTEGER"), ("evidence_quote", "TEXT NOT NULL DEFAULT ''"),
+                                  ("confidence", "REAL NOT NULL DEFAULT 0"), ("origin", "TEXT NOT NULL DEFAULT 'heuristic'")):
+            if name not in suggestion_columns:
+                db.execute(f"ALTER TABLE memory_suggestions ADD COLUMN {name} {declaration}")
+        db.execute("""CREATE TABLE IF NOT EXISTS memory_evidence (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            memory_id INTEGER NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+            source_chat TEXT, source_message_id INTEGER, evidence_quote TEXT NOT NULL DEFAULT '',
+            confidence REAL NOT NULL DEFAULT 0, origin TEXT NOT NULL DEFAULT 'manual', created REAL NOT NULL)""")
+        db.execute("CREATE INDEX IF NOT EXISTS memory_evidence_memory ON memory_evidence(memory_id,id DESC)")
 
     @staticmethod
     def migrate_recall_schema(db, had_memory_modes=True):
@@ -928,10 +939,11 @@ class Store:
 
     def list_memories(self):
         with self.connect() as db:
-            return [dict(row) for row in db.execute(
-                """SELECT m.*, (SELECT count(*) FROM memory_revisions r WHERE r.memory_id=m.id) AS revision_count
-                   FROM memories m ORDER BY m.retired_at IS NOT NULL,m.updated DESC,m.id DESC"""
-            )]
+            return [dict(row) for row in db.execute("""SELECT m.*,
+                (SELECT count(*) FROM memory_revisions r WHERE r.memory_id=m.id) AS revision_count,
+                (SELECT e.evidence_quote FROM memory_evidence e WHERE e.memory_id=m.id ORDER BY e.id DESC LIMIT 1) AS evidence_quote,
+                (SELECT e.source_message_id FROM memory_evidence e WHERE e.memory_id=m.id ORDER BY e.id DESC LIMIT 1) AS source_message_id
+                FROM memories m ORDER BY m.retired_at IS NOT NULL,m.updated DESC,m.id DESC""")]
 
     @staticmethod
     def _memory_read_scope(chat, alias=""):
@@ -1093,12 +1105,20 @@ class Store:
         return db.execute("SELECT * FROM memories WHERE persona_id IS ? AND project_id IS ? AND fact_key=? AND retired_at IS NULL",
                           (persona_id, project_id, key)).fetchone()
 
-    def suggest_memory(self, content, category="Общее", source_chat=None, persona_id=None, persona_name="", fact_key="", project_id=None):
+    def suggest_memory(self, content, category="\u041e\u0431\u0449\u0435\u0435", source_chat=None, persona_id=None,
+                       persona_name="", fact_key="", project_id=None, source_message_id=None,
+                       evidence_quote="", confidence=0, origin="heuristic"):
         from .timeline import normalize_key
         content = " ".join(content.split()).strip()[:500]
         key = normalize_key(fact_key)
         if not content:
             return None
+        if source_message_id is not None and (type(source_message_id) is not int or source_message_id < 1):
+            raise ValueError("Invalid source message ID")
+        if not isinstance(evidence_quote, str) or len(evidence_quote) > 500:
+            raise ValueError("Invalid evidence quote")
+        if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
+            raise ValueError("Invalid memory confidence")
         normalized = content.casefold()
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -1112,10 +1132,12 @@ class Store:
                 return None
             target = self._active_key(db, persona_id, key, project_id)
             cursor = db.execute("""INSERT INTO memory_suggestions(content,category,source_chat,created,persona_id,persona_name,
-                             fact_key,target_id,target_version,project_id) VALUES(?,?,?,?,?,?,?,?,?,?)""",
-                (content, category.strip() or "Общее", source_chat, time.time(), persona_id, persona_name, key,
-                 target["id"] if target else None, target["version_no"] if target else None, project_id))
-            return dict(db.execute("SELECT * FROM memory_suggestions WHERE id=?", (cursor.lastrowid,)).fetchone())
+                fact_key,target_id,target_version,project_id,source_message_id,evidence_quote,confidence,origin)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (content,category.strip() or "\u041e\u0431\u0449\u0435\u0435",source_chat,time.time(),persona_id,persona_name,key,
+                 target["id"] if target else None,target["version_no"] if target else None,project_id,
+                 source_message_id,evidence_quote.strip(),float(confidence),str(origin)[:40]))
+            return dict(db.execute("SELECT * FROM memory_suggestions WHERE id=?",(cursor.lastrowid,)).fetchone())
 
     def _write_memory(self, db, content, category, persona_id, persona_name, key, source_chat, project_id=None):
         from .timeline import snapshot_version
@@ -1149,6 +1171,11 @@ class Store:
                 raise ValueError("Предложение устарело: актуальный факт уже изменился. Отклони и сформулируй новое.")
             memory_id = self._write_memory(db, row["content"],row["category"],row["persona_id"],row["persona_name"],
                                            row["fact_key"],row["source_chat"],row["project_id"])
+            if row["source_message_id"] is not None and row["evidence_quote"]:
+                db.execute("""INSERT INTO memory_evidence(memory_id,source_chat,source_message_id,evidence_quote,
+                    confidence,origin,created) VALUES(?,?,?,?,?,?,?)""",
+                    (memory_id,row["source_chat"],row["source_message_id"],row["evidence_quote"],
+                     row["confidence"],row["origin"],time.time()))
             db.execute("DELETE FROM memory_suggestions WHERE id=?", (suggestion_id,))
         return self.memory_history(memory_id)["current"]
 

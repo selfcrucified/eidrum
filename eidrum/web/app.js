@@ -509,6 +509,8 @@ async function renderMemory(preferredScope=null){
   const scope=select.value;
   const project=$("memory-project").value;
   $("memory-add").disabled=scope==="all"||project==="all";
+  $("memory-curate").disabled=!current||current.memory_mode==="off"||busy;
+  $("memory-curate").textContent="\u0420\u0430\u0437\u043e\u0431\u0440\u0430\u0442\u044c "+(current?"\u0442\u0435\u043a\u0443\u0449\u0438\u0439 \u0447\u0430\u0442":"\u0447\u0430\u0442")+" \u043d\u0430 \u043f\u0430\u043c\u044f\u0442\u044c";
   const matches=item=>(project==="all"||projectValue(item.project_id)===project)&&(scope==="all"||(scope==="shared"?item.persona_id==null:String(item.persona_id)===scope));
   const scopeName=item=>item.persona_id==null?"Общая":(names.get(item.persona_id)||item.persona_name||("Персонаж #"+item.persona_id));
   const state=$("memory-state").value;
@@ -524,6 +526,8 @@ async function renderMemory(preferredScope=null){
       const row=document.createElement("div");row.className="memory-item memory-suggestion";
       const category=document.createElement("span");category.className="memory-category";category.textContent=scopeName(item)+" · "+projectName(item.project_id)+" · "+item.category+(item.fact_key?" · "+item.fact_key:"");
       const content=document.createElement("p");content.textContent=item.content;
+      const evidence=document.createElement("p");evidence.className="memory-help";
+      if(item.evidence_quote)evidence.textContent="\u0418\u0441\u0442\u043e\u0447\u043d\u0438\u043a #"+item.source_message_id+": \""+item.evidence_quote+"\" ? "+Math.round((item.confidence||0)*100)+"%";
       const previous=document.createElement("p");previous.className="memory-help";
       if(item.stale)previous.textContent="Предложение устарело: факт уже изменился.";
       else if(item.previous_content)previous.textContent="Было: "+item.previous_content;
@@ -533,7 +537,7 @@ async function renderMemory(preferredScope=null){
       approve.onclick=async()=>{try{await api("/api/memory/suggestions/"+item.id,"POST",{});await renderMemory();memoryStatus("Сохранено: "+scopeName(item)+".");}catch(e){memoryStatus(e.message);}};
       const reject=document.createElement("button");reject.type="button";reject.className="memory-remove";reject.textContent="Не сохранять";
       reject.onclick=async()=>{try{await api("/api/memory/suggestions/"+item.id,"DELETE",{});await renderMemory();}catch(e){memoryStatus(e.message);}};
-      actions.append(approve,reject);row.append(category,previous,content,actions);suggestions.append(row);
+      actions.append(approve,reject);row.append(category,previous,content);if(evidence.textContent)row.append(evidence);row.append(actions);suggestions.append(row);
     }
   }
   const list=$("memory-list");list.replaceChildren();
@@ -579,9 +583,54 @@ async function renderMemory(preferredScope=null){
     };
     const remove=document.createElement("button");remove.type="button";remove.className="memory-remove";remove.textContent="Удалить";
     remove.onclick=async()=>{if(!confirm("Удалить факт и все его версии? Исходная переписка при этом останется."))return;try{await api("/api/memory/"+item.id,"DELETE",{});await renderMemory();}catch(e){memoryStatus(e.message);}};
-    actions.append(edit,history,retire,remove);row.append(category,content,period,actions,projectMoveControl(item,"/api/memory/"+item.id+"/project",memoryStatus,renderMemory,"Вся история версий также переместится."),versions);list.append(row);
+    actions.append(edit,history,retire,remove);row.append(category,content,period);
+    if(item.evidence_quote){const evidence=document.createElement("p");evidence.className="memory-help";evidence.textContent="\u0418\u0441\u0442\u043e\u0447\u043d\u0438\u043a #"+item.source_message_id+": \""+item.evidence_quote+"\"";row.append(evidence);}
+    row.append(actions,projectMoveControl(item,"/api/memory/"+item.id+"/project",memoryStatus,renderMemory,"Project facts can be moved between projects."),versions);list.append(row);
   }
 }
+
+
+$("memory-open").onclick=async()=>{
+  if(busy)return;
+  projectOptions($("memory-project"),{all:true});
+  $("memory-project").value=projectValue(activeProject());
+  $("memory-dialog").showModal();
+  try{await renderMemory();await refreshSemanticMemory();}catch(e){memoryStatus(e.message);}
+};
+$("memory-close").onclick=()=>$("memory-dialog").close();
+$("memory-project").onchange=()=>renderMemory().catch(e=>memoryStatus(e.message));
+$("memory-scope").onchange=()=>renderMemory().catch(e=>memoryStatus(e.message));
+$("memory-state").onchange=()=>renderMemory().catch(e=>memoryStatus(e.message));
+$("memory-curate").onclick=async()=>{
+  if(!current||busy)return;
+  const button=$("memory-curate");button.disabled=true;
+  memoryStatus("\u0410\u043d\u0430\u043b\u0438\u0437\u0443\u044e \u0434\u0438\u0430\u043b\u043e\u0433 \u043b\u043e\u043a\u0430\u043b\u044c\u043d\u043e\u0439 \u043c\u043e\u0434\u0435\u043b\u044c\u044e. \u041f\u0430\u043c\u044f\u0442\u044c \u043f\u043e\u043a\u0430 \u043d\u0435 \u0438\u0437\u043c\u0435\u043d\u044f\u0435\u0442\u0441\u044f...");
+  try{
+    const result=await api("/api/memory/curate","POST",{chat_id:current.id});
+    await renderMemory();
+    memoryStatus(`\u041c\u043e\u0434\u0435\u043b\u044c ${result.model}: \u043d\u0430\u0439\u0434\u0435\u043d\u043e ${result.candidates}, \u043d\u043e\u0432\u044b\u0445 \u043f\u0440\u0435\u0434\u043b\u043e\u0436\u0435\u043d\u0438\u0439 ${result.added}, \u0434\u0443\u0431\u043b\u0435\u0439 ${result.duplicates}. \u041d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u043e \u0431\u0435\u0437 \u0442\u0432\u043e\u0435\u0433\u043e \u043e\u0434\u043e\u0431\u0440\u0435\u043d\u0438\u044f.`);
+  }catch(e){memoryStatus(e.message);}
+  finally{button.disabled=!current||current.memory_mode==="off";}
+};
+async function refreshSemanticMemory(){
+  const select=$("semantic-model"),status=$("semantic-status");
+  try{
+    const data=await api("/api/memory/semantic?models=1");
+    const before=data.model||select.value;select.replaceChildren(new Option("\u041e\u0442\u043a\u043b\u044e\u0447\u0435\u043d\u043e", ""));
+    for(const model of data.models||[])select.add(new Option(model,model));
+    select.value=[...select.options].some(o=>o.value===before)?before:"";
+    $("semantic-install").hidden=(data.models||[]).length>0;
+    status.textContent=`\u0418\u043d\u0434\u0435\u043a\u0441: ${data.indexed}/${data.total}; \u0444\u0440\u0430\u0433\u043c\u0435\u043d\u0442\u043e\u0432: ${data.chunks}; ${data.error||""}`;
+  }catch(e){status.textContent=e.message;}
+}
+$("semantic-refresh").onclick=refreshSemanticMemory;
+$("semantic-save").onclick=async()=>{
+  const button=$("semantic-save");button.disabled=true;
+  try{const data=await api("/api/memory/semantic","POST",{model:$("semantic-model").value});
+    $("semantic-status").textContent=`\u041c\u043e\u0434\u0435\u043b\u044c: ${data.model||"\u0432\u044b\u043a\u043b\u044e\u0447\u0435\u043d"}; \u0438\u043d\u0434\u0435\u043a\u0441 ${data.indexed}/${data.total}.`;
+  }catch(e){$("semantic-status").textContent=e.message;}
+  finally{button.disabled=false;}
+};
 
 
 

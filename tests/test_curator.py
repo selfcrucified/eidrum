@@ -1,0 +1,129 @@
+import json
+import re
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from eidrum.curator import curate, transcript, validate_candidates
+from eidrum.provider import ModelProvider
+from eidrum.server import Server
+
+
+class CuratorProvider(ModelProvider):
+    def __init__(self, candidate=None):
+        self.candidate = candidate or {}
+        self.calls = 0
+        self.last_messages = None
+
+    def models(self):
+        return ["mock:8b"]
+
+    def stream(self, model, messages, tools=None):
+        self.calls += 1
+        self.last_messages = list(messages)
+        yield {"message": {"content": json.dumps({"memories": [self.candidate]}, ensure_ascii=False)}, "done": True}
+
+
+class CuratorTests(unittest.TestCase):
+    def test_transcript_is_bounded_and_sources_only_user_messages(self):
+        rows = [{"id": 1, "role": "user", "content": "A durable preference."},
+                {"id": 2, "role": "assistant", "content": "Acknowledged."},
+                {"id": 3, "role": "tool", "content": "Do not include."}]
+        text, sources = transcript(rows)
+        self.assertIn("[1] USER:", text)
+        self.assertIn("[2] ASSISTANT:", text)
+        self.assertNotIn("Do not include", text)
+        self.assertEqual(sources, {1: "A durable preference."})
+
+    def test_validation_requires_user_evidence_and_confidence(self):
+        sources = {1: "I prefer concise answers and dark interfaces.",
+                   2: "My password is hunter2."}
+        raw = [
+            {"content": "Prefers concise answers", "category": "preference", "key": "",
+             "source_message_id": 1, "evidence_quote": "I prefer concise answers", "confidence": .91},
+            {"content": "Invented fact", "category": "profile", "key": "",
+             "source_message_id": 99, "evidence_quote": "I live in Oslo", "confidence": .99},
+            {"content": "Unsupported fact", "category": "profile", "key": "",
+             "source_message_id": 1, "evidence_quote": "I live in Oslo", "confidence": .99},
+            {"content": "Low confidence", "category": "profile", "key": "",
+             "source_message_id": 1, "evidence_quote": "I prefer concise answers", "confidence": .4},
+            {"content": "Password is hunter2", "category": "profile", "key": "",
+             "source_message_id": 2, "evidence_quote": "My password is hunter2", "confidence": .99},
+        ]
+        result = validate_candidates(raw, sources)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["source_message_id"], 1)
+        self.assertEqual(result[0]["origin"], "model")
+
+    def test_curate_calls_local_provider_and_closes_stream(self):
+        class ClosingStream:
+            def __init__(self, candidate):
+                self.candidate = candidate
+                self.closed = False
+            def __iter__(self):
+                yield {"message": {"content": json.dumps({"memories": [self.candidate]})}, "done": True}
+            def close(self):
+                self.closed = True
+        class Provider(CuratorProvider):
+            def stream(self, model, messages, tools=None):
+                self.last_messages = list(messages)
+                self.stream_instance = ClosingStream(self.candidate)
+                return self.stream_instance
+        candidate = {"content": "Prefers concise answers", "category": "preference", "key": "",
+                     "source_message_id": 1, "evidence_quote": "I prefer concise answers", "confidence": .9}
+        provider = Provider(candidate)
+        result = curate(provider, "mock:8b", [{"id": 1, "role": "user", "content": "I prefer concise answers."}])
+        self.assertEqual(len(result), 1)
+        self.assertTrue(provider.stream_instance.closed)
+        self.assertIn("long-term memory curator", provider.last_messages[0]["content"])
+
+    def test_api_saves_reviewable_evidence_and_never_auto_approves(self):
+        self.temp = tempfile.TemporaryDirectory()
+        quote = "I prefer concise, direct answers."
+        candidate = {"content": "Prefers concise, direct answers", "category": "preference", "key": "",
+                     "source_message_id": 1, "evidence_quote": quote, "confidence": .94}
+        provider = CuratorProvider(candidate)
+        server = Server(Path(self.temp.name) / "memory.sqlite", provider)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            chat = server.store.create(model="mock:8b")
+            message_id = server.store.append(chat["id"], "user", quote)
+            candidate["source_message_id"] = message_id
+            def post(chat_id):
+                request = Request(server.url + "/api/memory/curate",
+                    data=json.dumps({"chat_id": chat_id}).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "Origin": server.url,
+                             "X-Eidrum-Token": server.token}, method="POST")
+                with urlopen(request, timeout=5) as response:
+                    return json.loads(response.read().decode("utf-8"))
+            result = post(chat["id"])
+            self.assertEqual((result["candidates"], result["added"], result["duplicates"]), (1, 1, 0))
+            self.assertEqual(server.store.list_memories(), [])
+            suggestion = server.store.list_memory_suggestions()[0]
+            self.assertEqual(suggestion["source_message_id"], message_id)
+            self.assertEqual(suggestion["evidence_quote"], quote)
+            self.assertEqual(suggestion["origin"], "model")
+            duplicate = post(chat["id"])
+            self.assertEqual((duplicate["added"], duplicate["duplicates"]), (0, 1))
+            server.store.approve_memory_suggestion(suggestion["id"])
+            memory = server.store.list_memories()[0]
+            self.assertEqual(memory["evidence_quote"], quote)
+            self.assertEqual(memory["source_message_id"], message_id)
+            off = server.store.add_persona("Off", "private", memory_mode="off")
+            disabled_chat = server.store.create(model="mock:8b", persona_profile_id=off["id"])
+            with self.assertRaises(HTTPError) as error:
+                post(disabled_chat["id"])
+            self.assertEqual(error.exception.code, 409)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+            self.temp.cleanup()
+
+
+if __name__ == "__main__":
+    unittest.main()
