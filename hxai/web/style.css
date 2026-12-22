@@ -191,3 +191,12 @@ dialog textarea { width:100%; resize:vertical; max-height:50vh; background:var(-
 .message.tool .message-content { max-height:220px; overflow:auto; white-space:pre-wrap; font:11px/1.5 ui-monospace,Consolas,monospace; color:var(--muted); }
 
 .tools-process button { padding:4px 8px; font-size:10px; white-space:nowrap; }
+
+.message.tool .message-role { color:var(--muted); }
+.message.tool .message-content { font-size:12px; }
+.tool-event { border:1px solid var(--line); border-radius:9px; background:var(--panel); overflow:hidden; }
+.tool-event summary { cursor:pointer; padding:9px 12px; color:var(--muted); font-size:11px; font-weight:650; }
+.tool-event[open] summary { border-bottom:1px solid var(--line); color:var(--text); }
+.tool-event-section { padding:9px 12px; }
+.tool-event-label { margin-bottom:5px; color:var(--red); font-size:10px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; }
+.tool-event pre { max-height:220px; overflow:auto; margin:0; padding:9px; border-radius:6px; background:var(--surface); color:var(--text); font:11px/1.5 ui-monospace,Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
