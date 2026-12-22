@@ -55,3 +55,18 @@ Chat models remain resident for 10 minutes by default to avoid repeated cold loa
 ## Interpretation and next tests
 
 The current 8192 profile is the best measured balance on this 8 GiB card. Do not raise the default to 12288 or 16384 without another controlled VRAM and memory-retrieval test. Future tuning should compare Q8_0 against FP16 on longer Russian prompts and semantic-recall workloads, and measure sustained generation under normal desktop GPU use.
+
+
+## Model comparison at the same 8192/Q8_0 settings
+
+The same EIDRUM live-memory smoke benchmark was run against `dolphin3:8b` with the same server configuration:
+
+| Case | Qwen3 Abliterated 8B | Dolphin3 8B |
+|---|---:|---:|
+| Cross-chat associative link | exact pass | retrieved source, but added extra words |
+| Current fact version | exact pass | exact pass |
+| Persona memory isolation | exact pass | exact pass |
+| Long-history resume | exact pass | retrieved code, but added extra words |
+| Strict total | **4/4** | **2/4** |
+
+Dolphin3 decode speeds were 63.7, 72.0, 55.6 and 78.8 tokens/s; Qwen3's were 58.8, 67.4, 63.0 and 70.1 tokens/s. Dolphin3 was not consistently faster, and it was less reliable at obeying exact-answer constraints in two of the four memory cases. For this EIDRUM memory workload, keep Qwen3 Abliterated 8B as the current default candidate. This is not a universal model ranking.
