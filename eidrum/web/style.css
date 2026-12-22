@@ -289,3 +289,6 @@ dialog textarea { width:100%; resize:vertical; max-height:50vh; background:var(-
 .summary-entry button {justify-self:start;font-size:12px;}
 .summary-entry p {margin:2px 0 0;overflow-wrap:anywhere;white-space:pre-wrap;}
 .summary-highlight {outline:1px solid var(--accent,#e03c40);outline-offset:3px;border-radius:8px;}
+
+.recall-link {display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:4px 0;}
+.recall-link > .memory-help {margin:0;overflow-wrap:anywhere;}

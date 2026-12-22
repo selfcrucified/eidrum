@@ -39,6 +39,14 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class TestBenchmark(unittest.TestCase):
+    def test_associative_memory_fixture(self):
+        from memory_recall import run
+        data=run(64)
+        self.assertEqual(data["labeled_targets"],7)
+        self.assertEqual(data["raw_hits"],3)
+        self.assertEqual(data["expanded_hits"],7)
+        self.assertTrue(all(c["expanded_results"]==c["expanded_hits"] for c in data["cases"]))
+
     def test_scoring(self):
         self.assertTrue(benchmark.score("hello", "HELLO"))
         self.assertFalse(benchmark.score("38", "39"))

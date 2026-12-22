@@ -98,6 +98,24 @@ def select_facts(memories, terms, budget=FACT_CHARS, semantic_scores=None):
     return lines
 
 
+def archive_access(chat, before_id=None):
+    """One scope gate shared by lexical recall and associative traversal."""
+    mode=chat.get("memory_mode","shared")
+    profile=chat.get("persona_profile_id")
+    scopes=([0] if mode=="shared" else
+            [profile] if mode=="personal" and profile is not None else
+            [0,profile] if mode=="mixed" and profile is not None else [])
+    clauses,params=[],[]
+    if before_id is not None:
+        clauses.append("(m.chat_id=? AND m.id<?)")
+        params.extend((chat["id"],before_id))
+    if scopes:
+        clauses.append("(m.chat_id<>? AND m.recall_scope IN ("+",".join("?" for _ in scopes)+
+                       ") AND m.chat_id IN (SELECT id FROM chats WHERE project_id IS ?))")
+        params.extend([chat["id"],*scopes,chat.get("project_id")])
+    return ("("+" OR ".join(clauses)+")",params) if clauses else ("0",[])
+
+
 def recall_lines(records, terms, budget=RECALL_CHARS):
     lines = []
     for item in records:

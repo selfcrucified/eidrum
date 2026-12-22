@@ -265,6 +265,29 @@ function renderMessages(messages){
     const labels=m.attachment_names?.length?"\n\nВложения: "+m.attachment_names.join(", "):"";
     const content=message(m.role,m.content+labels,m.persona_name);
     if(m.role==="user"||m.role==="assistant")content.parentElement.dataset.messageId=String(m.id);
+    if(m.recall_links?.length){
+      const refs=document.createElement("div");refs.className="document-references";
+      for(const path of m.recall_links){
+        const group=document.createElement("div");group.className="recall-link";
+        const label=document.createElement("span");label.className="memory-help";
+        label.textContent="Совпадение: "+path.anchor;
+        group.append(label);
+        if(path.source_kind==="message"&&path.source_chat_id){
+          const source=document.createElement("button");source.type="button";source.className="secondary";
+          source.textContent="Источник #"+path.source_id;
+          source.onclick=()=>openSummarySource(path.source_chat_id,path.source_id);
+          group.append(source);
+        }else{
+          const source=document.createElement("span");source.className="memory-help";source.textContent="Факт #"+path.source_id;
+          group.append(source);
+        }
+        const target=document.createElement("button");target.type="button";target.className="secondary";
+        target.textContent="Связанная запись #"+path.message_id;
+        target.onclick=()=>openSummarySource(path.chat_id,path.message_id);
+        group.append(target);refs.append(group);
+      }
+      content.parentElement.append(refs);
+    }
     if(m.summary_sources?.length){
       const refs=document.createElement("div");refs.className="document-references";
       for(const source of m.summary_sources){
@@ -397,7 +420,7 @@ async function send(){
         else if(frame.type==="done"){
           finished=true;
           $("metrics").classList.remove("generating");
-          $("metrics").textContent=(frame.tokens_per_second!==null?frame.tokens_per_second+" токенов/с":hint)+(frame.recalled?" · из архива: "+frame.recalled:"")+(frame.documents?.length?" · документов: "+frame.documents.length:"")+(frame.summary_sources?.length?" · из конспекта: "+frame.summary_sources.length:"");
+          $("metrics").textContent=(frame.tokens_per_second!==null?frame.tokens_per_second+" токенов/с":hint)+(frame.recalled?" · из архива: "+frame.recalled:"")+(frame.documents?.length?" · документов: "+frame.documents.length:"")+(frame.summary_sources?.length?" · из конспекта: "+frame.summary_sources.length:"")+(frame.recall_links?.length?" · связей: "+frame.recall_links.length:"");
         }
       }
     }

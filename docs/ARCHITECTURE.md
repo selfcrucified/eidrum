@@ -203,6 +203,45 @@ real multilingual embedding model on the target hardware.
 
 Future improvements: hybrid rank/recency evaluation, OCR and paginated history.
 
+## Associative conversation recall
+
+A one-hop co-mention search reuses the existing SQLite FTS5 message index:
+there is no separate vector store or extra inference call. Direct lexical
+matches among the already ranked raw/semantic results can supply anchors
+from their original text or verified adjacent answer. Current accessible
+saved facts matching the query can provide a bridge from an approved fact
+key/value, respecting project and persona precedence; current facts are
+not used as bridge seeds in explicit historical queries. Narrow pronoun
+follow-ups may use the previous user turn and its reply already included
+in the recent window.
+
+Conservative rules extract literal multiword names, quoted labels and
+technical identifiers. They do not infer entity identity or aliases. At
+most four distinct anchors are evaluated with exact FTS phrase matches;
+an anchor with more than 24 eligible hits is discarded as too broad.
+Both archived seeds and destination messages are checked with the same
+project, per-message scope and age predicates as ordinary lexical recall.
+The search never recurses; it prefers other conversations, skips raw
+duplicates and materializes bounded FTS snippets only for selected paths.
+At most two paths, using up to 850 characters of the existing episodic
+budget, are supplied to the model. Raw recall retains its allowance and
+summary excerpts avoid linked target IDs. Without FTS5 or on a derived
+search error, ordinary history retrieval remains functional.
+
+Each path is labeled as a hypothesis based on a shared literal mention,
+with both source IDs, short excerpts and speaker attribution; it is not
+proof that two people are the same or that an event caused another event.
+Context references persist with the assistant response and survive
+backup/restore. The interface links to both original messages when both
+sides are messages; a saved fact seed is identified by its memory ID.
+Deleting an original does not rewrite previous generated answers, but
+subsequent recall follows the live FTS index. The reproducible synthetic
+benchmark (`python -m benchmark.memory_recall --noise 4096`) compares
+labeled raw vs expanded retrieval, including an unrelated negative query.
+Real multilingual/model answer quality still needs evaluation. This
+heuristic does not generally resolve aliases, arbitrary pronouns or names
+written differently.
+
 ## Hierarchical conversation memory
 
 A durable per-chat queue processes complete blocks of 16 original messages.

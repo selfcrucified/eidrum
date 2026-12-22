@@ -9,6 +9,7 @@ from uuid import uuid4
 from .projects import UNSET, validate_project, readable_task_filter, migrate_project_schema
 from .documents import migrate_document_schema, link_attachment, index_attachment
 from .summaries import migrate_summary_schema
+from .links import migrate_link_schema
 from .brand import PRODUCT_NAME, PRE_REBRAND_NAME, BUREAU_NAME, PRE_BUREAU_NAME
 
 LEGACY_DEFAULT_PERSONA = (
@@ -111,6 +112,7 @@ class Store:
             migrate_project_schema(db)
             migrate_document_schema(db)
             migrate_summary_schema(db)
+            migrate_link_schema(db)
             from .semantic import migrate_semantic_schema
             migrate_semantic_schema(db)
             self.rebase_attachments(db)
@@ -275,25 +277,14 @@ class Store:
 
     def recall_messages(self, chat, terms, before_id=None, limit=8, recent_fallback=False):
         """Search current older turns plus scope-compatible other conversations."""
-        from .recall import fts_query, relevance
+        from .recall import fts_query, relevance, archive_access
         if not terms and not recent_fallback:
             return []
-        mode = chat.get("memory_mode", "shared")
-        profile = chat.get("persona_profile_id")
-        scopes = ([] if mode == "off" else [0] if mode == "shared" else
-                  [profile] if mode == "personal" and profile is not None else
-                  [0, profile] if mode == "mixed" and profile is not None else [])
-        clauses, params = [], []
-        if before_id is not None:
-            clauses.append("(m.chat_id=? AND m.id<?)")
-            params.extend((chat["id"], before_id))
-        if scopes:
-            clauses.append("(m.chat_id<>? AND m.recall_scope IN (" + ",".join("?" for _ in scopes)
-                           + ") AND m.chat_id IN (SELECT id FROM chats WHERE project_id IS ?))")
-            params.extend([chat["id"], *scopes, chat.get("project_id")])
-        if not clauses:
+        where,params=archive_access(chat,before_id)
+        if where=="0":
             return []
-        where = "(" + " OR ".join(clauses) + ")"
+        mode=chat.get("memory_mode","shared")
+        has_cross_chat=mode=="shared" or (mode in ("personal","mixed") and chat.get("persona_profile_id") is not None)
         fields = "m.id,m.chat_id,m.role,m.content,m.created,m.persona_name"
         with self.connect() as db:
             if not terms:
@@ -311,7 +302,7 @@ class Store:
                 rows = db.execute("SELECT " + fields + " FROM messages m WHERE " + where
                                   + " AND recall_score(m.content)>0 ORDER BY recall_score(m.content) DESC,m.id DESC LIMIT ?",
                                   [*params, max(32, limit * 8)]).fetchall()
-            if not rows and recent_fallback and scopes:
+            if not rows and recent_fallback and has_cross_chat:
                 # A context-free "где остановились?" in a new conversation
                 # should pick up the latest allowed dialogue, not random trivia.
                 latest = db.execute("SELECT m.chat_id FROM messages m WHERE " + where
@@ -421,12 +412,13 @@ class Store:
             filenames = {r["id"]:r["filename"] for r in db.execute("SELECT id,filename FROM attachments WHERE chat_id=?",(chat_id,))}
             ordered = []
             for message in db.execute(
-                "SELECT id,role,content,attachments,persona_name,document_sources,summary_sources FROM messages WHERE chat_id=? ORDER BY id",
+                "SELECT id,role,content,attachments,persona_name,document_sources,summary_sources,recall_links FROM messages WHERE chat_id=? ORDER BY id",
                 (chat_id,),
             ):
                 item = {**dict(message), "attachments": json.loads(message["attachments"] or "[]"),
                         "document_sources":json.loads(message["document_sources"] or "[]"),
-                        "summary_sources":json.loads(message["summary_sources"] or "[]")}
+                        "summary_sources":json.loads(message["summary_sources"] or "[]"),
+                        "recall_links":json.loads(message["recall_links"] or "[]")}
                 item["attachment_names"] = [filenames[aid] for aid in item["attachments"] if type(aid) is int and aid in filenames]
                 ordered.append((message["id"], 0, item))
             for event in db.execute(
@@ -621,7 +613,7 @@ class Store:
                 raise KeyError("Документ не найден")
             index_attachment(db,document_id)
 
-    def append(self, chat_id, role, content, attachments=None, document_sources=None, summary_sources=None):
+    def append(self, chat_id, role, content, attachments=None, document_sources=None, summary_sources=None, recall_links=None):
         now = time.time()
         with self.connect() as db:
             row = db.execute("SELECT * FROM chats WHERE id=?", (chat_id,)).fetchone()
@@ -641,9 +633,10 @@ class Store:
                 if incompatible:
                     scope = -1
             cursor = db.execute(
-                "INSERT INTO messages(chat_id,role,content,created,attachments,persona_name,recall_scope,document_sources,summary_sources) VALUES(?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO messages(chat_id,role,content,created,attachments,persona_name,recall_scope,document_sources,summary_sources,recall_links) VALUES(?,?,?,?,?,?,?,?,?,?)",
                 (chat_id,role,content,now,json.dumps(attachments or []),persona_name,scope,json.dumps((document_sources or [])[:6],ensure_ascii=False),
-                 json.dumps((summary_sources or [])[:12],ensure_ascii=False)),
+                 json.dumps((summary_sources or [])[:12],ensure_ascii=False),
+                 json.dumps((recall_links or [])[:2],ensure_ascii=False)),
             )
             message_id = cursor.lastrowid
             if role == "user":
