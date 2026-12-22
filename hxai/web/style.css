@@ -219,3 +219,7 @@ dialog textarea { width:100%; resize:vertical; max-height:50vh; background:var(-
 .agent-task-create h3 { margin:0; font-size:13px; }
 .agent-task-create label { color:var(--muted); font-size:11px; }
 .text-danger { border:0; background:transparent; color:var(--red); font-size:11px; }
+
+.agent-task-actions { display:flex; align-items:center; gap:7px; }
+.agent-run-button { padding:5px 9px; font-size:11px; border:1px solid var(--line); }
+.agent-run-button:hover { border-color:var(--red); }
