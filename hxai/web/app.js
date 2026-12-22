@@ -134,7 +134,24 @@ function message(role,content){
     head.append(speak);
   }
   const text=document.createElement("div");text.className="message-content";
-  if(role==="assistant")renderMarkdown(text,content);else text.textContent=content;
+  if(role==="assistant")renderMarkdown(text,content);
+  else if(role==="tool"){
+    try{
+      const event=JSON.parse(content);
+      if(event&&typeof event==="object"&&typeof event.tool==="string"){
+        const details=document.createElement("details");details.className="tool-event";
+        const summary=document.createElement("summary");summary.textContent="Инструмент: "+event.tool;
+        details.append(summary);
+        for(const [name,value] of [["Аргументы",event.arguments],["Результат",event.result]]){
+          const section=document.createElement("section");section.className="tool-event-section";
+          const title=document.createElement("div");title.className="tool-event-label";title.textContent=name;
+          const pre=document.createElement("pre");pre.textContent=JSON.stringify(value??{},null,2);
+          section.append(title,pre);details.append(section);
+        }
+        text.append(details);
+      }else text.textContent=content;
+    }catch(e){text.textContent=content;}
+  }else text.textContent=content;
   node.append(head,text);$("messages").append(node);return text;
 }
 function scrollDown(){ $("conversation").scrollTop=$("conversation").scrollHeight; }
