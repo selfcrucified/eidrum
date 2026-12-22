@@ -24,9 +24,11 @@ AGENT_TOOL_DEFINITIONS = [
        "limit": {"type": "integer", "minimum": 1, "maximum": 20}},
        "required": ["query"], "additionalProperties": False}}},
     {"type": "function", "function": {"name": "read_project_file",
-     "description": "Прочитать текстовый файл внутри проекта EIDRUM. Путь должен быть относительным. Секретные файлы и каталоги недоступны. Только чтение.",
+     "description": "Прочитать текстовый файл внутри проекта EIDRUM. Путь должен быть относительным. Для больших файлов укажи start_line и line_count. Секретные файлы и каталоги недоступны. Только чтение.",
      "parameters": {"type": "object", "properties": {
-       "path": {"type": "string", "minLength": 1, "maxLength": 240}},
+       "path": {"type": "string", "minLength": 1, "maxLength": 240},
+       "start_line": {"type": "integer", "minimum": 1},
+       "line_count": {"type": "integer", "minimum": 1, "maximum": 300}},
        "required": ["path"], "additionalProperties": False}}},
     {"type": "function", "function": {"name": "list_workspace_files",
      "description": "Показать созданные ранее материалы агента в изолированной рабочей папке.",
@@ -269,6 +271,19 @@ def execute_agent_tool(name, arguments, project_root, workspace_root=None, store
                 path = safe_path(root / relative)
                 if not path.is_file() or path.suffix.lower() not in allowed:
                     raise ValueError("Разрешено читать только обычные текстовые файлы проекта")
+                if "start_line" in arguments or "line_count" in arguments:
+                    start, count = arguments.get("start_line",1), arguments.get("line_count",100)
+                    if type(start) is not int or type(count) is not int or start<1 or not 1<=count<=300:
+                        raise ValueError("Некорректный диапазон строк")
+                    if path.stat().st_size > 500_000:
+                        raise ValueError("Файл превышает лимит 500 КБ")
+                    lines = path.read_text(encoding="utf-8-sig",errors="replace").splitlines(keepends=True)
+                    content = "".join(lines[start-1:start-1+count])
+                    if len(content.encode("utf-8")) > 100_000:
+                        raise ValueError("Выбранный диапазон превышает 100 КБ; сократи диапазон")
+                    return {"path":path.relative_to(root).as_posix(),"content":content,
+                            "start_line":start,"end_line":min(start+count-1,len(lines)),
+                            "total_lines":len(lines)}
                 if path.stat().st_size > 100_000:
                     raise ValueError("Файл превышает лимит 100 КБ")
                 return {"path": path.relative_to(root).as_posix(),

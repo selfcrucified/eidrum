@@ -264,6 +264,17 @@ function renderMessages(messages){
   for(const m of messages){
     const labels=m.attachment_names?.length?"\n\nВложения: "+m.attachment_names.join(", "):"";
     const content=message(m.role,m.content+labels,m.persona_name);
+    if(m.role==="user"||m.role==="assistant")content.parentElement.dataset.messageId=String(m.id);
+    if(m.summary_sources?.length){
+      const refs=document.createElement("div");refs.className="document-references";
+      for(const source of m.summary_sources){
+        const button=document.createElement("button");button.type="button";button.className="secondary";
+        button.textContent="Из конспекта · #"+source.message_id;
+        button.onclick=()=>openSummarySource(source.chat_id,source.message_id);
+        refs.append(button);
+      }
+      content.parentElement.append(refs);
+    }
     if(m.document_sources?.length){
       const refs=document.createElement("div");refs.className="document-references";
       for(const source of m.document_sources){
@@ -386,7 +397,7 @@ async function send(){
         else if(frame.type==="done"){
           finished=true;
           $("metrics").classList.remove("generating");
-          $("metrics").textContent=(frame.tokens_per_second!==null?frame.tokens_per_second+" токенов/с":hint)+(frame.recalled?" · из архива: "+frame.recalled:"")+(frame.documents?.length?" · документов: "+frame.documents.length:"");
+          $("metrics").textContent=(frame.tokens_per_second!==null?frame.tokens_per_second+" токенов/с":hint)+(frame.recalled?" · из архива: "+frame.recalled:"")+(frame.documents?.length?" · документов: "+frame.documents.length:"")+(frame.summary_sources?.length?" · из конспекта: "+frame.summary_sources.length:"");
         }
       }
     }
@@ -981,6 +992,82 @@ function documentCard(item){
     catch(e){$("documents-status").textContent=e.message;extract.disabled=false;}
   };
   actions.append(preview,download,chat,toggle,extract);card.append(name,meta,warning,actions,pane);return card;
+}
+let summaryCursor=null,summaryRequest=0,summaryTimer=null,summaryEnabled=true;
+async function openSummarySource(chatId,messageId){
+  if(busy)return;
+  if($("summaries-dialog").open)$("summaries-dialog").close();
+  if($("memory-dialog").open)$("memory-dialog").close();
+  await loadChat(chatId);
+  if(current?.id!==chatId)return;
+  const node=[...$("messages").querySelectorAll("[data-message-id]")].find(el=>el.dataset.messageId===String(messageId));
+  if(node){node.scrollIntoView({block:"center"});node.classList.add("summary-highlight");setTimeout(()=>node.classList.remove("summary-highlight"),1800);}
+  else notice("Исходная реплика больше недоступна.");
+}
+$("summaries-open").onclick=async()=>{
+  $("memory-dialog").close();
+  projectOptions($("summary-project"),{all:true});$("summary-project").value=projectValue(activeProject());
+  $("summary-query").value="";$("summaries-dialog").showModal();await loadSummaries();
+};
+$("summaries-close").onclick=()=>$("summaries-dialog").close();
+$("summaries-refresh").onclick=()=>loadSummaries();
+$("summary-project").onchange=$("summary-level").onchange=()=>loadSummaries();
+$("summary-query").oninput=()=>{clearTimeout(summaryTimer);summaryTimer=setTimeout(()=>loadSummaries(),220);};
+$("summaries-dialog").querySelector("form").onsubmit=e=>{e.preventDefault();clearTimeout(summaryTimer);loadSummaries();};
+$("summaries-more").onclick=()=>loadSummaries(true);
+function renderSummaryStatus(status){
+  summaryEnabled=!!status.enabled;
+  $("summaries-toggle").textContent=summaryEnabled?"Приостановить конспекты":"Включить конспекты";
+  $("summaries-toggle").disabled=false;
+  $("summaries-status").textContent=(summaryEnabled?"Включены":"Выключены")+" · Обработано сообщений: "+status.covered+
+    " · Блоков: "+status.blocks+" · Сводок: "+status.rollups+
+    (status.waiting?" · Очередь: "+status.waiting:"")+(status.dirty_chats?" · Перестроение чатов: "+status.dirty_chats:"")+
+    (status.error?" · "+status.error:"");
+}
+$("summaries-toggle").onclick=async()=>{
+  $("summaries-toggle").disabled=true;
+  try{await api("/api/memory/summaries","POST",{enabled:!summaryEnabled});await loadSummaries();}
+  catch(e){$("summaries-status").textContent=e.message;$("summaries-toggle").disabled=false;}
+};
+$("summaries-rebuild").onclick=async()=>{
+  if(!confirm("Удалить производные конспекты и построить заново? Оригинальные сообщения, файлы и факты сохранятся."))return;
+  $("summaries-rebuild").disabled=true;
+  try{await api("/api/memory/summaries","POST",{rebuild:true,confirm:true});await loadSummaries();}
+  catch(e){$("summaries-status").textContent=e.message;}finally{$("summaries-rebuild").disabled=false;}
+};
+async function loadSummaries(append=false){
+  const request=++summaryRequest,list=$("summaries-list");
+  if(!append){summaryCursor=null;list.replaceChildren();}
+  $("summaries-more").disabled=true;
+  try{
+    const params=new URLSearchParams({q:$("summary-query").value.trim(),all:$("summary-level").value==="all"?"1":"0"});
+    if($("summary-project").value!=="all")params.set("project_id",$("summary-project").value);
+    if(append&&summaryCursor)params.set("before",String(summaryCursor));
+    const data=await api("/api/memory/summaries?"+params.toString());
+    if(request!==summaryRequest)return;
+    renderSummaryStatus(data.status);
+    for(const node of data.summaries){
+      const item=document.createElement("article");item.className="memory-item";
+      const head=document.createElement("strong");head.textContent=(node.level?"Сводка · уровень "+node.level:"Блок реплик")+" · "+node.message_count+" сообщений";
+      const meta=document.createElement("p");meta.className="memory-help";
+      const date=t=>new Date(t*1000).toLocaleDateString("ru-RU");
+      meta.textContent=projectName(node.project_id)+" · "+documentScope({recall_scope:node.scope})+" · "+date(node.first_created)+" — "+date(node.last_created);
+      item.append(head,meta);
+      for(const entry of node.entries){
+        const row=document.createElement("div");row.className="summary-entry";
+        const label=document.createElement("button");label.type="button";label.className="secondary";
+        label.textContent=(entry.role==="user"?"Пользователь":entry.speaker||"Ассистент")+" · #"+entry.message_id;
+        label.onclick=()=>openSummarySource(node.chat_id,entry.message_id);
+        const quote=document.createElement("p");quote.textContent=entry.text;
+        if(entry.hint){const hint=document.createElement("span");hint.className="memory-help";hint.textContent="Ориентир: "+entry.hint;row.append(hint);}
+        row.append(label,quote);item.append(row);
+      }
+      list.append(item);
+    }
+    summaryCursor=data.next_before;$("summaries-more").hidden=!summaryCursor;
+    if(!list.children.length){const empty=document.createElement("p");empty.className="memory-help";empty.textContent="Конспектов пока нет. Блок формируется после 16 реплик.";list.append(empty);}
+  }catch(e){if(request===summaryRequest)$("summaries-status").textContent=e.message;}
+  finally{if(request===summaryRequest)$("summaries-more").disabled=false;}
 }
 let semanticTimer=null;
 function renderSemanticStatus(data){

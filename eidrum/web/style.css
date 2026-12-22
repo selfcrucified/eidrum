@@ -280,3 +280,12 @@ dialog textarea { width:100%; resize:vertical; max-height:50vh; background:var(-
 .document-preview pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;background:var(--bg);padding:10px;border-radius:8px;font:12px/1.5 Consolas,monospace;}
 .document-references {display:flex;flex-wrap:wrap;gap:5px;margin-top:3px;}
 .document-references button {font-size:11px;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+
+#summaries-dialog form {display:flex;flex-direction:column;gap:8px;}
+#summaries-dialog form label {margin:3px 0 0;}
+#summaries-dialog input {font:inherit;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;}
+#summaries-dialog select {width:100%;min-width:0;max-width:none;}
+.summary-entry {border-top:1px solid var(--line);padding:8px 0 2px;display:grid;gap:4px;}
+.summary-entry button {justify-self:start;font-size:12px;}
+.summary-entry p {margin:2px 0 0;overflow-wrap:anywhere;white-space:pre-wrap;}
+.summary-highlight {outline:1px solid var(--accent,#e03c40);outline-offset:3px;border-radius:8px;}

@@ -203,11 +203,25 @@
       <button id="documents-more" type="button" class="secondary" hidden>Ещё документы</button>
     </form>
   </dialog>
+  <dialog id="summaries-dialog">
+    <form method="dialog">
+      <header class="dialog-header"><h2>Конспекты истории</h2><button id="summaries-close" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
+      <p class="memory-help">Эйдрум автоматически собирает важные цитаты из длинных разговоров и объединяет их в более крупные сводки. Оригиналы не заменяются. Построение работает на CPU в паузах между ответами.</p>
+      <p id="summaries-status" class="image-status" role="status"></p>
+      <div class="memory-actions"><button id="summaries-toggle" type="button" class="secondary">Загрузка…</button><button id="summaries-rebuild" type="button" class="secondary">Перестроить</button><button id="summaries-refresh" type="button" class="secondary">Обновить</button></div>
+      <label for="summary-project">Проект</label><select id="summary-project"></select>
+      <label for="summary-level">Уровень</label><select id="summary-level"><option value="roots">Итоговые сводки</option><option value="all">Все уровни и блоки</option></select>
+      <label for="summary-query">Поиск по цитатам (все уровни)</label><input id="summary-query" type="search" maxlength="200" placeholder="Например: решили, исправили">
+      <div id="summaries-list" class="memory-list"></div>
+      <button id="summaries-more" type="button" class="secondary" hidden>Ещё конспекты</button>
+    </form>
+  </dialog>
   <dialog id="memory-dialog">
     <form id="memory-form" method="dialog">
       <header class="dialog-header"><h2>Память EIDRUM</h2><button id="memory-close" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
       <p class="memory-help">Эйдрум ищет подходящие фрагменты в разрешённой истории диалогов. Исходные сообщения хранятся целиком. Предложения фактов сохраняются после подтверждения; «Запомни:» сохраняет сразу.</p>
       <button id="documents-open" type="button" class="secondary">Документы и вложения</button>
+      <button id="summaries-open" type="button" class="secondary">Конспекты истории</button>
       <button id="recall-adopt" type="button" hidden>Подключить старую историю этого чата</button>
       <button id="recall-adopt-all" type="button" hidden>Подключить старую историю всех чатов</button>
       <section class="memory-section">

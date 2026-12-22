@@ -8,6 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 from .projects import UNSET, validate_project, readable_task_filter, migrate_project_schema
 from .documents import migrate_document_schema, link_attachment, index_attachment
+from .summaries import migrate_summary_schema
 from .brand import PRODUCT_NAME, PRE_REBRAND_NAME, BUREAU_NAME, PRE_BUREAU_NAME
 
 LEGACY_DEFAULT_PERSONA = (
@@ -109,6 +110,7 @@ class Store:
             migrate_timeline_schema(db)
             migrate_project_schema(db)
             migrate_document_schema(db)
+            migrate_summary_schema(db)
             from .semantic import migrate_semantic_schema
             migrate_semantic_schema(db)
             self.rebase_attachments(db)
@@ -419,11 +421,12 @@ class Store:
             filenames = {r["id"]:r["filename"] for r in db.execute("SELECT id,filename FROM attachments WHERE chat_id=?",(chat_id,))}
             ordered = []
             for message in db.execute(
-                "SELECT id,role,content,attachments,persona_name,document_sources FROM messages WHERE chat_id=? ORDER BY id",
+                "SELECT id,role,content,attachments,persona_name,document_sources,summary_sources FROM messages WHERE chat_id=? ORDER BY id",
                 (chat_id,),
             ):
                 item = {**dict(message), "attachments": json.loads(message["attachments"] or "[]"),
-                        "document_sources":json.loads(message["document_sources"] or "[]")}
+                        "document_sources":json.loads(message["document_sources"] or "[]"),
+                        "summary_sources":json.loads(message["summary_sources"] or "[]")}
                 item["attachment_names"] = [filenames[aid] for aid in item["attachments"] if type(aid) is int and aid in filenames]
                 ordered.append((message["id"], 0, item))
             for event in db.execute(
@@ -618,7 +621,7 @@ class Store:
                 raise KeyError("Документ не найден")
             index_attachment(db,document_id)
 
-    def append(self, chat_id, role, content, attachments=None, document_sources=None):
+    def append(self, chat_id, role, content, attachments=None, document_sources=None, summary_sources=None):
         now = time.time()
         with self.connect() as db:
             row = db.execute("SELECT * FROM chats WHERE id=?", (chat_id,)).fetchone()
@@ -638,8 +641,9 @@ class Store:
                 if incompatible:
                     scope = -1
             cursor = db.execute(
-                "INSERT INTO messages(chat_id,role,content,created,attachments,persona_name,recall_scope,document_sources) VALUES(?,?,?,?,?,?,?,?)",
-                (chat_id,role,content,now,json.dumps(attachments or []),persona_name,scope,json.dumps((document_sources or [])[:6],ensure_ascii=False)),
+                "INSERT INTO messages(chat_id,role,content,created,attachments,persona_name,recall_scope,document_sources,summary_sources) VALUES(?,?,?,?,?,?,?,?,?)",
+                (chat_id,role,content,now,json.dumps(attachments or []),persona_name,scope,json.dumps((document_sources or [])[:6],ensure_ascii=False),
+                 json.dumps((summary_sources or [])[:12],ensure_ascii=False)),
             )
             message_id = cursor.lastrowid
             if role == "user":

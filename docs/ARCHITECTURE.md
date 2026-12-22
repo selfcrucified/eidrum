@@ -201,9 +201,46 @@ but omit derived vectors to prevent archive bloat; restoration restarts indexing
 Semantic recall quality and similarity thresholds still need evaluation with a
 real multilingual embedding model on the target hardware.
 
-Future improvements: hybrid rank/recency evaluation, OCR, durable hierarchical
-summaries with source references, and paginated history. These should preserve the original archive; summaries
-are navigational aids rather than replacements for original messages.
+Future improvements: hybrid rank/recency evaluation, OCR and paginated history.
+
+## Hierarchical conversation memory
+
+A durable per-chat queue processes complete blocks of 16 original messages.
+The CPU worker runs in small transactions when no chat is actively generating,
+and uses a dedicated maintenance lock during backup restoration. It requires
+neither GPU memory nor an additional model. New and pre-existing chats are
+queued automatically; unfinished blocks remain in the original archive until
+they reach 16 turns.
+
+Each block is partitioned by immutable message recall scope before extraction.
+Up to eight short attributed excerpts are selected based on chronology and
+simple checkpoint signals (decisions, issues, results and next steps).
+Very long messages are sampled from their beginning and end; the full text
+remains directly searchable. Every four root nodes of the same chat and scope
+at a level roll up into one parent. This produces a bounded forest of
+progressively coarser chronological checkpoints (usually 16, 64, 256, 1024
+turns in a single-scope conversation). Source IDs, timestamps and speaker
+labels survive rollups. They are extractive hints, not generated narratives
+or approved facts.
+
+Retrieval follows eligible lexical/semantic raw matches to their checkpoint
+and a broad ancestor, and adds older same-chat roots outside the recent
+window. Explicit continuation of another chat can use its recent checkpoint.
+Cross-chat access is filtered by current project and immutable scope before
+reading excerpts, independently of the raw-recall filter. The original
+episodic budget is shared: up to 1,400 characters for summary lines, keeping
+at least 1,800 characters available for raw recall when the allowance permits.
+Duplicate source IDs are removed, and the original source references are
+persisted with the response as supplied context, not proof of factual claims.
+
+Edits, deletions and legacy-scope adoption invalidate affected derived nodes
+transactionally. A project move uses the new project filter without copying
+history. The local-owner catalogue supports paging, searching excerpts across
+levels, navigation to individual original messages, disabling summary recall
+and background work, and confirmed rebuilding. Backups preserve the queue,
+nodes and references; older backups acquire the schema on restore. The raw
+archive remains the source of truth. Semantic/generated summaries and
+measured long-conversation recall quality remain future improvements.
 
 ## Chronological fact memory
 
