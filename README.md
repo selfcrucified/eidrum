@@ -1,5 +1,3 @@
-[Reading 107 lines from start (total: 107 lines, 0 remaining)]
-
 # EIDRUM
 
 Local-first, model-agnostic AI platform by HX Bureau.

@@ -1,5 +1,3 @@
-[Reading 107 lines from start (total: 107 lines, 0 remaining)]
-
 # Local VRAM profile
 
 Measured on Dude, 2026-12-22. These are point-in-time measurements, not a universal model benchmark.

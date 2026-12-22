@@ -1,5 +1,3 @@
-[Reading 245 lines from start (total: 245 lines, 0 remaining)]
-
 import io
 import json
 import sqlite3

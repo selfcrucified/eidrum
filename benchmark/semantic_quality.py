@@ -1,5 +1,3 @@
-[Reading 71 lines from start (total: 71 lines, 0 remaining)]
-
 """Small live-model quality check for EIDRUM's real semantic retrieval path."""
 import argparse
 import json

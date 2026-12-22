@@ -1,5 +1,3 @@
-[Reading 469 lines from start (total: 469 lines, 0 remaining)]
-
 """Optional, local semantic index for chat episodes and saved facts.
 
 Only derived vectors are rebuilt. Sources remain in the original SQLite tables.
