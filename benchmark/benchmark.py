@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""HX Labs local model comparison. No third-party Python dependencies."""
+"""HEX Bureau local model comparison. No third-party Python dependencies."""
 import argparse
 import csv
 import json
@@ -105,7 +105,7 @@ def save(rows, out, meta):
         writer=csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
-    lines = ["# HX AI Benchmark", "", "Scores reflect only deterministic tests; conversational quality must be reviewed manually.", ""]
+    lines = ["# EIDRUM Benchmark", "", "Scores reflect only deterministic tests; conversational quality must be reviewed manually.", ""]
     for model in dict.fromkeys(r["model"] for r in rows):
         entries=[r for r in rows if r["model"]==model]
         complete=[r for r in entries if not r.get("error")]
@@ -122,7 +122,7 @@ def main():
     p.add_argument("--list",action="store_true",help="List installed models")
     p.add_argument("--context",type=int,default=4096)
     p.add_argument("--max-tokens",type=int,default=512)
-    p.add_argument("--output",type=Path,default=Path("hx-benchmark-" + datetime.now().strftime("%Y%m%d-%H%M%S")))
+    p.add_argument("--output",type=Path,default=Path("eidrum-benchmark-" + datetime.now().strftime("%Y%m%d-%H%M%S")))
     args=p.parse_args()
     if args.context<512 or args.max_tokens<1:
         p.error("Invalid context or token count")

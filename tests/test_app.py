@@ -7,9 +7,9 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
-from hxai.provider import OllamaProvider, ModelProvider
-from hxai.server import Server
-from hxai.storage import Store
+from eidrum.provider import OllamaProvider, ModelProvider
+from eidrum.server import Server
+from eidrum.storage import Store
 
 
 class FakeProvider(ModelProvider):
@@ -118,11 +118,11 @@ class Tests(unittest.TestCase):
         headers = {}
         data = None
         if method == "GET" and authorized:
-            headers = {"X-HX-Token": self.token}
+            headers = {"X-Eidrum-Token": self.token}
         if method != "GET":
             headers = {"Content-Type": "application/json", "Origin": self.server.url}
             if authorized:
-                headers["X-HX-Token"] = self.token
+                headers["X-Eidrum-Token"] = self.token
             data = json.dumps(value or {}).encode("utf-8")
         with urlopen(Request(self.server.url + path, data=data,
                              headers=headers, method=method), timeout=10) as res:
@@ -152,7 +152,7 @@ class Tests(unittest.TestCase):
             "note": "Остановились перед добавлением проверок."
         })
         self.assertEqual(paused["status"], "paused")
-        request = Request(self.server.url + "/api/agent/tasks", headers={"X-HX-Token": self.token})
+        request = Request(self.server.url + "/api/agent/tasks", headers={"X-Eidrum-Token": self.token})
         with urlopen(request, timeout=10) as response:
             listed = json.loads(response.read())["tasks"]
         self.assertEqual(listed[0]["id"], task_id)
@@ -160,7 +160,7 @@ class Tests(unittest.TestCase):
         resumed = self.call("/api/agent/tasks/" + str(task_id), "PATCH", {"status": "active"})
         self.assertEqual(resumed["status"], "active")
         self.call("/api/agent/tasks/" + str(task_id), "DELETE", {})
-        request = Request(self.server.url + "/api/agent/tasks", headers={"X-HX-Token": self.token})
+        request = Request(self.server.url + "/api/agent/tasks", headers={"X-Eidrum-Token": self.token})
         with urlopen(request, timeout=10) as response:
             self.assertEqual(json.loads(response.read())["tasks"], [])
 
@@ -297,7 +297,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.server.store.get_agent_task(task["id"])["status"], "completed")
 
     def test_backup_restore_keeps_journal_and_recovers_unfinished_run(self):
-        from hxai.server import create_backup_bytes
+        from eidrum.server import create_backup_bytes
         task = self.server.store.create_agent_task("Архив", "Восстановить журнал.", ["Проверить"])
         self.server.store.update_agent_task(task["id"], status="active", step_index=0, step_status="in_progress",
                                            journal={"run_id": "old-run", "kind": "run_started"})
@@ -511,7 +511,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.server.store.get_agent_task(task["id"])["steps"][0]["agent_role"], "auditor")
 
     def test_specialist_agent_role_routing(self):
-        from hxai.agents import select_agent_role, AGENTS
+        from eidrum.agents import select_agent_role, AGENTS
         self.assertEqual(select_agent_role("Изучить текущее состояние"), "researcher")
         self.assertEqual(select_agent_role("Внести изменения в код"), "developer")
         self.assertEqual(select_agent_role("Проверить безопасность и тесты"), "auditor")
@@ -521,7 +521,7 @@ class Tests(unittest.TestCase):
     def test_agent_task_decomposition_returns_validated_steps(self):
         self.server.provider = DecompositionProvider()
         result = self.call("/api/agent/decompose", "POST", {
-            "objective": "Улучшить интерфейс HEXAI и проверить его.",
+            "objective": "Улучшить интерфейс EIDRUM и проверить его.",
             "model": "mock:8b"
         })
         self.assertEqual(len(result["steps"]), 3)
@@ -536,7 +536,7 @@ class Tests(unittest.TestCase):
             request = Request(self.server.url + "/api/agent/tasks/" + str(created["id"]) + "/run",
                               data=json.dumps({"model": "missing:1b"}).encode("utf-8"),
                               headers={"Content-Type": "application/json", "Origin": self.server.url,
-                                       "X-HX-Token": self.token}, method="POST")
+                                       "X-Eidrum-Token": self.token}, method="POST")
             urlopen(request, timeout=10)
         self.assertEqual(ctx.exception.code, 400)
 
@@ -560,7 +560,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 403)
 
     def test_agent_task_tools_use_persistent_store(self):
-        from hxai.agent_tools import execute_agent_tool
+        from eidrum.agent_tools import execute_agent_tool
         created = execute_agent_tool("create_agent_task", {
             "title": "Тест агента", "objective": "Проверить сохранение плана.",
             "steps": ["Создать задачу", "Проверить результат"]
@@ -576,15 +576,15 @@ class Tests(unittest.TestCase):
 
     def test_agent_workspace_file_creation_is_confined_and_non_overwriting(self):
         import tempfile
-        from hxai.agent_tools import execute_agent_tool
+        from eidrum.agent_tools import execute_agent_tool
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             created = execute_agent_tool("create_workspace_file",
-                                         {"filename": "report.md", "content": "# HEXAI report"},
+                                         {"filename": "report.md", "content": "# EIDRUM report"},
                                          root)
             self.assertTrue(created["created"])
             path = root / "data" / "agent_workspace" / "report.md"
-            self.assertEqual(path.read_text(encoding="utf-8"), "# HEXAI report")
+            self.assertEqual(path.read_text(encoding="utf-8"), "# EIDRUM report")
             duplicate = execute_agent_tool("create_workspace_file",
                                            {"filename": "report.md", "content": "overwrite"},
                                            root)
@@ -616,7 +616,7 @@ class Tests(unittest.TestCase):
 
     def test_agent_can_list_and_read_its_workspace_materials(self):
         import tempfile
-        from hxai.agent_tools import execute_agent_tool
+        from eidrum.agent_tools import execute_agent_tool
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             created = execute_agent_tool("create_workspace_file", {
@@ -635,7 +635,7 @@ class Tests(unittest.TestCase):
             self.assertIn("error", missing)
 
     def test_safe_calculator_rejects_code_execution(self):
-        from hxai.agent_tools import _safe_calculate
+        from eidrum.agent_tools import _safe_calculate
         self.assertEqual(_safe_calculate("(12 * 8) / 4"), 24)
         with self.assertRaises((ValueError, SyntaxError)):
             _safe_calculate("__import__('os').system('whoami')")
@@ -644,10 +644,10 @@ class Tests(unittest.TestCase):
 
     def test_agent_project_tools_are_confined(self):
         import tempfile
-        from hxai.agent_tools import execute_agent_tool
+        from eidrum.agent_tools import execute_agent_tool
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            (root / "README.md").write_text("HEXAI local agent marker", encoding="utf-8")
+            (root / "README.md").write_text("EIDRUM local agent marker", encoding="utf-8")
             (root / ".env").write_text("SECRET=do-not-read", encoding="utf-8")
             found = execute_agent_tool("search_project_files", {"query": "local agent"}, root)
             self.assertEqual(found["results"][0]["path"], "README.md")
@@ -688,7 +688,7 @@ class Tests(unittest.TestCase):
         self.assertTrue(any(frame["type"] == "done" for frame in frames))
 
     def test_api_roundtrip(self):
-        self.assertIn(b"HEXAI", self.call("/", raw=True))
+        self.assertIn(b"EIDRUM", self.call("/", raw=True))
         self.assertEqual(self.call("/api/models")["models"], ["mock:8b", "mock-vl:8b"])
         chat = self.create()
         self.call("/api/chats/" + chat, "PATCH", {"persona": "be direct"})
@@ -726,14 +726,14 @@ class Tests(unittest.TestCase):
         self.call("/api/chats/" + chat + "/send", "POST",
                   {"message": "Remember the cobalt submarine", "model": "mock:8b"}, raw=True)
         request = Request(self.server.url + "/api/search?q=cobalt",
-                          headers={"Origin": self.server.url, "X-HX-Token": self.token})
+                          headers={"Origin": self.server.url, "X-Eidrum-Token": self.token})
         with urlopen(request, timeout=10) as response:
             result = json.loads(response.read())
         self.assertEqual(len(result["results"]), 1)
         self.assertEqual(result["results"][0]["id"], chat)
         self.assertIn("cobalt", result["results"][0]["snippet"].lower())
         request = Request(self.server.url + "/api/search?q=missing",
-                          headers={"Origin": self.server.url, "X-HX-Token": self.token})
+                          headers={"Origin": self.server.url, "X-Eidrum-Token": self.token})
         with urlopen(request, timeout=10) as response:
             self.assertEqual(json.loads(response.read())["results"], [])
 
@@ -752,7 +752,7 @@ class Tests(unittest.TestCase):
     def test_image_attachment_api_and_vision_context(self):
         import base64
         chat = self.create()
-        png = b"\x89PNG\r\n\x1a\nHEXAI"
+        png = b"\x89PNG\r\n\x1a\nEIDRUM"
         uploaded = self.call("/api/chats/" + chat + "/attachments", "POST",
                              {"filename": "pixel.png", "data": base64.b64encode(png).decode()})
         self.assertEqual(uploaded["mime"], "image/png")
@@ -764,7 +764,7 @@ class Tests(unittest.TestCase):
     def test_image_requires_vision_model(self):
         import base64
         chat = self.create()
-        png = b"\x89PNG\r\n\x1a\nHEXAI"
+        png = b"\x89PNG\r\n\x1a\nEIDRUM"
         uploaded = self.call("/api/chats/" + chat + "/attachments", "POST",
                              {"filename": "pixel.png", "data": base64.b64encode(png).decode()})
         with self.assertRaises(HTTPError) as ctx:
@@ -782,11 +782,11 @@ class Tests(unittest.TestCase):
         with zipfile.ZipFile(buffer, "w") as archive:
             archive.writestr("word/document.xml",
                 '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
-                '<w:body><w:p><w:r><w:t>HEXAI local document test</w:t></w:r></w:p></w:body></w:document>')
+                '<w:body><w:p><w:r><w:t>EIDRUM local document test</w:t></w:r></w:p></w:body></w:document>')
         uploaded = self.call("/api/chats/" + chat + "/attachments", "POST",
                              {"filename": "test.docx", "data": base64.b64encode(buffer.getvalue()).decode()})
         stored = self.server.store.get_attachments(chat, [uploaded["id"]])
-        self.assertIn("HEXAI local document test", stored[0]["extracted_text"])
+        self.assertIn("EIDRUM local document test", stored[0]["extracted_text"])
 
     def test_attachment_storage_and_chat_context(self):
         import base64
@@ -808,7 +808,7 @@ class Tests(unittest.TestCase):
     def test_image_generation_endpoint(self):
         from unittest.mock import patch
         fake = {"filename": "test.png", "data": "aGVsbG8=", "width": 512, "height": 512, "model": "mock.safetensors"}
-        with patch("hxai.image.generate_image", return_value=fake) as mocked:
+        with patch("eidrum.image.generate_image", return_value=fake) as mocked:
             result = self.call("/api/image/generate", "POST",
                                {"prompt": "A red submarine", "width": 512, "height": 512, "steps": 20})
         self.assertEqual(result["filename"], "test.png")
@@ -820,7 +820,7 @@ class Tests(unittest.TestCase):
         fake = {"filename": "img2img.png", "data": "aGVsbG8=", "width": 512, "height": 512,
                 "model": "mock.safetensors", "used_reference": True, "denoise": 0.4}
         reference = base64.b64encode(b"fake-png-data").decode()
-        with patch("hxai.image.generate_image", return_value=fake) as mocked:
+        with patch("eidrum.image.generate_image", return_value=fake) as mocked:
             result = self.call("/api/image/generate", "POST", {
                 "prompt": "Keep the composition", "reference": reference,
                 "reference_extension": ".png", "denoise": 0.4,
@@ -839,9 +839,9 @@ class Tests(unittest.TestCase):
         import base64
         from unittest.mock import patch
         payload = {"data": base64.b64encode(b"fake audio").decode(), "mime": "audio/webm"}
-        with patch("hxai.voice.transcribe", return_value={"text": "Привет, HEXAI", "language": "ru", "duration": 1.2}) as mocked:
+        with patch("eidrum.voice.transcribe", return_value={"text": "Привет, EIDRUM", "language": "ru", "duration": 1.2}) as mocked:
             result = self.call("/api/voice/transcribe", "POST", payload)
-        self.assertEqual(result["text"], "Привет, HEXAI")
+        self.assertEqual(result["text"], "Привет, EIDRUM")
         mocked.assert_called_once()
 
     def test_explicit_remember_command(self):
@@ -855,19 +855,19 @@ class Tests(unittest.TestCase):
         self.assertIn("прямые ответы", self.provider.last_messages[0]["content"])
 
     def test_agent_workspace_api_lists_and_reads_artifacts(self):
-        from hxai.agent_tools import execute_agent_tool
+        from eidrum.agent_tools import execute_agent_tool
         root = Path(__file__).resolve().parent.parent
         created = execute_agent_tool("create_workspace_file",
                                      {"filename": "api-report.md", "content": "# API report"},
                                      root, self.path.parent / "agent_workspace")
         self.assertTrue(created["created"])
         request = Request(self.server.url + "/api/workspace",
-                          headers={"X-HX-Token": self.token})
+                          headers={"X-Eidrum-Token": self.token})
         with urlopen(request, timeout=10) as response:
             listing = json.loads(response.read())
         self.assertIn("api-report.md", [item["name"] for item in listing["files"]])
         request = Request(self.server.url + "/api/workspace/api-report.md",
-                          headers={"X-HX-Token": self.token})
+                          headers={"X-Eidrum-Token": self.token})
         with urlopen(request, timeout=10) as response:
             detail = json.loads(response.read())
         self.assertEqual(detail["content"], "# API report")
@@ -884,14 +884,14 @@ class Tests(unittest.TestCase):
         for endpoint, key in (("/api/tools/status", "cpu_percent"),
                               ("/api/tools/processes", "processes")):
             request = Request(self.server.url + endpoint,
-                              headers={"X-HX-Token": self.token})
+                              headers={"X-Eidrum-Token": self.token})
             with urlopen(request, timeout=10) as response:
                 result = json.loads(response.read())
             self.assertIn(key, result)
 
     def test_windows_launch_is_allowlisted(self):
         from unittest.mock import patch
-        with patch("hxai.server.subprocess.Popen") as launch:
+        with patch("eidrum.server.subprocess.Popen") as launch:
             result = self.call("/api/tools/launch", "POST", {"app": "notepad"})
         self.assertTrue(result["ok"])
         launch.assert_called_once_with(["notepad.exe"], shell=False, close_fds=True)
@@ -906,7 +906,7 @@ class Tests(unittest.TestCase):
 
     def test_automatic_backup_is_atomic_and_skips_active_generation(self):
         import zipfile
-        from hxai.server import write_auto_backup
+        from eidrum.server import write_auto_backup
         path = write_auto_backup(self.server, keep=2)
         self.assertTrue(path.is_file())
         with zipfile.ZipFile(path) as archive:
@@ -925,12 +925,12 @@ class Tests(unittest.TestCase):
         with zipfile.ZipFile(archive, "w") as zipped:
             zipped.writestr("database.sqlite3", b"test")
         request = Request(self.server.url + "/api/backup/list",
-                          headers={"X-HX-Token": self.token})
+                          headers={"X-Eidrum-Token": self.token})
         with urlopen(request, timeout=10) as response:
             listing = json.loads(response.read())
         self.assertIn("auto-test.zip", [item["name"] for item in listing["files"]])
         request = Request(self.server.url + "/api/backup/download/auto-test.zip",
-                          headers={"X-HX-Token": self.token})
+                          headers={"X-Eidrum-Token": self.token})
         with urlopen(request, timeout=10) as response:
             downloaded = response.read()
         self.assertEqual(downloaded, archive.read_bytes())
@@ -948,7 +948,7 @@ class Tests(unittest.TestCase):
             observed.append(self.server.guard.locked())
             return {"ok": True, "chats": 0, "memories": 0, "personas": 1}
 
-        with patch("hxai.server.restore_backup_bytes", side_effect=fake_restore):
+        with patch("eidrum.server.restore_backup_bytes", side_effect=fake_restore):
             result = self.call("/api/backup/import", "POST",
                                {"data": base64.b64encode(b"fake-archive").decode()})
         self.assertTrue(result["ok"])
@@ -974,7 +974,7 @@ class Tests(unittest.TestCase):
         workspace.mkdir(exist_ok=True)
         (workspace / "report.md").write_text("# Backup report", encoding="utf-8")
         request = Request(self.server.url + "/api/backup/export",
-                          headers={"X-HX-Token": self.token})
+                          headers={"X-Eidrum-Token": self.token})
         with urlopen(request, timeout=10) as response:
             archive = response.read()
         with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
@@ -1100,7 +1100,8 @@ class Tests(unittest.TestCase):
 
     def test_legacy_persona_migration_preserves_existing_chat_and_custom_profiles(self):
         import sqlite3
-        from hxai.storage import LEGACY_DEFAULT_PERSONA, DEFAULT_PERSONA
+        from eidrum.storage import LEGACY_DEFAULT_PERSONA, DEFAULT_PERSONA
+        from eidrum.brand import PRE_REBRAND_NAME
         for custom in (False, True):
             path = self.path.parent / ("legacy-custom.sqlite" if custom else "legacy-factory.sqlite")
             db = sqlite3.connect(path)
@@ -1112,8 +1113,8 @@ class Tests(unittest.TestCase):
                 CREATE TABLE persona_profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
                     persona TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL);
             """)
-            old_prompt = "Пользовательская инструкция" if custom else LEGACY_DEFAULT_PERSONA
-            db.execute("INSERT INTO persona_profiles(name,persona,created,updated) VALUES('HEXAI',?,1,1)", (old_prompt,))
+            old_prompt = "Пользовательская инструкция" if custom else LEGACY_DEFAULT_PERSONA.replace("EIDRUM", PRE_REBRAND_NAME)
+            db.execute("INSERT INTO persona_profiles(name,persona,created,updated) VALUES(?,?,1,1)", (PRE_REBRAND_NAME, old_prompt))
             db.execute("INSERT INTO chats VALUES('existing','Old chat','mock:8b',?,1,1)", (old_prompt,))
             db.execute("INSERT INTO messages(chat_id,role,content,created) VALUES('existing','assistant','old reply',1)")
             db.commit()
@@ -1122,9 +1123,9 @@ class Tests(unittest.TestCase):
             self.assertEqual(store.default_persona()["name"], "Шунт")
             self.assertEqual(store.create()["persona"], DEFAULT_PERSONA)
             old_chat = store.get("existing")
-            self.assertEqual(old_chat["persona"], old_prompt)
-            self.assertEqual(old_chat["persona_name"], "HEXAI")
-            self.assertEqual(old_chat["messages"][0]["persona_name"], "HEXAI")
+            self.assertEqual(old_chat["persona"], old_prompt if custom else LEGACY_DEFAULT_PERSONA)
+            self.assertEqual(old_chat["persona_name"], "EIDRUM")
+            self.assertEqual(old_chat["messages"][0]["persona_name"], "EIDRUM")
             self.assertEqual(len(store.list_personas()), 2 if custom else 1)
             if custom:
                 legacy = next(p for p in store.list_personas() if not p["is_default"])
@@ -1134,7 +1135,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(Store(path).default_persona()["id"], store.default_persona()["id"])
 
     def test_backup_keeps_character_snapshots_and_default(self):
-        from hxai.server import create_backup_bytes
+        from eidrum.server import create_backup_bytes
         profile = self.server.store.add_persona("NPC", "Личная манера.", "mock:8b")
         chat = self.server.store.create(persona_profile_id=profile["id"])
         self.server.store.append(chat["id"], "assistant", "Привет")
@@ -1169,7 +1170,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.server.store.list_memories(), [])
 
     def test_memory_candidates_skip_sensitive_content(self):
-        from hxai.server import memory_candidates
+        from eidrum.server import memory_candidates
         self.assertEqual(memory_candidates("Я люблю чёрный кофе."), [
             ("Пользователь любит чёрный кофе", "Предпочтения")
         ])
@@ -1178,7 +1179,7 @@ class Tests(unittest.TestCase):
 
     def test_memory_api_auth_and_validation(self):
         request = Request(self.server.url + "/api/memory",
-                          headers={"X-HX-Token": self.token})
+                          headers={"X-Eidrum-Token": self.token})
         with urlopen(request, timeout=10) as response:
             self.assertEqual(json.loads(response.read())["memories"], [])
         request = Request(self.server.url + "/api/memory",

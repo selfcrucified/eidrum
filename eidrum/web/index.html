@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#101216">
-  <title>HEXAI · Local Intelligence</title>
+  <title>EIDRUM · Local Intelligence</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/app.js"></script>
 </head>
 <body>
   <div class="shell">
     <aside id="sidebar" class="sidebar">
-      <div class="brand"><div class="logo">HEX<span>.</span></div><div class="brand-name">BUREAU</div></div>
+      <div class="brand"><div class="logo">EIDRUM<span>.</span></div><div class="brand-name">HEX BUREAU</div></div>
       <label class="new-character-label" for="new-character">Персонаж нового чата</label>
       <select id="new-character" class="new-character" disabled><option>Шунт</option></select>
       <button id="new" class="new-chat"><span aria-hidden="true">＋</span> Новый чат</button>
@@ -22,7 +22,7 @@
       <nav id="chats" aria-label="История чатов"></nav>
       <footer class="sidebar-foot">
         <div class="status"><span id="status-dot" class="dot"></span><span id="status">Подключение...</span></div>
-        <div class="muted">Локальный режим · HEXAI 0.5.0-dev</div>
+        <div class="muted">Локальный режим · EIDRUM 0.5.0-dev</div>
       </footer>
     </aside>
     <main>
@@ -36,7 +36,7 @@
       </header>
       <section id="conversation" class="conversation" aria-live="polite">
         <div id="empty" class="empty">
-          <div class="empty-mark">HEX<span>.</span></div>
+          <div class="empty-mark">EIDRUM<span>.</span></div>
           <h1>Локальный интеллект.</h1>
           <p>Выбери модель и начни диалог. История остаётся на этом устройстве.</p>
         </div>
@@ -48,7 +48,7 @@
           <textarea id="prompt" rows="2" placeholder="Напиши сообщение..." aria-label="Сообщение" disabled></textarea>
           <div id="pending-attachments" class="pending-attachments"></div>
           <input id="file-input" type="file" multiple hidden accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.csv,.json,.log,.py,.js,.css,.html,.xml,.yaml,.yml,.pdf,.docx">
-          <div class="composer-foot"><div class="composer-tools"><button id="attach" class="attach-btn" type="button" title="Прикрепить файлы">＋ Файл</button><button id="voice-record" class="attach-btn" type="button" title="Надиктовать сообщение">● Голос</button><button id="voice-mode" class="attach-btn" type="button" title="Непрерывный голосовой диалог">◉ Диалог</button><label class="agent-toggle" title="Разрешить HEXAI использовать локальные инструменты только для чтения"><input id="agent-mode" type="checkbox"> Агент</label></div><span id="metrics">Enter — отправить · Shift+Enter — новая строка</span><button id="send" class="send-btn" type="submit" disabled aria-label="Отправить">↑</button></div>
+          <div class="composer-foot"><div class="composer-tools"><button id="attach" class="attach-btn" type="button" title="Прикрепить файлы">＋ Файл</button><button id="voice-record" class="attach-btn" type="button" title="Надиктовать сообщение">● Голос</button><button id="voice-mode" class="attach-btn" type="button" title="Непрерывный голосовой диалог">◉ Диалог</button><label class="agent-toggle" title="Разрешить EIDRUM использовать локальные инструменты только для чтения"><input id="agent-mode" type="checkbox"> Агент</label></div><span id="metrics">Enter — отправить · Shift+Enter — новая строка</span><button id="send" class="send-btn" type="submit" disabled aria-label="Отправить">↑</button></div>
         </form>
       </div>
     </main>
@@ -70,7 +70,7 @@
         <select id="agent-critic-model"><option value="">Та же модель, что исполнитель</option></select>
         <h3>Новый план</h3>
         <label for="agent-task-title">Название</label>
-        <input id="agent-task-title" maxlength="120" placeholder="Например: Ревизия HEXAI">
+        <input id="agent-task-title" maxlength="120" placeholder="Например: Ревизия EIDRUM">
         <label for="agent-task-objective">Цель</label>
         <textarea id="agent-task-objective" rows="2" maxlength="4000" placeholder="Что должно получиться в итоге"></textarea>
         <div class="agent-decompose-row"><label for="agent-task-steps">Этапы, каждый с новой строки</label><button id="agent-task-decompose" type="button" class="secondary">Разбить цель на этапы</button></div>
@@ -106,7 +106,7 @@
   </dialog>
   <dialog id="backup-dialog">
     <form id="backup-form" method="dialog">
-      <header class="dialog-header"><h2>Резервная копия HEXAI</h2><button id="backup-close" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
+      <header class="dialog-header"><h2>Резервная копия EIDRUM</h2><button id="backup-close" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
       <p class="memory-help">Архив содержит историю, память, персонажей, вложения и сгенерированные изображения. Модели Ollama и ComfyUI в архив не входят.</p>
       <button id="backup-export" type="button" class="primary">Создать и скачать ZIP</button>
       <div class="tools-toolbar"><strong>Сохранённые копии</strong><button id="backup-list-refresh" type="button" class="secondary">Обновить</button></div>
@@ -121,7 +121,7 @@
   </dialog>
   <dialog id="persona-dialog">
     <form id="persona-form" method="dialog">
-      <header class="dialog-header"><h2>Персонажи HEXAI</h2><button id="close-settings" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
+      <header class="dialog-header"><h2>Персонажи EIDRUM</h2><button id="close-settings" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
       <label for="persona-profile">Сохранённые персонажи</label>
       <select id="persona-profile"></select>
       <label for="persona-name">Название персонажа</label>
@@ -165,13 +165,13 @@
   </dialog>
   <dialog id="memory-dialog">
     <form id="memory-form" method="dialog">
-      <header class="dialog-header"><h2>Память HEXAI</h2><button id="memory-close" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
-      <p class="memory-help">HEXAI может предложить сохранить устойчивые предпочтения и факты. Ничего не попадёт в память без твоего подтверждения. Всё хранится локально.</p>
+      <header class="dialog-header"><h2>Память EIDRUM</h2><button id="memory-close" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
+      <p class="memory-help">EIDRUM может предложить сохранить устойчивые предпочтения и факты. Ничего не попадёт в память без твоего подтверждения. Всё хранится локально.</p>
       <section class="memory-section"><h3>Предложения на подтверждение</h3><div id="memory-suggestions" class="memory-list"></div></section>
       <section class="memory-section"><h3>Сохранённая память</h3><div id="memory-list" class="memory-list"></div></section>
       <div class="memory-add">
         <input id="memory-category" maxlength="60" placeholder="Категория, например: Предпочтения">
-        <textarea id="memory-content" rows="2" maxlength="2000" placeholder="Что HEXAI должна помнить..."></textarea>
+        <textarea id="memory-content" rows="2" maxlength="2000" placeholder="Что EIDRUM должна помнить..."></textarea>
         <button id="memory-add" type="button" class="primary">Добавить в память</button>
       </div>
     </form>

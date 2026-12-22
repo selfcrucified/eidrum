@@ -2,6 +2,8 @@
 
 ## 0.5.0-dev
 
+- Renamed the product, Python package, interface, CLI, CI, benchmark, local authorization header and generated file identity to EIDRUM. Kept one-way migration for earlier installations and backups.
+
 - Added user-approved long-term memory suggestions.
 - Added reusable named persona profiles.
 - Made Shunt the single factory conversational character. Added manual NPC creation, new-chat character selection, optional per-character models, and persistent speaker identities for chat history. Preserved custom legacy profiles and existing chats during migration and backup restore.

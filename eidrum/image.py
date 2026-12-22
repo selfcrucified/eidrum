@@ -99,7 +99,7 @@ def generate_image(root, output_dir, prompt, negative="", width=512, height=512,
             raise ValueError("Референс должен быть PNG, JPG или WEBP")
         input_dir = comfy / "input"
         input_dir.mkdir(parents=True, exist_ok=True)
-        input_path = input_dir / ("hexai_ref_" + uuid.uuid4().hex + extension)
+        input_path = input_dir / ("eidrum_ref_" + uuid.uuid4().hex + extension)
         input_path.write_bytes(ref_bytes)
     latent = ["4", 0]
     workflow = {
@@ -111,7 +111,7 @@ def generate_image(root, output_dir, prompt, negative="", width=512, height=512,
             "sampler_name": "euler", "scheduler": "normal", "denoise": denoise if reference else 1.0,
             "model": ["1", 0], "positive": ["2", 0], "negative": ["3", 0], "latent_image": latent}},
         "6": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
-        "7": {"class_type": "SaveImage", "inputs": {"filename_prefix": "HEXAI", "images": ["6", 0]}},
+        "7": {"class_type": "SaveImage", "inputs": {"filename_prefix": "EIDRUM", "images": ["6", 0]}},
     }
     if reference:
         workflow["8"] = {"class_type": "LoadImage", "inputs": {"image": input_path.name}}

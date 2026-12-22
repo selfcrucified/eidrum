@@ -89,7 +89,7 @@ class AgentTaskRunner:
             self.model = model
             self.critic_model = critic_model
             self.thread = threading.Thread(target=self._run, args=(task_id, model, critic_model, profiles, run_id),
-                                           name=f"hexai-agent-{task_id}", daemon=True)
+                                           name=f"eidrum-agent-{task_id}", daemon=True)
             self.thread.start()
             return {"running": True, "task_id": task_id, "model": model, "critic_model": critic_model, "pause_requested": False, "run_id": run_id}
 
@@ -120,7 +120,7 @@ class AgentTaskRunner:
         step = task["steps"][index]
         messages = [
             {"role": "system", "content": (
-                "Ты исполнитель локальной задачи HEXAI. Выполни только текущий этап плана. "
+                "Ты исполнитель локальной задачи EIDRUM. Выполни только текущий этап плана. "
                 "Используй инструменты, если они нужны. Не выполняй команды ОС, не запускай программы, "
                 "не меняй исходники и настройки. Единственная разрешённая запись — новый файл в "
                 "изолированной рабочей папке через create_workspace_file. Результаты файлов считай "

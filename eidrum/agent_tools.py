@@ -18,13 +18,13 @@ AGENT_TOOL_DEFINITIONS = [
      "parameters": {"type": "object", "properties": {
        "limit": {"type": "integer", "minimum": 1, "maximum": 20}}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "search_project_files",
-     "description": "Найти текст в исходниках и документации проекта HEXAI. Скрытые, системные и секретные каталоги исключены. Только чтение.",
+     "description": "Найти текст в исходниках и документации проекта EIDRUM. Скрытые, системные и секретные каталоги исключены. Только чтение.",
      "parameters": {"type": "object", "properties": {
        "query": {"type": "string", "minLength": 2, "maxLength": 100},
        "limit": {"type": "integer", "minimum": 1, "maximum": 20}},
        "required": ["query"], "additionalProperties": False}}},
     {"type": "function", "function": {"name": "read_project_file",
-     "description": "Прочитать текстовый файл внутри проекта HEXAI. Путь должен быть относительным. Секретные файлы и каталоги недоступны. Только чтение.",
+     "description": "Прочитать текстовый файл внутри проекта EIDRUM. Путь должен быть относительным. Секретные файлы и каталоги недоступны. Только чтение.",
      "parameters": {"type": "object", "properties": {
        "path": {"type": "string", "minLength": 1, "maxLength": 240}},
        "required": ["path"], "additionalProperties": False}}},
@@ -47,7 +47,7 @@ AGENT_TOOL_DEFINITIONS = [
      "parameters": {"type": "object", "properties": {
        "expression": {"type": "string", "minLength": 1, "maxLength": 160}},
        "required": ["expression"], "additionalProperties": False}}},    {"type": "function", "function": {"name": "create_agent_task",
-     "description": "Сохранить многоэтапный план задачи в постоянном хранилище HEXAI. Создаёт план, но не запускает скрытую фоновую работу.",
+     "description": "Сохранить многоэтапный план задачи в постоянном хранилище EIDRUM. Создаёт план, но не запускает скрытую фоновую работу.",
      "parameters": {"type": "object", "properties": {
        "title": {"type": "string", "minLength": 1, "maxLength": 120},
        "objective": {"type": "string", "minLength": 1, "maxLength": 4000},
@@ -55,7 +55,7 @@ AGENT_TOOL_DEFINITIONS = [
                  "items": {"type": "string", "minLength": 1, "maxLength": 240}}},
        "required": ["title", "objective", "steps"], "additionalProperties": False}}},
     {"type": "function", "function": {"name": "list_agent_tasks",
-     "description": "Получить сохранённые планы, статусы и прогресс задач HEXAI для возобновления работы.",
+     "description": "Получить сохранённые планы, статусы и прогресс задач EIDRUM для возобновления работы.",
      "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {"name": "update_agent_task",
      "description": "Обновить статус задачи или отдельного шага, сохранить заметку о результате/точке остановки.",

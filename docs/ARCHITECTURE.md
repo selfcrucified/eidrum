@@ -1,15 +1,15 @@
-# HEXAI architecture
+# EIDRUM architecture
 
 ## Runtime
 
-- Python 3.12 desktop entrypoint: `hxai/__main__.py`
-- Loopback-only HTTP server: `hxai/server.py`
-- Local Ollama adapter: `hxai/provider.py`
-- SQLite persistence: `hxai/storage.py`
-- Sandboxed agent tools: `hxai/agent_tools.py`
-- Offline Russian speech recognition: `hxai/voice.py`
-- ComfyUI image generation: `hxai/image.py`
-- Browser UI: `hxai/web/`
+- Python 3.12 desktop entrypoint: `eidrum/__main__.py`
+- Loopback-only HTTP server: `eidrum/server.py`
+- Local Ollama adapter: `eidrum/provider.py`
+- SQLite persistence: `eidrum/storage.py`
+- Sandboxed agent tools: `eidrum/agent_tools.py`
+- Offline Russian speech recognition: `eidrum/voice.py`
+- ComfyUI image generation: `eidrum/image.py`
+- Browser UI: `eidrum/web/`
 
 ## Request flow
 
@@ -40,7 +40,7 @@
 - Each explicit run has a unique ID. SQLite stores its start, step starts, tool calls before execution and corresponding tool results, specialist answers, critic verdicts, confirmed checkpoints, pauses and failures. Call IDs correlate attempts and results; an unmatched call does not prove execution.
 - Checkpoints and their completion events are written in one transaction. Tool data previews are size-bounded; the critic receives recent actual tool results in addition to the model's answer. The review remains model-assisted, not a guarantee of correctness.
 - The authenticated task journal API provides newest-first pagination (up to 200 events per request). The task board shows a collapsible journal, including timestamps, specialist/model, stage and result. Events are local, included in backups and removed with their task.
-- Starting HEXAI or restoring a backup detects abandoned active runs. Unconfirmed stages return to pending and the task is paused; completed stages stay intact. Provider failures also pause the task rather than discarding progress. Resume always requires a user action; the resumed specialist receives recent prior tool records to avoid blindly duplicating work.
+- Starting EIDRUM or restoring a backup detects abandoned active runs. Unconfirmed stages return to pending and the task is paused; completed stages stay intact. Provider failures also pause the task rather than discarding progress. Resume always requires a user action; the resumed specialist receives recent prior tool records to avoid blindly duplicating work.
 - Model-issued actions remain bounded to four tool rounds with at most eight calls in a round per attempt. Automatic and manual backup creation wait until the runner is stopped to avoid mismatching database and workspace snapshots.
 
 
@@ -59,7 +59,7 @@
 - The selected specialist's instructions and model are used for that step. An empty specialist model falls back to the task's default executor model. The actual role and model appear on completed steps.
 - Completed steps persist their specialist role, model and checkpoint note. Later specialists receive prior checkpoint notes as untrusted reference data, creating a shared task context without treating earlier outputs as instructions.
 - Specialist model assignments needed for unfinished steps are validated against installed Ollama models before a task starts. The critic remains a separate optional model.
-- Specialists execute sequentially through the shared GPU lock. HEXAI does not load all specialist models concurrently, which avoids needless VRAM contention on 8 GB GPUs.
+- Specialists execute sequentially through the shared GPU lock. EIDRUM does not load all specialist models concurrently, which avoids needless VRAM contention on 8 GB GPUs.
 
 ## Agent sandbox
 
@@ -94,7 +94,7 @@ Ollama and ComfyUI share the GPU. The server serializes inference through a GPU 
 
 - `tests/`: API, persistence, security boundaries, agent tools and backup recovery.
 - `benchmark/`: offline benchmark harness smoke tests.
-- `node --check hxai/web/app.js`: browser JavaScript syntax check.
+- `node --check eidrum/web/app.js`: browser JavaScript syntax check.
 - `.github/workflows/ci.yml`: runs compilation, JavaScript syntax validation, application tests and benchmark smoke tests on pushes and pull requests.
 
 ## Conversational characters
@@ -115,7 +115,7 @@ are created manually.
   replies. The model receives the active name and labels previous characters' replies.
 - The optional preferred model is selected only when available in the UI;
   otherwise the current chat model is used. A character does not grant tool permissions.
-- Old untouched HEXAI profiles migrate to Shunt. Custom legacy profiles and existing
+- Old untouched EIDRUM profiles migrate to Shunt. Custom legacy profiles and existing
   chat prompts/history are preserved. Character data is included in backup/restore.
 - Avatars, structured character traits, generation controls, character-specific
   memories and voices remain follow-up options. Memory is still shared across chats.

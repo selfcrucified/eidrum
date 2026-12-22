@@ -4,9 +4,9 @@ let token="", defaultPersona="", defaultPersonaId=null, defaultPersonaName="Шу
 const hint="Enter — отправить · Shift+Enter — новая строка";
 function notice(text=""){ $("notice").textContent=text; }
 async function api(path,method="GET",body) {
-  const options={method,headers:{"X-HX-Token":token}};
+  const options={method,headers:{"X-Eidrum-Token":token}};
   if(method!=="GET") {
-    options.headers={"Content-Type":"application/json","X-HX-Token":token};
+    options.headers={"Content-Type":"application/json","X-Eidrum-Token":token};
     options.body=JSON.stringify(body??{});
   }
   const response=await fetch(path,options);
@@ -249,7 +249,7 @@ async function send(){
   let finished=false;
   try {
     const response=await fetch("/api/chats/"+current.id+"/send",{
-      method:"POST",headers:{"Content-Type":"application/json","X-HX-Token":token},
+      method:"POST",headers:{"Content-Type":"application/json","X-Eidrum-Token":token},
       body:JSON.stringify({message:text,model,attachments:uploaded,agent:$("agent-mode").checked}),signal:aborter.signal
     });
     if(!response.ok)throw new Error((await response.json()).error||"Ошибка генерации");
@@ -293,7 +293,7 @@ async function searchHistory(query){
   const q=query.trim();
   if(!q){$("search-results").hidden=true;$("chats").hidden=false;$("search-results").replaceChildren();return;}
   try{
-    const response=await fetch("/api/search?q="+encodeURIComponent(q),{headers:{"X-HX-Token":token}});
+    const response=await fetch("/api/search?q="+encodeURIComponent(q),{headers:{"X-Eidrum-Token":token}});
     const data=await response.json();
     if(!response.ok)throw new Error(data.error||"Ошибка поиска");
     const box=$("search-results");box.replaceChildren();$("chats").hidden=true;box.hidden=false;
@@ -617,7 +617,7 @@ $("tools-refresh").onclick=refreshLocalTools;
 $('workspace-refresh').onclick=refreshWorkspaceFiles;
 $("tools-launch").onclick=async()=>{
   const app=$("tools-app").value,label=$("tools-app").selectedOptions[0].textContent;
-  if(!confirm("Разрешаешь HEXAI запустить приложение Windows: "+label+"?"))return;
+  if(!confirm("Разрешаешь EIDRUM запустить приложение Windows: "+label+"?"))return;
   try{await api("/api/tools/launch","POST",{app});$("tools-message").textContent=label+" запущен."; }catch(e){$("tools-message").textContent=e.message;}
 };
 $("tools-open-url").onclick=async()=>{
@@ -638,7 +638,7 @@ async function refreshBackupList(){
       const download=document.createElement("button");download.type="button";download.className="secondary";download.textContent="Скачать";
       download.onclick=async()=>{
         try{
-          const response=await fetch("/api/backup/download/"+encodeURIComponent(file.name),{headers:{"X-HX-Token":token}});
+          const response=await fetch("/api/backup/download/"+encodeURIComponent(file.name),{headers:{"X-Eidrum-Token":token}});
           if(!response.ok){const error=await response.json();throw new Error(error.error||"Ошибка скачивания");}
           const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement("a");
           link.href=url;link.download=file.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -653,10 +653,10 @@ $('backup-list-refresh').onclick=refreshBackupList;
 $("backup-export").onclick=async()=>{
   const button=$("backup-export");button.disabled=true;$("backup-status").textContent="Создаю архив локальных данных…";
   try{
-    const response=await fetch("/api/backup/export",{headers:{"X-HX-Token":token}});
+    const response=await fetch("/api/backup/export",{headers:{"X-Eidrum-Token":token}});
     if(!response.ok){const err=await response.json();throw new Error(err.error||"Ошибка экспорта");}
     const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement("a");
-    link.href=url;link.download="HEXAI-backup-"+new Date().toISOString().slice(0,10)+".zip";link.click();
+    link.href=url;link.download="EIDRUM-backup-"+new Date().toISOString().slice(0,10)+".zip";link.click();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
     $("backup-status").textContent="Архив создан · "+(blob.size/1024/1024).toFixed(1)+" МБ.";
   }catch(e){$("backup-status").textContent=e.message;}
@@ -666,7 +666,7 @@ $("backup-import").onclick=async()=>{
   const file=$("backup-file").files?.[0];
   if(!file){$("backup-status").textContent="Выбери ZIP-архив.";return;}
   if(file.size>128*1024*1024){$("backup-status").textContent="Архив больше 128 МБ.";return;}
-  if(!confirm("Восстановление заменит текущую историю, память, персонажей, вложения и изображения. Перед этим HEXAI создаст автоматическую копию текущих данных. Продолжить?"))return;
+  if(!confirm("Восстановление заменит текущую историю, память, персонажей, вложения и изображения. Перед этим EIDRUM создаст автоматическую копию текущих данных. Продолжить?"))return;
   const button=$("backup-import");button.disabled=true;$("backup-status").textContent="Проверяю архив и восстанавливаю данные…";
   try{
     const encoded=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]);reader.onerror=()=>reject(new Error("Не удалось прочитать ZIP"));reader.readAsDataURL(file);});
@@ -696,9 +696,9 @@ $("image-generate").onclick=async()=>{
       reference_extension:referenceFile?"."+referenceFile.name.split(".").pop().toLowerCase():".png",
       denoise:Number($("image-strength").value)/100
     });
-    const img=document.createElement("img");img.alt="Изображение, созданное HEXAI";img.src="data:image/png;base64,"+result.data;
+    const img=document.createElement("img");img.alt="Изображение, созданное EIDRUM";img.src="data:image/png;base64,"+result.data;
     const info=document.createElement("div");info.className="image-info";info.textContent=result.model+" · "+result.width+"×"+result.height;
-    const download=document.createElement("a");download.className="image-download";download.textContent="Сохранить PNG";download.href=img.src;download.download="HEXAI-"+result.filename;
+    const download=document.createElement("a");download.className="image-download";download.textContent="Сохранить PNG";download.href=img.src;download.download="EIDRUM-"+result.filename;
     $("image-result").append(img,info,download);$("image-status").textContent=result.used_reference?"Готово. Референс обработан, результат сохранён локально.":"Готово. Файл сохранён локально.";
   }catch(e){$("image-status").textContent=e.message;}
   finally{button.disabled=false;button.textContent="Создать";}

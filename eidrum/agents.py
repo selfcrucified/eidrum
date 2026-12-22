@@ -1,4 +1,4 @@
-"""Small specialist roster for HEXAI's sequential multi-agent coordinator.
+"""Small specialist roster for EIDRUM's sequential multi-agent coordinator.
 
 Specialists share one local inference slot. This is deliberate: on 8 GB GPUs,
 loading several models concurrently is usually worse than handing off work sequentially.
@@ -59,6 +59,6 @@ def agent_system_prompt(role, profile_instructions=None):
     agent = AGENTS.get(role, AGENTS["coordinator"])
     instructions = profile_instructions if isinstance(profile_instructions, str) and profile_instructions.strip() else agent["instructions"]
     return (
-        f"Твоя роль в HEXAI: {agent['name']}. Специализация: {agent['purpose']}. "
+        f"Твоя роль в EIDRUM: {agent['name']}. Специализация: {agent['purpose']}. "
         f"{instructions} Работай только доступными инструментами и соблюдай общие ограничения безопасности."
     )

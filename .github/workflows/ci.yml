@@ -1,4 +1,4 @@
-name: HEXAI CI
+name: EIDRUM CI
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: hexai-ci-${{ github.ref }}
+  group: eidrum-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -37,10 +37,10 @@ jobs:
         run: python -m pip install --upgrade pip psutil pypdf
 
       - name: Compile Python modules
-        run: python -m compileall -q hxai tests benchmark
+        run: python -m compileall -q eidrum tests benchmark
 
       - name: Check browser JavaScript
-        run: node --check hxai/web/app.js
+        run: node --check eidrum/web/app.js
 
       - name: Run application tests
         run: python -m unittest discover -s tests -v

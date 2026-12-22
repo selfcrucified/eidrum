@@ -1,11 +1,11 @@
-# HEXAI
+# EIDRUM
 
 Local-first, model-agnostic AI platform by HEX Bureau.
 
 ## Windows quick start
 
 1. Install Python 3.12 and Ollama.
-2. Clone this repository.
+2. Clone [this repository](https://github.com/selfcrucified/eidrum).
 3. In PowerShell, from the repository folder:
 
 ```powershell
@@ -19,6 +19,10 @@ python -m venv .venv
 5. Launch `start.cmd`.
 
 Chat history, memories, attachments and generated images are stored locally under `data/`. Ollama model storage is configured separately. The application binds only to `127.0.0.1`.
+
+## Upgrading an existing installation
+
+Close the previous application before updating or renaming its folder. Keep the existing `data/`, `.venv/`, local models and ComfyUI files; run the updated `start.cmd`. The app updates built-in character labels and factory prompts without rewriting conversation contents or custom prompts. If using the default data directory rather than the launcher, the existing directory is moved only if the new one does not exist. Existing backups remain readable.
 
 ## Local privacy
 
@@ -37,7 +41,7 @@ Chat history, memories, attachments and generated images are stored locally unde
 
 - Local Ollama adapter with streaming responses and model selection.
 - SQLite chat history and authenticated loopback API.
-- Shunt (Шунт) is the default conversational character: a customisable, sarcastic local HEXAI companion.
+- Shunt (Шунт) is the default conversational character: a customisable, sarcastic local EIDRUM companion.
 - Optional agent mode using Ollama native tool calling, with bounded multi-step loops and transparent execution traces.
 - Sandboxed local agent tools: system status, process list, project search, project file reading, safe arithmetic and create-only workspace artifact creation. No shell, overwrite, delete or source-tree write access.
 - Editable long-term memory, shared across chats; conservative non-sensitive suggestions require explicit approval; `Запомни:` is an explicit immediate-save command.
@@ -58,7 +62,7 @@ Chat history, memories, attachments and generated images are stored locally unde
 
 Ollama models can be stored outside the repository by setting `OLLAMA_MODELS`. Keep `OLLAMA_NO_CLOUD=1` enabled or set `{"disable_ollama_cloud": true}` in `%USERPROFILE%\.ollama\server.json`.
 
-For Russian dictation, the Vosk model is stored under `voice_models/vosk/`. On Windows, if the project path contains non-ASCII characters, configure `HEXAI_VOSK_MODEL` to an ASCII path to the model. The bundled launcher uses `K:\HEXAI_VOICE\vosk-model-small-ru-0.22`.
+For Russian dictation, the Vosk model is stored under `voice_models/vosk/`. Set `EIDRUM_VOSK_MODEL` to an ASCII path if needed. On Windows the launcher also looks for `K:/EIDRUM_VOICE/vosk-model-small-ru-0.22` and accepts the previous installation location during migration.
 
 For image generation, ComfyUI runs locally on `127.0.0.1:8188`. The installed checkpoint is `DreamShaper8_pruned.safetensors` in `models/checkpoints`. The local checkpoint is kept outside Git because of its size. ComfyUI uses the RTX 3060 Ti CUDA runtime; Ollama and ComfyUI inference are serialized to avoid competing for 8 GB of VRAM.
 
@@ -67,7 +71,7 @@ For image generation, ComfyUI runs locally on `127.0.0.1:8188`. The installed ch
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 .\.venv\Scripts\python.exe -m unittest discover -s benchmark -p "test_*.py" -v
-node --check hxai/web/app.js
+node --check eidrum/web/app.js
 ```
 
 ## Current limitations
