@@ -20,9 +20,33 @@ class FakeProvider(ModelProvider):
 
     def stream(self, model, messages, tools=None):
         self.last_messages = list(messages)
+        if any("ПРОВЕРКА ВЫПОЛНЕНИЯ ЭТАПА" in item.get("content", "") for item in messages):
+            yield {"message": {"content": json.dumps({"verdict": "pass", "reason": "Результат соответствует этапу."})},
+                   "done": True, "eval_count": 4, "eval_duration": 1_000_000_000}
+            return
         yield {"message": {"content": "hello"}, "done": False}
         yield {"message": {"content": "!"}, "done": True,
                "eval_count": 2, "eval_duration": 1_000_000_000}
+
+
+class RepairingProvider(FakeProvider):
+    def __init__(self):
+        super().__init__()
+        self.execution_calls = 0
+        self.review_calls = 0
+
+    def stream(self, model, messages, tools=None):
+        self.last_messages = list(messages)
+        is_review = any("ПРОВЕРКА ВЫПОЛНЕНИЯ ЭТАПА" in item.get("content", "") for item in messages)
+        if is_review:
+            self.review_calls += 1
+            verdict = "retry" if self.review_calls == 1 else "pass"
+            reason = "Добавь конкретику." if verdict == "retry" else "Исправленный результат проверен."
+            yield {"message": {"content": json.dumps({"verdict": verdict, "reason": reason})}, "done": True}
+        else:
+            self.execution_calls += 1
+            result = "Первый черновик." if self.execution_calls == 1 else "Исправленный конкретный результат."
+            yield {"message": {"content": result}, "done": True}
 
 
 class ToolCallingProvider(FakeProvider):
@@ -144,6 +168,22 @@ class Tests(unittest.TestCase):
         self.assertEqual(task["status"], "completed")
         self.assertEqual(task["steps"][0]["status"], "completed")
         self.assertIn("hello", task["steps"][0]["note"])
+
+    def test_agent_runner_self_corrects_once_after_failed_review(self):
+        self.server.provider = RepairingProvider()
+        created = self.call("/api/agent/tasks", "POST", {
+            "title": "Самоисправление", "objective": "Получить проверяемый результат.",
+            "steps": ["Подготовить конкретный результат"]
+        })
+        task_id = created["id"]
+        self.call("/api/agent/tasks/" + str(task_id) + "/run", "POST", {"model": "mock:8b"})
+        self.server.agent_runner.thread.join(timeout=5)
+        task = self.server.store.get_agent_task(task_id)
+        self.assertEqual(task["status"], "completed")
+        self.assertEqual(task["steps"][0]["status"], "completed")
+        self.assertIn("Исправленный конкретный результат", task["steps"][0]["note"])
+        self.assertEqual(self.server.provider.execution_calls, 2)
+        self.assertEqual(self.server.provider.review_calls, 2)
 
     def test_agent_runner_rejects_uninstalled_model(self):
         created = self.call("/api/agent/tasks", "POST", {
