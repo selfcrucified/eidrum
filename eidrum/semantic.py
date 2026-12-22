@@ -1,3 +1,5 @@
+[Reading 469 lines from start (total: 469 lines, 0 remaining)]
+
 """Optional, local semantic index for chat episodes and saved facts.
 
 Only derived vectors are rebuilt. Sources remain in the original SQLite tables.
@@ -15,7 +17,7 @@ CHUNK_SIZE = 520
 OVERLAP = 100
 BATCH_SIZE = 6
 MIN_SIMILARITY = 0.35
-VERSION = "eidrum-semantic-v1"
+VERSION = "eidrum-semantic-v2-task-prompts"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS semantic_settings (
     id INTEGER PRIMARY KEY CHECK(id=1), model TEXT NOT NULL DEFAULT '',
@@ -34,6 +36,27 @@ CREATE TABLE IF NOT EXISTS semantic_chunks (
     FOREIGN KEY(kind,source_id) REFERENCES semantic_sources(kind,source_id) ON DELETE CASCADE
 );
 """
+
+
+def embedding_input(model, text, kind):
+    """Apply model-specific asymmetric retrieval prompts to documents and queries."""
+    name = model.casefold()
+    if kind not in {"query", "document"}:
+        raise ValueError("Invalid semantic embedding input kind")
+    if "embeddinggemma" in name:
+        prefix = "task: search result | query: " if kind == "query" else "title: none | text: "
+    elif "nomic-embed-text" in name:
+        prefix = "search_query: " if kind == "query" else "search_document: "
+    elif "multilingual-e5" in name or name.startswith("e5-") or "/e5-" in name:
+        prefix = "query: " if kind == "query" else "passage: "
+    elif "qwen3-embedding" in name:
+        prefix = ("Instruct: Given a question, retrieve passages that answer the question\nQuery: "
+                  if kind == "query" else "")
+    elif "mxbai-embed-large" in name:
+        prefix = "Represent this sentence for searching relevant passages: "
+    else:
+        prefix = ""
+    return prefix + text
 
 
 def migrate_semantic_schema(db):
@@ -230,7 +253,7 @@ class SemanticMemory:
             offset, content = item["offset"], item["content"]
             chunk = content if item["kind"]=="document" else content[offset:offset+CHUNK_SIZE]
             if chunk.strip():
-                texts.append(chunk)
+                texts.append(embedding_input(model, chunk, "document"))
                 valid.append(item)
         vectors = self.provider.embed(model, texts) if texts else []
         if self.stop_event.is_set() or self._identity(model) != key:
@@ -364,7 +387,7 @@ class SemanticMemory:
             with self.store.connect() as db:
                 if not db.execute("SELECT 1 FROM semantic_chunks UNION ALL SELECT 1 FROM document_vectors LIMIT 1").fetchone():
                     return empty
-            result = self.provider.embed(model, [prompt[:2000]])
+            result = self.provider.embed(model, [embedding_input(model, prompt[:2000], "query")])
             if self._identity(model) != key:
                 return empty
             if len(result) != 1:

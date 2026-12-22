@@ -1,3 +1,5 @@
+[Reading 245 lines from start (total: 245 lines, 0 remaining)]
+
 import io
 import json
 import sqlite3
@@ -11,7 +13,7 @@ from unittest.mock import patch
 
 from eidrum.provider import ModelProvider, OllamaProvider
 from eidrum.recall import keywords, select_facts
-from eidrum.semantic import SemanticMemory, CHUNK_SIZE, hybrid_records, pack_vector
+from eidrum.semantic import SemanticMemory, CHUNK_SIZE, hybrid_records, pack_vector, embedding_input, VERSION
 from eidrum.server import create_backup_bytes, restore_backup_bytes
 from eidrum.storage import Store
 
@@ -174,6 +176,43 @@ class SemanticTests(unittest.TestCase):
         while self.index.status()["indexed"]==0 and time.monotonic()<deadline:
             time.sleep(.02)
         self.assertEqual(self.index.status()["indexed"],1)
+
+    def test_model_specific_asymmetric_embedding_prompts(self):
+        self.assertEqual(embedding_input("embeddinggemma:latest", "text", "query"),
+                         "task: search result | query: text")
+        self.assertEqual(embedding_input("embeddinggemma:latest", "text", "document"),
+                         "title: none | text: text")
+        self.assertEqual(embedding_input("nomic-embed-text:latest", "text", "query"),
+                         "search_query: text")
+        self.assertEqual(embedding_input("nomic-embed-text:latest", "text", "document"),
+                         "search_document: text")
+        self.assertEqual(embedding_input("multilingual-e5-large", "text", "query"), "query: text")
+        self.assertEqual(embedding_input("multilingual-e5-large", "text", "document"), "passage: text")
+        self.assertTrue(embedding_input("qwen3-embedding:0.6b", "question", "query").startswith("Instruct: "))
+        self.assertEqual(embedding_input("qwen3-embedding:0.6b", "passage", "document"), "passage")
+        self.assertEqual(embedding_input("mock-embedding:latest", "text", "query"), "text")
+        self.assertEqual(embedding_input("mock-embedding:latest", "text", "document"), "text")
+        self.assertIn("v2", VERSION)
+        with self.assertRaises(ValueError):
+            embedding_input("embeddinggemma:latest", "text", "other")
+
+    def test_embeddinggemma_prefixes_reach_indexer_and_query(self):
+        provider = FakeEmbeddingProvider()
+        provider.embedding_models = lambda: ["embeddinggemma:latest"]
+        provider.embedding_identity = lambda model: "embeddinggemma-test-digest"
+        source = self.store.create()
+        self.store.append(source["id"], "user", "memory fixture")
+        index = SemanticMemory(self.store, provider, self.lock, autostart=False)
+        try:
+            index.configure("embeddinggemma:latest")
+            index.index_batch()
+            self.assertTrue(provider.calls)
+            self.assertEqual(provider.calls[0][0], "title: none | text: memory fixture")
+            with patch("eidrum.semantic.ram_pressure", return_value=False):
+                index.search(self.store.create(), "find this memory", None)
+            self.assertEqual(provider.calls[-1][0], "task: search result | query: find this memory")
+        finally:
+            index.close()
 
     def test_validation_and_hybrid_ranking(self):
         for bad in ([float("nan")], [0], [True], [], ["1"]):

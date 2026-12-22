@@ -1,3 +1,5 @@
+[Reading 107 lines from start (total: 107 lines, 0 remaining)]
+
 # Local VRAM profile
 
 Measured on Dude, 2026-12-22. These are point-in-time measurements, not a universal model benchmark.
@@ -39,11 +41,11 @@ Ran the real local EIDRUM HTTP generation path against Qwen3 Abliterated 8B with
 
 | Case | Exact result | First visible token | Decode speed | Summary sources |
 |---|---:|---:|---:|---:|
-| Cross-chat associative link | pass | 5.83 s | 61.8 tokens/s | 0 |
-| Current fact version | pass | 2.39 s | 60.7 tokens/s | 0 |
-| Persona memory isolation | pass | 2.28 s | 72.1 tokens/s | 0 |
-| Deep checkpoint in 1,024-message history | pass | 3.02 s | 74.6 tokens/s | 11 |
-| Resume from a separate chat | pass | 2.75 s | 78.0 tokens/s | 9 |
+| Cross-chat associative link | pass | 16.41 s | 61.8 tokens/s | 0 |
+| Current fact version | pass | 2.59 s | 78.0 tokens/s | 0 |
+| Persona memory isolation | pass | 2.25 s | 50.2 tokens/s | 0 |
+| Deep checkpoint in 1,024-message history | pass | 3.05 s | 70.8 tokens/s | 11 |
+| Resume from a separate chat | pass | 2.77 s | 76.2 tokens/s | 9 |
 
 Result: **5/5 strict live-model cases passed**. The deep-history case recovered the early checkpoint — `XENON-314` — and the separate-chat resume recovered `ZETA-926`. The current-fact case returned the new value rather than the retired value; persona isolation did not disclose the private fixture.
 
@@ -51,7 +53,15 @@ The 1,024-message test exposed a hierarchy-selection bug: a root summary spannin
 
 The CPU-only associative-retrieval fixture was also run with 2,048 irrelevant messages: **7/7 labeled targets recovered after associative expansion**, compared with 3/7 direct lexical hits. Median lookup times across cases were approximately 3.7–5.1 ms. This measures retrieval, not model answer quality.
 
-Full local validation after the change: **138/138 application tests**, **4/4 benchmark tests**, and browser JavaScript syntax check passed.
+Full local validation after the change: **140/140 application tests**, **4/4 benchmark tests**, and browser JavaScript syntax check passed.
+
+## Multilingual semantic retrieval profile
+
+Installed Ollama `embeddinggemma:latest` (621 MB; 300M parameters). The adapter runs it on CPU (`num_gpu=0`), leaving the RTX 3060 Ti available for chat generation. EmbeddingGemma is trained on 100+ languages and uses asymmetric task prompts: `task: search result | query: ...` for queries and `title: none | text: ...` for indexed passages. These prefixes are applied by EIDRUM rather than relying on Ollama to infer the task.
+
+A live integration benchmark exercised EIDRUM's actual indexing and semantic-search path: **6/6 Russian paraphrase queries returned the exact expected passage at rank 1** from 12 indexed passages (6 relevant, 6 distractors). Two indexing batches and six queries completed in 2.77 seconds in the reproducible script run. This is a small controlled smoke fixture, not a broad multilingual quality claim. The first unprefixed probe failed, which exposed the missing task instructions; the corrected asymmetric prompts passed.
+
+Changing the semantic prompt/index version invalidates derived vectors and rebuilds them from original local SQLite messages, facts and document passages. Original conversations are never rewritten.
 
 ## Model comparison on the same 1,024-message history
 
