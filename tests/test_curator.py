@@ -106,6 +106,16 @@ class CuratorTests(unittest.TestCase):
         self.assertEqual(len(result),2)
         self.assertEqual([x["category"] for x in result],["Предпочтение","Проект"])
 
+    def test_fallback_survives_local_inference_failure(self):
+        class BrokenProvider(CuratorProvider):
+            def stream(self,model,messages,tools=None):
+                raise RuntimeError("Ollama temporarily unavailable")
+        result=curate(BrokenProvider(),"mock:8b",[
+            {"id":1,"role":"user","content":"I prefer concise answers."}
+        ])
+        self.assertEqual(len(result),1)
+        self.assertEqual(result[0]["evidence_quote"],"I prefer concise answers.")
+
     def test_fallback_runs_without_a_general_model(self):
         class EmbeddingOnly(CuratorProvider):
             def models(self): return ["embeddinggemma:latest","qwen2.5vl:3b"]

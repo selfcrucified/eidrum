@@ -159,6 +159,7 @@ def _deterministic_candidates(sources):
             folded=quote.casefold()
             if re.search(r"(?i)(i prefer|i like|i love|i dislike|i hate|\u043f\u0440\u0435\u0434\u043f\u043e\u0447\u0438\u0442\u0430\u044e|\u043b\u044e\u0431\u043b\u044e|\u043d\u0440\u0430\u0432\u0438\u0442\u0441\u044f)",folded): category="preference"
             elif re.search(r"(?i)(project|\u043f\u0440\u043e\u0435\u043a\u0442|\u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435|\u043f\u0435\u0440\u0435\u0438\u043c\u0435\u043d|official name)",folded): category="project"
+            elif re.search(r"(?i)(decided|chosen|\u0440\u0435\u0448\u0438\u043b|\u0432\u044b\u0431\u0440\u0430\u043b|\u0443\u0442\u0432\u0435\u0440\u0434)",folded): category="decision"
             elif re.search(r"(?i)(always|never|by default|\u043f\u043e \u0443\u043c\u043e\u043b\u0447\u0430\u043d\u0438\u044e|\u0432\u0441\u0435\u0433\u0434\u0430|\u043d\u0438\u043a\u043e\u0433\u0434\u0430|\u043d\u0435 \u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0439)",folded): category="constraint"
             else: category="profile"
             raw.append({"content":quote,"category":category,"key":"","source_message_id":mid,"evidence_quote":quote,"confidence":0.9})
