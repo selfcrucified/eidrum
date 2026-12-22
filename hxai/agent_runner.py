@@ -6,6 +6,11 @@ from pathlib import Path
 
 from .agent_tools import AGENT_TOOL_DEFINITIONS, execute_agent_tool
 
+RUNNER_TOOL_DEFINITIONS = [
+    item for item in AGENT_TOOL_DEFINITIONS
+    if item["function"]["name"] not in {"create_agent_task", "list_agent_tasks", "update_agent_task"}
+]
+
 
 class AgentTaskRunner:
     """Runs one user-started task at a time; checkpoints every completed step."""
@@ -96,7 +101,7 @@ class AgentTaskRunner:
             if pause_reason:
                 return None, pause_reason
             with self.gpu_lock:
-                stream = self.provider.stream(model, messages, tools=AGENT_TOOL_DEFINITIONS)
+                stream = self.provider.stream(model, messages, tools=RUNNER_TOOL_DEFINITIONS)
                 tool_calls, content_parts = [], []
                 try:
                     for chunk in stream:
