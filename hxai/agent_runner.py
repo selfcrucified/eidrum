@@ -1,7 +1,7 @@
 """Explicit, bounded background execution for saved agent task plans."""
 import json
 import threading
-import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from .agent_tools import AGENT_TOOL_DEFINITIONS, execute_agent_tool
@@ -11,6 +11,7 @@ RUNNER_TOOL_DEFINITIONS = [
     item for item in AGENT_TOOL_DEFINITIONS
     if item["function"]["name"] not in {"create_agent_task", "list_agent_tasks", "update_agent_task"}
 ]
+RUNNER_TOOL_NAMES = frozenset(item["function"]["name"] for item in RUNNER_TOOL_DEFINITIONS)
 
 
 class AgentTaskRunner:
@@ -42,6 +43,14 @@ class AgentTaskRunner:
                     "current_agent_model": self.current_agent_model if running else None,
                     "pause_requested": self.pause_event.is_set() if running else False}
 
+    @contextmanager
+    def external_edit(self, task_id=None):
+        """Prevent outside callers from editing a live runner's plan or replacing its DB."""
+        with self.guard:
+            if self.thread and self.thread.is_alive() and (task_id is None or self.task_id == task_id):
+                raise RuntimeError("Задача выполняется. Приостанови исполнителя и дождись остановки.")
+            yield
+
     def start(self, task_id, model, critic_model=None):
         with self.guard:
             if self.thread and self.thread.is_alive():
@@ -51,21 +60,22 @@ class AgentTaskRunner:
                 raise ValueError("Завершённую задачу нельзя запускать повторно")
             if not isinstance(model, str) or not model.strip():
                 raise ValueError("Выбери локальную модель")
-            if model not in self.provider.models():
+            installed = set(self.provider.models())
+            if model not in installed:
                 raise ValueError("Выбранная модель не установлена")
             critic_model = critic_model or model
-            if critic_model not in self.provider.models():
+            if critic_model not in installed:
                 raise ValueError("Модель проверяющего не установлена")
+            profiles = self.store.list_agent_profiles()
+            for profile in profiles:
+                if profile["model"] and profile["model"] not in installed:
+                    raise ValueError("Модель профиля не установлена: " + profile["model"])
+            self.store.update_agent_task(task_id, status="active", note="Исполнение запущено.")
             self.pause_event.clear()
             self.task_id = task_id
             self.model = model
             self.critic_model = critic_model
-            profiles = self.store.list_agent_profiles()
-            for profile in profiles:
-                if profile["model"] and profile["model"] not in self.provider.models():
-                    raise ValueError("Модель профиля не установлена: " + profile["model"])
-            self.store.update_agent_task(task_id, status="active", note="Исполнение запущено.")
-            self.thread = threading.Thread(target=self._run, args=(task_id, model, critic_model),
+            self.thread = threading.Thread(target=self._run, args=(task_id, model, critic_model, profiles),
                                            name=f"hexai-agent-{task_id}", daemon=True)
             self.thread.start()
             return {"running": True, "task_id": task_id, "model": model, "critic_model": critic_model, "pause_requested": False}
@@ -114,7 +124,6 @@ class AgentTaskRunner:
                 + (f"Исправь предыдущий результат с учётом замечания проверяющего: {correction}" if correction else "")
             )}
         ]
-        outputs = []
         for round_number in range(4):
             pause_reason = self._should_pause()
             if pause_reason:
@@ -152,12 +161,14 @@ class AgentTaskRunner:
                             arguments = json.loads(arguments)
                         except ValueError:
                             arguments = {}
-                    result = execute_agent_tool(
-                        name, arguments, self.project_root, self.workspace_root, self.store
-                    )
+                    if isinstance(name, str) and name in RUNNER_TOOL_NAMES:
+                        result = execute_agent_tool(
+                            name, arguments, self.project_root, self.workspace_root
+                        )
+                    else:
+                        result = {"error": "Инструмент недоступен исполнителю задачи"}
                     messages.append({"role": "tool", "tool_name": name,
                                      "content": json.dumps(result, ensure_ascii=False)[:12000]})
-                    outputs.append(f"{name}: {json.dumps(result, ensure_ascii=False)[:600]}")
             if round_number == 3:
                 return None, "Исчерпан лимит в 4 раунда модели с инструментами."
         return None, "Этап не завершён."
@@ -204,10 +215,10 @@ class AgentTaskRunner:
             reason = "Проверяющий не указал причину."
         return verdict["verdict"], reason[:700]
 
-    def _run(self, task_id, model, critic_model):
+    def _run(self, task_id, model, critic_model, profiles):
         try:
             task = self.store.get_agent_task(task_id)
-            profiles = {item["role"]: item for item in self.store.list_agent_profiles()}
+            profiles = {item["role"]: item for item in profiles}
             for index, step in enumerate(task["steps"]):
                 if step["status"] == "completed":
                     continue
@@ -232,21 +243,33 @@ class AgentTaskRunner:
                     self.current_agent_model = agent_model
                 result, error = self._run_step(task, index, agent_model, role=role,
                                                profile_instructions=profile.get("instructions"), handoff_context=handoff_context)
+                error = error or self._should_pause()
                 if error:
                     self.store.update_agent_task(task_id, status="paused",
                                                  step_index=index, step_status="pending",
                                                  note=error)
                     return
                 verdict, reason = self._review_step(task, index, result, critic_model)
+                error = self._should_pause()
+                if error:
+                    self.store.update_agent_task(task_id, status="paused", step_index=index,
+                                                 step_status="pending", note=error)
+                    return
                 if verdict == "retry":
                     result, error = self._run_step(task, index, agent_model, correction=reason, role=role,
                                                    profile_instructions=profile.get("instructions"), handoff_context=handoff_context)
+                    error = error or self._should_pause()
                     if error:
                         self.store.update_agent_task(task_id, status="paused",
                                                      step_index=index, step_status="pending",
                                                      note="Самоисправление остановлено: " + error)
                         return
                     verdict, reason = self._review_step(task, index, result, critic_model)
+                error = self._should_pause()
+                if error:
+                    self.store.update_agent_task(task_id, status="paused", step_index=index,
+                                                 step_status="pending", note=error)
+                    return
                 if verdict != "pass":
                     self.store.update_agent_task(task_id, status="paused",
                                                  step_index=index, step_status="pending",
@@ -254,7 +277,7 @@ class AgentTaskRunner:
                     return
                 self.store.update_agent_task(task_id, step_index=index,
                                              step_status="completed",
-                                             note=(result + "\\nПроверка: PASS. " + reason)[:1000],
+                                             note=(result + "\nПроверка: PASS. " + reason)[:1000],
                                              agent_role=role, agent_model=agent_model)
             self.store.update_agent_task(task_id, status="completed",
                                          note="Все этапы плана выполнены.")

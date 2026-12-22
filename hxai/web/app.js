@@ -432,12 +432,14 @@ async function refreshAgentTasks(){
       : "Исполнитель свободен.";
     if(!data.tasks.length){const empty=document.createElement("span");empty.className="search-empty";empty.textContent="Сохранённых задач пока нет.";list.append(empty);return;}
     for(const task of data.tasks){
+      const executing=runner.running&&runner.task_id===task.id;
       const card=document.createElement("article");card.className="agent-task-card";
       const head=document.createElement("div");head.className="agent-task-head";
       const title=document.createElement("strong");title.textContent="#"+task.id+" · "+task.title;
       const status=document.createElement("select");status.className="agent-task-status";
       for(const [value,label] of Object.entries(agentTaskStatuses)){const option=document.createElement("option");option.value=value;option.textContent=label;status.append(option);}
       status.value=task.status;
+      status.disabled=executing;
       status.onchange=async()=>{try{await api("/api/agent/tasks/"+task.id,"PATCH",{status:status.value});await refreshAgentTasks();}catch(e){$("agent-tasks-status").textContent=e.message;}};
       head.append(title,status);card.append(head);
       const objective=document.createElement("p");objective.className="agent-task-objective";objective.textContent=task.objective;card.append(objective);
@@ -447,6 +449,7 @@ async function refreshAgentTasks(){
         const label=document.createElement("span");label.textContent=(index+1)+". "+step.title;
         const button=document.createElement("button");button.type="button";button.className="agent-step-state state-"+step.status;
         button.textContent=agentStepStatuses[step.status]||step.status;
+        button.disabled=executing;
         button.onclick=async()=>{
           const next=step.status==="completed"?"pending":"completed";
           try{await api("/api/agent/tasks/"+task.id,"PATCH",{status:"active",step_index:index,step_status:next});await refreshAgentTasks();}
@@ -462,8 +465,9 @@ async function refreshAgentTasks(){
       const actions=document.createElement("div");actions.className="agent-task-actions";
       if(task.status!=="completed"&&task.status!=="failed"){
         const run=document.createElement("button");run.type="button";run.className="secondary agent-run-button";
-        const active=task.status==="active";
-        run.textContent=active?"Пауза":"Запустить";
+        const active=executing;
+        run.textContent=active?(runner.pause_requested?"Остановка…":"Пауза"):task.status==="paused"?"Продолжить":"Запустить";
+        run.disabled=active?runner.pause_requested:runner.running;
         run.onclick=async()=>{
           run.disabled=true;
           try{
@@ -476,6 +480,7 @@ async function refreshAgentTasks(){
         actions.append(run);
       }
       const remove=document.createElement("button");remove.type="button";remove.className="text-danger";remove.textContent="Удалить";
+      remove.disabled=executing;
       remove.onclick=async()=>{if(!confirm("Удалить сохранённый план #"+task.id+"?"))return;try{await api("/api/agent/tasks/"+task.id,"DELETE",{});await refreshAgentTasks();}catch(e){$("agent-tasks-status").textContent=e.message;}};
       actions.append(remove);foot.append(updated,actions);card.append(foot);list.append(card);
     }
@@ -491,7 +496,7 @@ $("agent-task-decompose").onclick=async()=>{
   $("agent-tasks-status").textContent="Модель разбивает цель на этапы…";
   try{
     const result=await api("/api/agent/decompose","POST",{objective,model:$("models").value});
-    $("agent-task-steps").value=result.steps.join("\\n");
+    $("agent-task-steps").value=result.steps.join("\n");
     $("agent-tasks-status").textContent="План подготовлен. Проверь этапы и сохрани.";
   }catch(e){$("agent-tasks-status").textContent=e.message;}
   finally{button.disabled=false;}

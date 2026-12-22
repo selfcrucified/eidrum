@@ -1,3 +1,4 @@
+import base64
 import json
 import tempfile
 import threading
@@ -105,7 +106,7 @@ class Tests(unittest.TestCase):
         self.server = Server(self.path, self.provider)
         self.thread = threading.Thread(target=self.server.serve_forever)
         self.thread.start()
-        self.token = self.call("/api/bootstrap")["token"]
+        self.token = self.call("/api/bootstrap", authorized=False)["token"]
 
     def tearDown(self):
         self.server.shutdown()
@@ -178,6 +179,71 @@ class Tests(unittest.TestCase):
         self.assertEqual(task["status"], "completed")
         self.assertEqual(task["steps"][0]["status"], "completed")
         self.assertIn("hello", task["steps"][0]["note"])
+
+    def test_runner_rejects_unadvertised_task_mutation_tools(self):
+        task = self.server.store.create_agent_task(
+            "Защита плана", "Проверить границы инструментов.", ["Проверить"]
+        )
+
+        class AttemptedMutationProvider(FakeProvider):
+            def stream(self, model, messages, tools=None):
+                tool_message = next((item for item in messages if item["role"] == "tool"), None)
+                if tool_message is None:
+                    yield {"message": {"tool_calls": [{"function": {
+                        "name": "update_agent_task", "arguments": {
+                            "task_id": task["id"], "status": "completed",
+                            "step_index": 0, "step_status": "completed"
+                        }
+                    }}]}, "done": True}
+                else:
+                    self.tool_result = json.loads(tool_message["content"])
+                    yield {"message": {"content": "Проверка границ."}, "done": True}
+
+        provider = AttemptedMutationProvider()
+        self.server.agent_runner.provider = provider
+        result, error = self.server.agent_runner._run_step(task, 0, "mock:8b")
+        self.assertIsNone(error)
+        self.assertIn("error", provider.tool_result)
+        saved = self.server.store.get_agent_task(task["id"])
+        self.assertEqual(saved["status"], "planned")
+        self.assertEqual(saved["steps"][0]["status"], "pending")
+
+    def test_running_plan_rejects_external_edits_and_pause_during_review(self):
+        review_started = threading.Event()
+        release_review = threading.Event()
+
+        class SlowReviewProvider(FakeProvider):
+            def stream(self, model, messages, tools=None):
+                if any("ПРОВЕРКА ВЫПОЛНЕНИЯ ЭТАПА" in item.get("content", "") for item in messages):
+                    review_started.set()
+                    if not release_review.wait(timeout=5):
+                        raise RuntimeError("Review did not resume")
+                yield from super().stream(model, messages, tools)
+
+        self.server.agent_runner.provider = SlowReviewProvider()
+        task = self.server.store.create_agent_task("Пауза", "Проверить паузу.", ["Проверить"])
+        path = "/api/agent/tasks/" + str(task["id"])
+        self.call(path + "/run", "POST", {"model": "mock:8b"})
+        try:
+            self.assertTrue(review_started.wait(timeout=5))
+            for method, body in (("PATCH", {"status": "completed"}), ("DELETE", {})):
+                with self.assertRaises(HTTPError) as ctx:
+                    self.call(path, method, body)
+                self.assertEqual(ctx.exception.code, 409)
+            with self.assertRaises(HTTPError) as ctx:
+                self.call("/api/backup/import", "POST", {"data": base64.b64encode(b"zip").decode()})
+            self.assertEqual(ctx.exception.code, 409)
+            self.call(path + "/pause", "POST", {})
+        finally:
+            release_review.set()
+            self.server.agent_runner.thread.join(timeout=5)
+        self.assertFalse(self.server.agent_runner.thread.is_alive())
+        saved = self.server.store.get_agent_task(task["id"])
+        self.assertEqual(saved["status"], "paused")
+        self.assertEqual(saved["steps"][0]["status"], "pending")
+        self.call(path + "/run", "POST", {"model": "mock:8b"})
+        self.server.agent_runner.thread.join(timeout=5)
+        self.assertEqual(self.server.store.get_agent_task(task["id"])["status"], "completed")
 
     def test_agent_runner_self_corrects_once_after_failed_review(self):
         self.server.provider = RepairingProvider()

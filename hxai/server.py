@@ -561,9 +561,13 @@ class Handler(BaseHTTPRequestHandler):
             task_id = int(agent_task_match.group(1))
             if method == "DELETE":
                 self.body()
-                if self.server.agent_runner.snapshot().get("task_id") == task_id:
-                    raise RequestError(409, "Нельзя удалить задачу во время исполнения. Сначала поставь её на паузу.")
-                self.server.store.delete_agent_task(task_id)
+                try:
+                    with self.server.agent_runner.external_edit(task_id):
+                        self.server.store.delete_agent_task(task_id)
+                except RuntimeError as exc:
+                    raise RequestError(409, str(exc))
+                except KeyError as exc:
+                    raise RequestError(404, str(exc))
                 self.json({"ok": True})
             else:
                 data = self.body()
@@ -580,7 +584,11 @@ class Handler(BaseHTTPRequestHandler):
                 if note is not None and not isinstance(note, str):
                     raise RequestError(400, "Некорректная заметка")
                 try:
-                    self.json(self.server.store.update_agent_task(task_id, status, step_index, step_status, note))
+                    with self.server.agent_runner.external_edit(task_id):
+                        updated = self.server.store.update_agent_task(task_id, status, step_index, step_status, note)
+                    self.json(updated)
+                except RuntimeError as exc:
+                    raise RequestError(409, str(exc))
                 except KeyError as exc:
                     raise RequestError(404, str(exc))
                 except ValueError as exc:
@@ -710,7 +718,10 @@ class Handler(BaseHTTPRequestHandler):
                 if self.server.active:
                     raise RequestError(409, "Дождись завершения текущей генерации перед восстановлением")
                 try:
-                    result = restore_backup_bytes(self.server.store, payload)
+                    with self.server.agent_runner.external_edit():
+                        result = restore_backup_bytes(self.server.store, payload)
+                except RuntimeError as exc:
+                    raise RequestError(409, str(exc))
                 except (ValueError, zipfile.BadZipFile, OSError, sqlite3.Error) as exc:
                     raise RequestError(400, "Не удалось восстановить резервную копию: " + str(exc))
             self.json(result)
@@ -1075,6 +1086,15 @@ class Handler(BaseHTTPRequestHandler):
                             arguments = {}
                     if tool_rounds > 3:
                         result = {"error": "Достигнут лимит в 3 последовательных раундов инструментов"}
+                    elif name == "update_agent_task":
+                        try:
+                            task_id = arguments.get("task_id") if isinstance(arguments, dict) else None
+                            with self.server.agent_runner.external_edit(task_id):
+                                result = execute_agent_tool(
+                                    name, arguments, project_root, self.server.store.path.parent / "agent_workspace", self.server.store
+                                )
+                        except RuntimeError as exc:
+                            result = {"error": str(exc)}
                     else:
                         result = execute_agent_tool(
                             name, arguments, project_root, self.server.store.path.parent / "agent_workspace", self.server.store

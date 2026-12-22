@@ -30,7 +30,7 @@
 - Task execution is started explicitly by the user from the task board and runs in one background worker at a time.
 - The worker executes one planned step at a time through the selected local model, records a checkpoint after each completed step, and can be paused between model/tool operations.
 - Each step has a bounded four-round model/tool budget; the worker pauses when system RAM usage reaches 92% or higher.
-- The executor owns task-state transitions; model-issued tools cannot directly alter task status. Execution never starts merely because a plan was created.
+- The executor owns task-state transitions; model-issued tools cannot directly alter task status. Execution never starts merely because a plan was created. While the worker runs, the server rejects external edits/deletion of its task (including from chat tools) and backup restore. The runner enforces its own tool allowlist at dispatch, not only in the model schema. Pause requests are checked after model and critic inference before checkpointing.
 - Users can ask the selected local model to decompose a goal into 2–12 editable steps; the server validates the returned JSON before displaying it for approval and saving.
 - Before a step is checkpointed, a separately selectable local critic model performs a second-pass review against the objective and step. If no critic is selected, the executor model is reused.
 - A retry verdict permits one repair attempt by the executor; the same critic verifies the repaired result. A second failed or malformed review pauses the task instead of marking it complete.
@@ -86,3 +86,23 @@ Ollama and ComfyUI share the GPU. The server serializes inference through a GPU 
 - `benchmark/`: offline benchmark harness smoke tests.
 - `node --check hxai/web/app.js`: browser JavaScript syntax check.
 - `.github/workflows/ci.yml`: runs compilation, JavaScript syntax validation, application tests and benchmark smoke tests on pushes and pull requests.
+
+## Planned conversational characters (after the agent milestone)
+
+Conversational characters are separate from the five task specialists. The existing
+`persona_profiles` and per-chat persona prompts are a storage foundation, not the
+finished NPC experience.
+
+- Create and manage multiple reusable character profiles with individual names,
+  optional avatars, backstories, speech styles, instructions and example dialogue.
+- Select a saved character when starting a normal chat; show the selected identity
+  in the conversation header and assistant messages. Keep a default HEXAI assistant.
+- Persist the character identity and configuration with the chat. Editing/deleting
+  a profile must not silently change existing conversations; switching is explicit.
+- Offer an optional local model and generation settings per character; use the
+  chosen chat model when unset. No need to load multiple models for one normal chat.
+- Keep ordinary characters independent from specialist role routing, tools and
+  background task execution. A character profile does not grant tool permissions.
+- Character-specific memories and voices are follow-up options; shared memory should
+  be an explicit, understandable setting. All character data remains local and
+  migrates safely through existing backup/restore.
