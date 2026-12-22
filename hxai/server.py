@@ -1,4 +1,4 @@
-"""Loopback web server and chat API. No network exposure or automatic tool execution."""
+"""Loopback web server, chat API and explicit bounded agent tool execution."""
 import base64
 import io
 import json
