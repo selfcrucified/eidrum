@@ -196,6 +196,14 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.server.provider.execution_calls, 2)
         self.assertEqual(self.server.provider.review_calls, 2)
 
+    def test_specialist_agent_role_routing(self):
+        from hxai.agents import select_agent_role, AGENTS
+        self.assertEqual(select_agent_role("Изучить текущее состояние"), "researcher")
+        self.assertEqual(select_agent_role("Внести изменения в код"), "developer")
+        self.assertEqual(select_agent_role("Проверить безопасность и тесты"), "auditor")
+        self.assertEqual(select_agent_role("Подготовить отчёт и сохранить"), "auditor")
+        self.assertIn("archivist", AGENTS)
+
     def test_agent_task_decomposition_returns_validated_steps(self):
         self.server.provider = DecompositionProvider()
         result = self.call("/api/agent/decompose", "POST", {
