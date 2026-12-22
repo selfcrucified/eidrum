@@ -941,11 +941,20 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get("X-Eidrum-Token") != self.server.token:
                 raise RequestError(403, "\\u0414\\u043e\\u0441\\u0442\\u0443\\u043f \\u0437\\u0430\\u043f\\u0440\\u0435\\u0449\\u0451\\u043d")
             data = self.body()
-            encoded = self.text(data, "data", limit=172 * 1024 * 1024)
+            encoded = data.get("data")
+            if isinstance(encoded, str):
+                encoded_files = [encoded]
+            elif isinstance(encoded, list) and 1 <= len(encoded) <= 100 and all(isinstance(item, str) for item in encoded):
+                encoded_files = encoded
+            else:
+                raise RequestError(400, "Expected one JSON file or a list of JSON files")
+            if sum(len(item) for item in encoded_files) > 172 * 1024 * 1024:
+                raise RequestError(413, "Combined export size is too large")
             try:
-                payload = base64.b64decode(encoded, validate=True)
+                decoded_files = [base64.b64decode(item, validate=True) for item in encoded_files]
+                payload = decoded_files[0] if len(decoded_files) == 1 else decoded_files
             except Exception:
-                raise RequestError(400, "\\u041d\\u0435\\u043a\\u043e\\u0440\\u0440\\u0435\\u043a\\u0442\\u043d\\u044b\\u0439 base64-\\u044d\\u043a\\u0441\\u043f\\u043e\\u0440\\u0442")
+                raise RequestError(400, "Invalid base64 export")
             try:
                 if path.endswith("/preview"):
                     result = preview_chatgpt_export(payload, self.server.store)

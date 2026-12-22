@@ -35,7 +35,7 @@ Close the previous application before updating or renaming its folder. Keep the 
 - Read-only local system diagnostics and process listing via psutil.
 - Explicitly confirmed allowlisted Windows app launching and HTTP/HTTPS link opening.
 - ZIP backup and restore for chat history, memory, personas, attachments, generated images and agent workspace; restore validates the archive and creates a pre-restore snapshot.
-- Import ChatGPT data exports from ZIP or `conversations.json` through the backup dialog. Preview before import; active conversation branches and original timestamps are preserved, imported assistant turns are labeled `ChatGPT`, and duplicate conversation IDs are skipped. Attachment binaries are not copied yet; their locations remain visible as placeholders. For exports over 128 MB, upload the extracted `conversations.json` file.
+- Import ChatGPT data exports from ZIP or `conversations.json` through the backup dialog. Preview before import; active conversation branches and original timestamps are preserved, imported assistant turns are labeled `ChatGPT`, and duplicate conversation IDs are skipped. Attachment binaries are not copied yet; their locations remain visible as placeholders. For large exports split into numbered JSON parts, select all parts together. For ZIP files over 128 MB, extract and select `conversations.json` or all numbered `conversations-*.json` parts together.
 - Automatic daily local backups with seven-copy retention; saved copies can be listed and downloaded in the backup dialog.
 
 ## Features

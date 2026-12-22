@@ -930,13 +930,15 @@ async function readImportFile(file){
   });
 }
 $("chatgpt-preview").onclick=async()=>{
-  const file=$("chatgpt-file").files?.[0];
-  if(!file){$("chatgpt-status").textContent="\u0412\u044b\u0431\u0435\u0440\u0438 ZIP-\u0430\u0440\u0445\u0438\u0432 ChatGPT \u0438\u043b\u0438 conversations.json.";return;}
-  if(file.size>128*1024*1024){$("chatgpt-status").textContent="\u0420\u0430\u0437\u043c\u0435\u0440 \u044d\u043a\u0441\u043f\u043e\u0440\u0442\u0430 \u043d\u0435 \u0434\u043e\u043b\u0436\u0435\u043d \u043f\u0440\u0435\u0432\u044b\u0448\u0430\u0442\u044c 128 \u041c\u0411.";return;}
+  const files=Array.from($("chatgpt-file").files||[]);
+  if(!files.length){$("chatgpt-status").textContent="\u0412\u044b\u0431\u0435\u0440\u0438 ZIP-\u0430\u0440\u0445\u0438\u0432 ChatGPT, conversations.json \u0438\u043b\u0438 \u043d\u0435\u0441\u043a\u043e\u043b\u044c\u043a\u043e \u043f\u0440\u043e\u043d\u0443\u043c\u0435\u0440\u043e\u0432\u0430\u043d\u043d\u044b\u0445 JSON-\u0444\u0430\u0439\u043b\u043e\u0432.";return;}
+  const totalSize=files.reduce((sum,file)=>sum+file.size,0);
+  if(totalSize>128*1024*1024){$("chatgpt-status").textContent="\u0421\u0443\u043c\u043c\u0430\u0440\u043d\u044b\u0439 \u0440\u0430\u0437\u043c\u0435\u0440 \u0444\u0430\u0439\u043b\u043e\u0432 \u043d\u0435 \u0434\u043e\u043b\u0436\u0435\u043d \u043f\u0440\u0435\u0432\u044b\u0448\u0430\u0442\u044c 128 \u041c\u0411.";return;}
   const button=$("chatgpt-preview");button.disabled=true;$("chatgpt-import").disabled=true;
   $("chatgpt-status").textContent="\u041f\u0440\u043e\u0432\u0435\u0440\u044f\u044e \u044d\u043a\u0441\u043f\u043e\u0440\u0442. \u0411\u0430\u0437\u0430 \u043f\u043e\u043a\u0430 \u043d\u0435 \u0438\u0437\u043c\u0435\u043d\u044f\u0435\u0442\u0441\u044f...";
   try{
-    const encoded=await readImportFile(file);
+    const encodedFiles=await Promise.all(files.map(readImportFile));
+    const encoded=encodedFiles.length===1?encodedFiles[0]:encodedFiles;
     const result=await api("/api/import/chatgpt/preview","POST",{data:encoded});
     chatgptImportData=encoded;chatgptImportPreview=result;
     $("chatgpt-status").textContent=`\u041d\u0430\u0439\u0434\u0435\u043d\u043e: ${result.conversations} \u0447\u0430\u0442\u043e\u0432, ${result.messages} \u0441\u043e\u043e\u0431\u0449\u0435\u043d\u0438\u0439. \u0423\u0436\u0435 \u0438\u043c\u043f\u043e\u0440\u0442\u0438\u0440\u043e\u0432\u0430\u043d\u043e: ${result.already_imported||0}. \u041f\u0440\u043e\u043f\u0443\u0449\u0435\u043d\u043e \u043d\u0435\u043f\u043e\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u043c\u044b\u0445: ${result.invalid_conversations||0}. \u0412\u043b\u043e\u0436\u0435\u043d\u0438\u044f \u0437\u0430\u043c\u0435\u043d\u044f\u044e\u0442\u0441\u044f \u043f\u043e\u043c\u0435\u0442\u043a\u0430\u043c\u0438, \u0431\u0435\u0437 \u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u043d\u0438\u044f \u0444\u0430\u0439\u043b\u043e\u0432. \u0411\u0443\u0434\u0435\u0442 \u0438\u043c\u043f\u043e\u0440\u0442\u0438\u0440\u043e\u0432\u0430\u043d\u0430 \u0442\u043e\u043b\u044c\u043a\u043e \u0430\u043a\u0442\u0438\u0432\u043d\u0430\u044f \u0432\u0435\u0442\u043a\u0430.`;

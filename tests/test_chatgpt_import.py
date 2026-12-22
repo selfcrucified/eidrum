@@ -70,6 +70,22 @@ class ChatGPTImportTests(unittest.TestCase):
         parsed = parse_chatgpt_export(buffer.getvalue())
         self.assertIn("binary not imported", parsed["conversations"][0]["messages"][0]["content"])
 
+    def test_multiple_numbered_json_parts_in_zip_and_separate_files(self):
+        first = fixture()[0]
+        second = fixture()[0]
+        second["id"] = "conversation-2"
+        second["title"] = "Second chat"
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("export/conversations-0001.json", json.dumps([first]))
+            archive.writestr("export/conversations-0002.json", json.dumps([second]))
+        parsed_zip = parse_chatgpt_export(buffer.getvalue())
+        self.assertEqual(len(parsed_zip["conversations"]), 2)
+        self.assertEqual(parsed_zip["messages"], 8)
+        parsed_files = parse_chatgpt_export([payload([first]), payload([second])])
+        self.assertEqual(len(parsed_files["conversations"]), 2)
+        self.assertEqual(parsed_files["messages"], 8)
+
     def test_import_preserves_timestamps_speaker_and_is_idempotent(self):
         raw = payload()
         result = import_chatgpt_export(self.store, raw)
@@ -111,10 +127,10 @@ class ChatGPTImportTests(unittest.TestCase):
         thread.start()
         encoded = base64.b64encode(payload()).decode("ascii")
         try:
-            def post(path, token=None):
+            def post(path, token=None, export_data=encoded):
                 request = urllib.request.Request(
                     f"http://127.0.0.1:{server.server_port}{path}",
-                    data=json.dumps({"data": encoded}).encode("utf-8"),
+                    data=json.dumps({"data": export_data}).encode("utf-8"),
                     headers={"Content-Type": "application/json", "Origin": server.url,
                              "X-Eidrum-Token": token or server.token}, method="POST")
                 with urllib.request.urlopen(request, timeout=5) as response:
@@ -129,7 +145,17 @@ class ChatGPTImportTests(unittest.TestCase):
             self.assertEqual(result["imported_messages"], 4)
             self.assertTrue(result["backup"].startswith("pre-chatgpt-import-"))
             self.assertTrue((Path(self.temp.name) / "backups" / result["backup"]).is_file())
-            self.assertEqual(post("/api/import/chatgpt/preview")["already_imported"], 1)
+            second = fixture()[0]
+            second["id"] = "conversation-2"
+            second["title"] = "Second imported chat"
+            encoded_second = base64.b64encode(payload([second])).decode("ascii")
+            multi_preview = post("/api/import/chatgpt/preview", export_data=[encoded, encoded_second])
+            self.assertEqual(multi_preview["conversations"], 2)
+            self.assertEqual(multi_preview["already_imported"], 1)
+            multi_result = post("/api/import/chatgpt", export_data=[encoded, encoded_second])
+            self.assertEqual(multi_result["imported_chats"], 1)
+            self.assertEqual(multi_result["skipped_chats"], 1)
+            self.assertEqual(post("/api/import/chatgpt/preview", export_data=[encoded, encoded_second])["already_imported"], 2)
             with self.assertRaises(urllib.error.HTTPError) as error:
                 post("/api/import/chatgpt/preview", token="wrong-token")
             self.assertEqual(error.exception.code, 403)

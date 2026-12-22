@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import math
+import re
 import sqlite3
 import time
 import zipfile
@@ -20,7 +21,30 @@ MAX_MESSAGE_CHARS = 1_000_000
 SOURCE = "chatgpt"
 
 
+def _decode_json(raw):
+    try:
+        data = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("\u041d\u0435\u043a\u043e\u0440\u0440\u0435\u043a\u0442\u043d\u044b\u0439 JSON \u044d\u043a\u0441\u043f\u043e\u0440\u0442\u0430 ChatGPT") from exc
+    if isinstance(data, dict):
+        data = data.get("conversations")
+    if not isinstance(data, list):
+        raise ValueError("\u041e\u0436\u0438\u0434\u0430\u043b\u0441\u044f \u0444\u0430\u0439\u043b \u044d\u043a\u0441\u043f\u043e\u0440\u0442\u0430 \u0434\u0438\u0430\u043b\u043e\u0433\u043e\u0432 ChatGPT")
+    return data
+
+
 def _read_json(payload):
+    if isinstance(payload, (list, tuple)):
+        if not payload or len(payload) > 100 or any(not isinstance(item, (bytes, bytearray)) for item in payload):
+            raise ValueError("\u041d\u0435\u043a\u043e\u0440\u0440\u0435\u043a\u0442\u043d\u044b\u0439 \u043d\u0430\u0431\u043e\u0440 JSON-\u0444\u0430\u0439\u043b\u043e\u0432")
+        if sum(len(item) for item in payload) > MAX_UPLOAD:
+            raise ValueError("\u0421\u0443\u043c\u043c\u0430\u0440\u043d\u044b\u0439 \u0440\u0430\u0437\u043c\u0435\u0440 \u044d\u043a\u0441\u043f\u043e\u0440\u0442\u0430 \u043f\u0440\u0435\u0432\u044b\u0448\u0430\u0435\u0442 \u043b\u0438\u043c\u0438\u0442")
+        result = []
+        for item in payload:
+            result.extend(_read_json(item))
+            if len(result) > MAX_CONVERSATIONS:
+                raise ValueError("\u042d\u043a\u0441\u043f\u043e\u0440\u0442 \u0441\u043e\u0434\u0435\u0440\u0436\u0438\u0442 \u0441\u043b\u0438\u0448\u043a\u043e\u043c \u043c\u043d\u043e\u0433\u043e \u0434\u0438\u0430\u043b\u043e\u0433\u043e\u0432")
+        return result
     if not isinstance(payload, (bytes, bytearray)) or not payload or len(payload) > MAX_UPLOAD:
         raise ValueError("\u041d\u0435\u043a\u043e\u0440\u0440\u0435\u043a\u0442\u043d\u044b\u0439 \u0440\u0430\u0437\u043c\u0435\u0440 \u044d\u043a\u0441\u043f\u043e\u0440\u0442\u0430")
     raw = bytes(payload)
@@ -31,27 +55,35 @@ def _read_json(payload):
                 raise ValueError("\u0412 \u0430\u0440\u0445\u0438\u0432\u0435 \u0441\u043b\u0438\u0448\u043a\u043e\u043c \u043c\u043d\u043e\u0433\u043e \u0444\u0430\u0439\u043b\u043e\u0432")
             if sum(item.file_size for item in entries) > MAX_UNCOMPRESSED:
                 raise ValueError("\u0420\u0430\u0441\u043f\u0430\u043a\u043e\u0432\u0430\u043d\u043d\u044b\u0439 \u0430\u0440\u0445\u0438\u0432 \u043f\u0440\u0435\u0432\u044b\u0448\u0430\u0435\u0442 \u043b\u0438\u043c\u0438\u0442 \u0440\u0430\u0437\u043c\u0435\u0440\u0430")
-            candidates = [item for item in entries if item.filename.replace("\\", "/").split("/")[-1] == "conversations.json"]
+            candidates = []
+            for item in entries:
+                basename = item.filename.replace("\\", "/").split("/")[-1]
+                if re.fullmatch(r"conversations(?:[-_]\d+)?\.json", basename, re.IGNORECASE):
+                    candidates.append(item)
+            exact = [item for item in candidates
+                     if item.filename.replace("\\", "/").split("/")[-1].lower() == "conversations.json"]
+            if exact:
+                candidates = [min(exact, key=lambda value: (value.filename.count("/"), len(value.filename)))]
+            else:
+                candidates.sort(key=lambda value: value.filename.lower())
             if not candidates:
-                raise ValueError("\u0412 \u044d\u043a\u0441\u043f\u043e\u0440\u0442\u0435 ChatGPT \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d conversations.json")
-            item = min(candidates, key=lambda value: (value.filename.count("/"), len(value.filename)))
-            mode = (item.external_attr >> 16) & 0o170000
-            if mode == 0o120000 or item.file_size > MAX_UPLOAD:
-                raise ValueError("\u041d\u0435\u0431\u0435\u0437\u043e\u043f\u0430\u0441\u043d\u044b\u0439 \u044d\u043b\u0435\u043c\u0435\u043d\u0442 conversations.json")
-            if item.compress_size and item.file_size / item.compress_size > 200:
-                raise ValueError("\u041d\u0435\u0431\u0435\u0437\u043e\u043f\u0430\u0441\u043d\u044b\u0439 \u043a\u043e\u044d\u0444\u0444\u0438\u0446\u0438\u0435\u043d\u0442 \u0441\u0436\u0430\u0442\u0438\u044f \u0430\u0440\u0445\u0438\u0432\u0430")
-            raw = archive.read(item)
-    if len(raw) > MAX_UPLOAD:
-        raise ValueError("conversations.json \u043f\u0440\u0435\u0432\u044b\u0448\u0430\u0435\u0442 \u043b\u0438\u043c\u0438\u0442 \u0440\u0430\u0437\u043c\u0435\u0440\u0430")
-    try:
-        data = json.loads(raw.decode("utf-8-sig"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError("\u041d\u0435\u043a\u043e\u0440\u0440\u0435\u043a\u0442\u043d\u044b\u0439 JSON \u044d\u043a\u0441\u043f\u043e\u0440\u0442\u0430 ChatGPT") from exc
-    if isinstance(data, dict):
-        data = data.get("conversations")
-    if not isinstance(data, list) or len(data) > MAX_CONVERSATIONS:
-        raise ValueError("\u041e\u0436\u0438\u0434\u0430\u043b\u0441\u044f \u0444\u0430\u0439\u043b \u044d\u043a\u0441\u043f\u043e\u0440\u0442\u0430 \u0434\u0438\u0430\u043b\u043e\u0433\u043e\u0432 ChatGPT")
-    return data
+                raise ValueError("\u0412 \u044d\u043a\u0441\u043f\u043e\u0440\u0442\u0435 ChatGPT \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d conversations.json \u0438\u043b\u0438 \u043f\u0440\u043e\u043d\u0443\u043c\u0435\u0440\u043e\u0432\u0430\u043d\u043d\u044b\u0435 JSON-\u0447\u0430\u0441\u0442\u0438")
+            result, total_json = [], 0
+            for item in candidates:
+                mode = (item.external_attr >> 16) & 0o170000
+                if mode == 0o120000 or item.file_size > MAX_UPLOAD:
+                    raise ValueError("\u041d\u0435\u0431\u0435\u0437\u043e\u043f\u0430\u0441\u043d\u044b\u0439 \u044d\u043b\u0435\u043c\u0435\u043d\u0442 \u044d\u043a\u0441\u043f\u043e\u0440\u0442\u0430")
+                if item.compress_size and item.file_size / item.compress_size > 200:
+                    raise ValueError("\u041d\u0435\u0431\u0435\u0437\u043e\u043f\u0430\u0441\u043d\u044b\u0439 \u043a\u043e\u044d\u0444\u0444\u0438\u0446\u0438\u0435\u043d\u0442 \u0441\u0436\u0430\u0442\u0438\u044f \u0430\u0440\u0445\u0438\u0432\u0430")
+                part = archive.read(item)
+                total_json += len(part)
+                if total_json > MAX_UPLOAD:
+                    raise ValueError("\u0421\u0443\u043c\u043c\u0430\u0440\u043d\u044b\u0439 \u0440\u0430\u0437\u043c\u0435\u0440 JSON-\u0447\u0430\u0441\u0442\u0435\u0439 \u043f\u0440\u0435\u0432\u044b\u0448\u0430\u0435\u0442 \u043b\u0438\u043c\u0438\u0442")
+                result.extend(_decode_json(part))
+                if len(result) > MAX_CONVERSATIONS:
+                    raise ValueError("\u042d\u043a\u0441\u043f\u043e\u0440\u0442 \u0441\u043e\u0434\u0435\u0440\u0436\u0438\u0442 \u0441\u043b\u0438\u0448\u043a\u043e\u043c \u043c\u043d\u043e\u0433\u043e \u0434\u0438\u0430\u043b\u043e\u0433\u043e\u0432")
+            return result
+    return _decode_json(raw)
 
 
 def _timestamp(value, fallback):
