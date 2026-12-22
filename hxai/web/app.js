@@ -428,7 +428,7 @@ async function refreshAgentTasks(){
     const data=await api("/api/agent/tasks");
     const runner=await api("/api/agent/runner");
     $("agent-tasks-status").textContent=runner.running
-      ? "Исполнитель работает над задачей #"+runner.task_id+" · "+runner.model+(runner.pause_requested?" · пауза запрошена":"")
+      ? "Задача #"+runner.task_id+" · "+(runner.current_agent||"Исполнитель")+" · "+(runner.current_agent_model||runner.model)+(runner.pause_requested?" · пауза запрошена":"")
       : "Исполнитель свободен.";
     if(!data.tasks.length){const empty=document.createElement("span");empty.className="search-empty";empty.textContent="Сохранённых задач пока нет.";list.append(empty);return;}
     for(const task of data.tasks){
