@@ -521,6 +521,9 @@ async function renderMemory(preferredScope=null){
   const graph=data.knowledge||{};
   const graphState=graph.error?"\u043e\u0448\u0438\u0431\u043a\u0430 \u043c\u043e\u0434\u0435\u043b\u0438":(graph.pending?"\u043e\u0431\u0440\u0430\u0431\u043e\u0442\u043a\u0430":"\u0430\u043a\u0442\u0443\u0430\u043b\u0435\u043d");
   memoryStatus($("memory-status").textContent+" \u0413\u0440\u0430\u0444 \u0437\u043d\u0430\u043d\u0438\u0439: "+(graph.relations||0)+" \u0441\u0432\u044f\u0437\u0435\u0439, "+(graph.pending||0)+" \u0432 \u043e\u0447\u0435\u0440\u0435\u0434\u0438 ("+graphState+").");
+  const curator=data.curator||{};
+  const curatorState=curator.error?"??????":((curator.pending_chats||0)?"?????????":"???????? ????? ?????????");
+  memoryStatus($("memory-status").textContent+" ??????? ??????: "+(curator.pending_chats||0)+" ???????? ? ??????? ("+curatorState+").");
   const suggestions=$("memory-suggestions");suggestions.replaceChildren();
   if(!pending.length){
     const empty=document.createElement("p");empty.className="memory-empty";empty.textContent="Новых предложений нет.";suggestions.append(empty);

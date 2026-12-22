@@ -1,6 +1,7 @@
 """Evidence-grounded, model-assisted memory curation."""
 import json
 import re
+import time
 
 MAX_MESSAGES = 48
 MAX_INPUT_CHARS = 18000
@@ -146,3 +147,102 @@ def curate(provider, model, messages):
     finally:
         stream.close()
     return validate_candidates(_json_payload("".join(chunks)), sources)
+
+
+# Durable cursor: curation is incremental and never rescans an unchanged chat.
+def migrate_curator_schema(db):
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS curator_state(
+      chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+      last_message_id INTEGER NOT NULL DEFAULT 0, processed REAL NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS curator_state_processed ON curator_state(processed);
+    """)
+
+
+class MemoryCurator:
+    """Background candidate extraction. Suggestions require explicit user approval."""
+    def __init__(self,store,provider,inference_lock,active,*,autostart=True):
+        import threading
+        self.store,self.provider,self.lock,self.active=store,provider,inference_lock,active
+        self.stop_event=threading.Event(); self.wake_event=threading.Event()
+        self.error=""; self.processed=0; self.suggested=0; self.worker=None
+        if autostart:
+            self.worker=threading.Thread(target=self._run,name="eidrum-memory-curator",daemon=True); self.worker.start()
+
+    def notify(self): self.wake_event.set()
+
+    def close(self):
+        self.stop_event.set(); self.wake_event.set()
+        if self.worker: self.worker.join(timeout=10)
+
+    def _pending_chat(self):
+        with self.store.connect() as db:
+            return db.execute("""SELECT c.id,c.model,coalesce(s.last_message_id,0) AS last_id,
+                max(m.id) AS newest FROM chats c JOIN messages m ON m.chat_id=c.id AND m.role='user'
+                LEFT JOIN curator_state s ON s.chat_id=c.id
+                GROUP BY c.id HAVING newest>last_id ORDER BY newest DESC LIMIT 1""").fetchone()
+
+    def select_model(self,preferred=""):
+        models=self.provider.models()
+        if not models: raise RuntimeError("??? ????????? ?????? ??? ??????? ??????")
+        def general(model):
+            name=model.casefold()
+            return not any(tag in name for tag in ("embed","vision","vl","llava","minicpm-v","moondream"))
+        if preferred in models and general(preferred): return preferred
+        return next((model for model in models if general(model)),models[0])
+
+    def process_one(self):
+        row=self._pending_chat()
+        if not row: return False
+        chat=self.store.get(row["id"],include_messages=False)
+        try: persona_id,persona_name=self.store.memory_write_scope(chat)
+        except ValueError:
+            # Disabled/unconfigured memory is an explicit opt-out, not an error.
+            with self.store.connect() as db:
+                db.execute("INSERT INTO curator_state(chat_id,last_message_id,processed) VALUES(?,?,?) ON CONFLICT(chat_id) DO UPDATE SET last_message_id=excluded.last_message_id,processed=excluded.processed",(row["id"],row["newest"],time.time()))
+            return True
+        # Process the oldest unreviewed slice first. Keep a few preceding turns
+        # as context, so a short confirmation can be interpreted safely.
+        with self.store.connect() as db:
+            context=db.execute("SELECT id,role,content FROM messages WHERE chat_id=? AND id<=? ORDER BY id DESC LIMIT 8",(row["id"],row["last_id"])).fetchall()
+            fresh=db.execute("SELECT id,role,content FROM messages WHERE chat_id=? AND id>? ORDER BY id LIMIT ?",(row["id"],row["last_id"],MAX_MESSAGES-8)).fetchall()
+        messages=[dict(item) for item in reversed(context)]+[dict(item) for item in fresh]
+        user_ids=[m["id"] for m in fresh if m["role"]=="user"]
+        newest=max(user_ids,default=row["last_id"])
+        if newest<=row["last_id"]: return False
+        model=self.select_model(row["model"])
+        candidates=curate(self.provider,model,messages)
+        added=0
+        for item in candidates:
+            if item["source_message_id"]<=row["last_id"]: continue
+            result=self.store.suggest_memory(
+                item["content"],item["category"],row["id"],persona_id,persona_name,
+                item["fact_key"],chat.get("project_id"),item["source_message_id"],
+                item["evidence_quote"],item["confidence"],item["origin"]
+            )
+            added+=bool(result)
+        with self.store.connect() as db:
+            db.execute("INSERT INTO curator_state(chat_id,last_message_id,processed) VALUES(?,?,?) ON CONFLICT(chat_id) DO UPDATE SET last_message_id=excluded.last_message_id,processed=excluded.processed",(row["id"],newest,time.time()))
+        self.processed+=1; self.suggested+=added; self.error=""
+        return True
+
+    def status(self):
+        with self.store.connect() as db:
+            pending=db.execute("""SELECT count(*) FROM (SELECT c.id,max(m.id) newest,coalesce(s.last_message_id,0) last_id
+                FROM chats c JOIN messages m ON m.chat_id=c.id AND m.role='user'
+                LEFT JOIN curator_state s ON s.chat_id=c.id GROUP BY c.id HAVING newest>last_id)""").fetchone()[0]
+        return {"pending_chats":pending,"processed":self.processed,"suggested":self.suggested,"error":self.error}
+
+    def _run(self):
+        import time,threading
+        while not self.stop_event.is_set():
+            wait=4
+            if not self.active and self.lock.acquire(blocking=False):
+                try:
+                    if not self.stop_event.is_set() and not self.active:
+                        wait=1 if self.process_one() else 5
+                except Exception as exc:
+                    self.error=str(exc)[:240]; wait=20
+                finally: self.lock.release()
+            self.wake_event.wait(wait); self.wake_event.clear()

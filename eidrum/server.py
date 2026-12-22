@@ -26,7 +26,7 @@ from .provider import OllamaProvider
 from .storage import Store, DEFAULT_PERSONA, AGENT_EVENT_SCHEMA
 from .agent_runner import AgentTaskRunner
 from .chatgpt_import import preview_chatgpt_export, import_chatgpt_export
-from .curator import curate as curate_memory
+from .curator import curate as curate_memory, MemoryCurator, migrate_curator_schema
 from .brand import voice_model_path
 from .semantic import SemanticMemory, migrate_semantic_schema, hybrid_records
 from .projects import UNSET, migrate_project_schema, project_context, workspace_for_project
@@ -231,6 +231,8 @@ def restore_backup_bytes(store, payload):
                 migrate_link_schema(db)
                 migrate_conflict_schema(db)
                 migrate_semantic_schema(db)
+                migrate_knowledge_schema(db)
+                migrate_curator_schema(db)
                 rows = db.execute("SELECT id,path FROM attachments").fetchall()
                 attachment_stage = stage / "attachments"
                 for attachment_id, old_path in rows:
@@ -325,6 +327,7 @@ class Server(ThreadingHTTPServer):
         self.store = Store(path)
         with self.store.connect() as db:
             migrate_knowledge_schema(db)
+            migrate_curator_schema(db)
         self.store.recover_interrupted_agent_tasks()
         self.provider = provider or OllamaProvider()
         self.token = secrets.token_urlsafe(32)
@@ -340,8 +343,11 @@ class Server(ThreadingHTTPServer):
         self.semantic = SemanticMemory(self.store, self.provider, self.gpu_lock)
         self.summaries = SummaryWorker(self.store,self.summary_lock,self.active)
         self.knowledge = KnowledgeGraph(self.store,self.provider,self.gpu_lock,self.active)
+        self.curator = MemoryCurator(self.store,self.provider,self.gpu_lock,self.active)
 
     def server_close(self):
+        if hasattr(self,"curator"):
+            self.curator.close()
         if hasattr(self,"knowledge"):
             self.knowledge.close()
         if hasattr(self,"summaries"):
@@ -1230,6 +1236,7 @@ class Handler(BaseHTTPRequestHandler):
             self.json({"memories": self.server.store.list_memories(),
                        "suggestions": self.server.store.list_memory_suggestions(),
                        "knowledge": self.server.knowledge.status(),
+                       "curator": self.server.curator.status(),
                        "scopes": self.server.store.list_memory_scopes(),
                        "legacy_recall_count": self.server.store.legacy_recall_count()})
             return
@@ -1866,6 +1873,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.gpu_lock.release()
                 self.server.semantic.notify()
                 self.server.summaries.notify()
+                self.server.curator.notify()
 
     def dispatch(self, method):
         try:

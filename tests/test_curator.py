@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from eidrum.curator import curate, transcript, validate_candidates
+from eidrum.curator import MemoryCurator, curate, migrate_curator_schema, transcript, validate_candidates
 from eidrum.provider import ModelProvider
 from eidrum.server import Server
 
@@ -79,6 +79,60 @@ class CuratorTests(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertTrue(provider.stream_instance.closed)
         self.assertIn("long-term memory curator", provider.last_messages[0]["content"])
+
+    def test_background_curator_prefers_text_model_over_vision_model(self):
+        class Models(CuratorProvider):
+            def models(self): return ["qwen2.5vl:3b","huihui_ai/qwen3-abliterated:8b","dolphin3:8b","embeddinggemma:latest"]
+        from eidrum.storage import Store
+        temp=tempfile.TemporaryDirectory(); store=Store(Path(temp.name)/"memory.sqlite")
+        with store.connect() as db: migrate_curator_schema(db)
+        worker=MemoryCurator(store,Models(),threading.Lock(),set(),autostart=False)
+        try:
+            self.assertEqual(worker.select_model("qwen2.5vl:3b"),"huihui_ai/qwen3-abliterated:8b")
+            self.assertEqual(worker.select_model("dolphin3:8b"),"dolphin3:8b")
+        finally:
+            worker.close(); temp.cleanup()
+
+    def test_background_curator_creates_reviewable_suggestions_incrementally(self):
+        from eidrum.storage import Store
+        temp=tempfile.TemporaryDirectory()
+        store=Store(Path(temp.name)/"memory.sqlite")
+        with store.connect() as db: migrate_curator_schema(db)
+        chat=store.create(model="mock:8b")
+        quote="I prefer concise, direct answers."
+        message_id=store.append(chat["id"],"user",quote)
+        candidate={"content":"Prefers concise, direct answers","category":"preference","key":"",
+                   "source_message_id":message_id,"evidence_quote":quote,"confidence":.94}
+        provider=CuratorProvider(candidate)
+        worker=MemoryCurator(store,provider,threading.Lock(),set(),autostart=False)
+        try:
+            self.assertTrue(worker.process_one())
+            suggestions=store.list_memory_suggestions()
+            self.assertEqual(len(suggestions),1)
+            self.assertEqual(suggestions[0]["source_message_id"],message_id)
+            self.assertEqual(store.list_memories(),[])
+            self.assertFalse(worker.process_one())
+            self.assertEqual(worker.status()["pending_chats"],0)
+        finally:
+            worker.close(); temp.cleanup()
+
+    def test_background_curator_skips_disabled_memory_scope(self):
+        from eidrum.storage import Store
+        temp=tempfile.TemporaryDirectory()
+        store=Store(Path(temp.name)/"memory.sqlite")
+        with store.connect() as db: migrate_curator_schema(db)
+        persona=store.add_persona("No Memory","private",memory_mode="off")
+        chat=store.create(model="mock:8b",persona_profile_id=persona["id"])
+        store.append(chat["id"],"user","I prefer concise, direct answers.")
+        provider=CuratorProvider()
+        worker=MemoryCurator(store,provider,threading.Lock(),set(),autostart=False)
+        try:
+            self.assertTrue(worker.process_one())
+            self.assertEqual(provider.calls,0)
+            self.assertEqual(worker.status()["pending_chats"],0)
+            self.assertEqual(store.list_memory_suggestions(),[])
+        finally:
+            worker.close(); temp.cleanup()
 
     def test_api_saves_reviewable_evidence_and_never_auto_approves(self):
         self.temp = tempfile.TemporaryDirectory()
