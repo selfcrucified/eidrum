@@ -47,6 +47,9 @@ class Store:
               message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
               name TEXT NOT NULL, arguments TEXT NOT NULL, result TEXT NOT NULL, created REAL NOT NULL);
             CREATE INDEX IF NOT EXISTS tool_events_message ON tool_events(chat_id,message_id,id);
+            CREATE TABLE IF NOT EXISTS agent_profiles (
+              role TEXT PRIMARY KEY, name TEXT NOT NULL, purpose TEXT NOT NULL,
+              instructions TEXT NOT NULL, model TEXT NOT NULL DEFAULT '');
             CREATE TABLE IF NOT EXISTS agent_tasks (
               id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
               objective TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'planned',
@@ -203,6 +206,46 @@ class Store:
             if row is None:
                 raise KeyError("Задача агента не найдена")
             return self._agent_task_dict(row)
+
+    def list_agent_profiles(self):
+        from .agents import AGENTS
+        with self.connect() as db:
+            for role, profile in AGENTS.items():
+                db.execute(
+                    "INSERT OR IGNORE INTO agent_profiles(role,name,purpose,instructions,model) VALUES(?,?,?,?,?)",
+                    (role, profile["name"], profile["purpose"], profile["instructions"], "")
+                )
+            rows = db.execute(
+                "SELECT role,name,purpose,instructions,model FROM agent_profiles ORDER BY rowid"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def save_agent_profiles(self, profiles):
+        if not isinstance(profiles, list) or not 1 <= len(profiles) <= 5:
+            raise ValueError("Нужен список профилей специалистов")
+        current = {item["role"]: item for item in self.list_agent_profiles()}
+        allowed = set(current)
+        seen = set()
+        normalized = []
+        for item in profiles:
+            if not isinstance(item, dict):
+                raise ValueError("Профиль должен быть объектом")
+            role = item.get("role")
+            instructions = item.get("instructions")
+            model = item.get("model", "")
+            if role not in allowed or role in seen:
+                raise ValueError("Неизвестная или повторяющаяся роль")
+            if not isinstance(instructions, str) or not instructions.strip() or len(instructions) > 5000:
+                raise ValueError("Инструкция профиля должна содержать от 1 до 5000 символов")
+            if not isinstance(model, str) or len(model) > 200:
+                raise ValueError("Некорректная модель профиля")
+            seen.add(role)
+            normalized.append((instructions.strip(), model.strip(), role))
+        with self.connect() as db:
+            for instructions, model, role in normalized:
+                db.execute("UPDATE agent_profiles SET instructions=?,model=? WHERE role=?",
+                           (instructions, model, role))
+        return self.list_agent_profiles()
 
     def create_agent_task(self, title, objective, steps):
         title = " ".join(title.split()).strip()[:120]
