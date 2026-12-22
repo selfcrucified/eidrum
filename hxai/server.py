@@ -840,7 +840,7 @@ class Handler(BaseHTTPRequestHandler):
                     messages.append({"role": "assistant", "content": "", "tool_calls": [preflight_call]})
                     preflight_result = execute_agent_tool(
                         "search_project_files", preflight_search, Path(__file__).resolve().parent.parent,
-                        self.server.store.path.parent / "agent_workspace"
+                        self.server.store.path.parent / "agent_workspace", self.server.store
                     )
                     messages.append({"role": "tool", "tool_name": "search_project_files",
                                      "content": json.dumps(preflight_result, ensure_ascii=False)})
@@ -918,7 +918,7 @@ class Handler(BaseHTTPRequestHandler):
                         result = {"error": "Достигнут лимит в 3 последовательных раундов инструментов"}
                     else:
                         result = execute_agent_tool(
-                            name, arguments, project_root, self.server.store.path.parent / "agent_workspace"
+                            name, arguments, project_root, self.server.store.path.parent / "agent_workspace", self.server.store
                         )
                     messages.append({"role": "tool", "tool_name": name, "content": json.dumps(result, ensure_ascii=False)})
                     emit({"type": "tool", "name": name, "arguments": arguments,
@@ -933,7 +933,7 @@ class Handler(BaseHTTPRequestHandler):
                     messages.append({"role": "assistant", "content": "", "tool_calls": [read_call]})
                     read_result = execute_agent_tool(
                         "read_project_file", {"path": auto_read_path}, project_root,
-                        self.server.store.path.parent / "agent_workspace"
+                        self.server.store.path.parent / "agent_workspace", self.server.store
                     )
                     messages.append({"role": "tool", "tool_name": "read_project_file",
                                      "content": json.dumps(read_result, ensure_ascii=False)})
