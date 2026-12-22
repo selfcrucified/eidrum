@@ -443,6 +443,22 @@ class Tests(unittest.TestCase):
             urlopen(request)
         self.assertEqual(ctx.exception.code, 403)
 
+    def test_restore_holds_generation_lock_during_database_swap(self):
+        import base64
+        from unittest.mock import patch
+        observed = []
+
+        def fake_restore(store, payload):
+            observed.append(self.server.guard.locked())
+            return {"ok": True, "chats": 0, "memories": 0, "personas": 1}
+
+        with patch("hxai.server.restore_backup_bytes", side_effect=fake_restore):
+            result = self.call("/api/backup/import", "POST",
+                               {"data": base64.b64encode(b"fake-archive").decode()})
+        self.assertTrue(result["ok"])
+        self.assertEqual(observed, [True])
+        self.assertFalse(self.server.guard.locked())
+
     def test_backup_export_and_restore_roundtrip(self):
         import base64
         import io
