@@ -98,6 +98,55 @@ class Tests(unittest.TestCase):
         return self.call("/api/chats", "POST",
                          {"model": "mock:8b", "persona": "be concise"})["id"]
 
+    def test_agent_task_plan_persists_and_resumes(self):
+        created = self.call("/api/agent/tasks", "POST", {
+            "title": "Проверка проекта",
+            "objective": "Проверить и улучшить устойчивость приложения.",
+            "steps": ["Изучить архитектуру", "Добавить проверки", "Запустить CI"]
+        })
+        task_id = created["id"]
+        self.assertEqual(created["status"], "planned")
+        self.assertEqual(len(created["steps"]), 3)
+        active = self.call("/api/agent/tasks/" + str(task_id), "PATCH", {
+            "status": "active", "step_index": 0, "step_status": "completed",
+            "note": "Архитектура изучена."
+        })
+        self.assertEqual(active["steps"][0]["status"], "completed")
+        paused = self.call("/api/agent/tasks/" + str(task_id), "PATCH", {
+            "status": "paused", "step_index": 1, "step_status": "in_progress",
+            "note": "Остановились перед добавлением проверок."
+        })
+        self.assertEqual(paused["status"], "paused")
+        listed = self.call("/api/agent/tasks")["tasks"]
+        self.assertEqual(listed[0]["id"], task_id)
+        self.assertEqual(listed[0]["steps"][1]["status"], "in_progress")
+        resumed = self.call("/api/agent/tasks/" + str(task_id), "PATCH", {"status": "active"})
+        self.assertEqual(resumed["status"], "active")
+        self.call("/api/agent/tasks/" + str(task_id), "DELETE", {})
+        self.assertEqual(self.call("/api/agent/tasks")["tasks"], [])
+
+    def test_agent_task_api_requires_session_token(self):
+        request = Request(self.server.url + "/api/agent/tasks",
+                          headers={"Origin": self.server.url})
+        with self.assertRaises(HTTPError) as ctx:
+            urlopen(request)
+        self.assertEqual(ctx.exception.code, 403)
+
+    def test_agent_task_tools_use_persistent_store(self):
+        from hxai.agent_tools import execute_agent_tool
+        created = execute_agent_tool("create_agent_task", {
+            "title": "Тест агента", "objective": "Проверить сохранение плана.",
+            "steps": ["Создать задачу", "Проверить результат"]
+        }, self.path.parent, store=self.server.store)
+        self.assertEqual(created["status"], "planned")
+        updated = execute_agent_tool("update_agent_task", {
+            "task_id": created["id"], "status": "active",
+            "step_index": 0, "step_status": "completed"
+        }, self.path.parent, store=self.server.store)
+        self.assertEqual(updated["steps"][0]["status"], "completed")
+        listed = execute_agent_tool("list_agent_tasks", {}, self.path.parent, store=self.server.store)
+        self.assertEqual(len(listed["tasks"]), 1)
+
     def test_agent_workspace_file_creation_is_confined_and_non_overwriting(self):
         import tempfile
         from hxai.agent_tools import execute_agent_tool
