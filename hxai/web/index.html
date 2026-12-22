@@ -54,7 +54,7 @@
   <dialog id="agent-tasks-dialog">
     <form id="agent-tasks-form" method="dialog">
       <header class="dialog-header"><h2>Планы и задачи агента</h2><button id="agent-tasks-close" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
-      <p class="memory-help">Планы сохраняются локально. При остановке работы статус и последний завершённый шаг остаются доступны для продолжения. Фоновое выполнение без активного запроса пока не запускается.</p>
+      <p class="memory-help">Планы сохраняются локально. Запуск выполняется вручную выбранной моделью. Исполнитель проходит этапы по очереди, сохраняет контрольные точки и при нехватке RAM автоматически ставит работу на паузу.</p>
       <div class="tools-toolbar"><strong>Сохранённые задачи</strong><button id="agent-tasks-refresh" type="button" class="secondary">Обновить</button></div>
       <div id="agent-tasks-list" class="agent-tasks-list"><span class="search-empty">Загружаю…</span></div>
       <section class="agent-task-create">
