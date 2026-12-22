@@ -457,7 +457,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if action == "run":
                     result = self.server.agent_runner.start(
-                        task_id, self.text(data, "model", limit=200).strip()
+                        task_id, self.text(data, "model", limit=200).strip(),
+                        self.text(data, "critic_model", limit=200).strip() or None
                     )
                 else:
                     result = self.server.agent_runner.pause(task_id)
