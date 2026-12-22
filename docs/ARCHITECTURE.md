@@ -27,7 +27,10 @@
 - Each plan keeps its objective, ordered steps, per-step status and checkpoint notes.
 - Tasks can be planned, active, paused, completed or failed; the UI supports manual pause/resume and progress correction.
 - The agent can create, list and update plans through bounded task tools. On continuation requests it is instructed to inspect existing plans and resume from the first unfinished step.
-- Task planning is persistent, but execution remains tied to an active user request. No hidden background worker is started.
+- Task execution is started explicitly by the user from the task board and runs in one background worker at a time.
+- The worker executes one planned step at a time through the selected local model, records a checkpoint after each completed step, and can be paused between model/tool operations.
+- Each step has a bounded four-round model/tool budget; the worker pauses when system RAM usage reaches 92% or higher.
+- The executor owns task-state transitions; model-issued tools cannot directly alter task status. Execution never starts merely because a plan was created.
 
 ## Agent sandbox
 
