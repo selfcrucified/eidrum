@@ -28,6 +28,14 @@ AGENT_TOOL_DEFINITIONS = [
      "parameters": {"type": "object", "properties": {
        "path": {"type": "string", "minLength": 1, "maxLength": 240}},
        "required": ["path"], "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "list_workspace_files",
+     "description": "Показать созданные ранее материалы агента в изолированной рабочей папке.",
+     "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "read_workspace_file",
+     "description": "Прочитать ранее созданный материал из изолированной рабочей папки агента. Только чтение.",
+     "parameters": {"type": "object", "properties": {
+       "filename": {"type": "string", "minLength": 1, "maxLength": 100}},
+       "required": ["filename"], "additionalProperties": False}}},
     {"type": "function", "function": {"name": "create_workspace_file",
      "description": "Создать новый отчёт, заметку или план в изолированной папке data/agent_workspace. Разрешены только MD, TXT, JSON и CSV. Существующие файлы не перезаписываются. Исходники проекта и настройки недоступны для записи.",
      "parameters": {"type": "object", "properties": {
@@ -116,6 +124,35 @@ def execute_agent_tool(name, arguments, project_root, workspace_root=None, store
     if not isinstance(arguments, dict):
         return {"error": "Аргументы инструмента должны быть объектом"}
     try:
+        if name in {"list_workspace_files", "read_workspace_file"}:
+            workspace = Path(workspace_root) if workspace_root else (
+                Path(project_root) / "data" / "agent_workspace"
+            )
+            if workspace.is_symlink():
+                raise ValueError("Рабочая папка агента не может быть символической ссылкой")
+            if not workspace.exists():
+                return {"files": []} if name == "list_workspace_files" else {"error": "Материал не найден"}
+            if name == "list_workspace_files":
+                files = []
+                for item in sorted(workspace.iterdir(), key=lambda entry: entry.name.casefold()):
+                    if item.is_symlink() or not item.is_file() or item.suffix.lower() not in {".md", ".txt", ".json", ".csv"}:
+                        continue
+                    files.append({"filename": item.name, "bytes": item.stat().st_size,
+                                  "updated": item.stat().st_mtime})
+                    if len(files) >= 100:
+                        break
+                return {"files": files}
+            filename = arguments.get("filename")
+            if not isinstance(filename, str) or not filename or len(filename) > 100 or Path(filename).name != filename:
+                raise ValueError("Некорректное имя файла")
+            if Path(filename).suffix.lower() not in {".md", ".txt", ".json", ".csv"}:
+                raise ValueError("Тип файла не разрешён")
+            target = workspace / filename
+            if target.is_symlink() or not target.is_file() or target.stat().st_size > 50000:
+                raise ValueError("Материал не найден или превышает 50 КБ")
+            if not target.resolve().is_relative_to(workspace.resolve()):
+                raise ValueError("Путь находится за пределами рабочей папки агента")
+            return {"filename": filename, "content": target.read_text(encoding="utf-8", errors="replace")}
         if name == "create_workspace_file":
             filename = arguments.get("filename")
             content = arguments.get("content")
