@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 import tempfile
 import threading
 import unittest
@@ -111,7 +112,7 @@ class TimelineTests(unittest.TestCase):
         restore_backup_bytes(self.store,archive)
         self.assertEqual(self.store.memory_history(fact["id"])["versions"][0]["content"],"Старое")
         legacy=Path(self.temp.name)/"legacy.sqlite"
-        with sqlite3.connect(legacy) as db:
+        with closing(sqlite3.connect(legacy)) as db, db:
             db.executescript("""
                 CREATE TABLE memories(id INTEGER PRIMARY KEY AUTOINCREMENT,content TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'Общее',created REAL NOT NULL,updated REAL NOT NULL);
                 INSERT INTO memories(content,created,updated) VALUES('Старое без версий',100,200);

@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
@@ -103,7 +104,7 @@ class RecallTests(unittest.TestCase):
 
     def test_pre_scope_schema_archives_existing_shared_history(self):
         path = self.path.with_name("legacy.sqlite")
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             db.executescript("""
                 CREATE TABLE chats (id TEXT PRIMARY KEY, title TEXT NOT NULL, model TEXT NOT NULL,
                     persona TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL);
