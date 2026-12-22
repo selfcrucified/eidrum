@@ -47,9 +47,10 @@ def select_agent_role(step_title):
             return role
     return "coordinator"
 
-def agent_system_prompt(role):
+def agent_system_prompt(role, profile_instructions=None):
     agent = AGENTS.get(role, AGENTS["coordinator"])
+    instructions = profile_instructions if isinstance(profile_instructions, str) and profile_instructions.strip() else agent["instructions"]
     return (
         f"Твоя роль в HEXAI: {agent['name']}. Специализация: {agent['purpose']}. "
-        f"{agent['instructions']} Работай только доступными инструментами и соблюдай общие ограничения безопасности."
+        f"{instructions} Работай только доступными инструментами и соблюдай общие ограничения безопасности."
     )
