@@ -116,6 +116,8 @@ class Tests(unittest.TestCase):
     def call(self, path, method="GET", value=None, authorized=True, raw=False):
         headers = {}
         data = None
+        if method == "GET" and authorized:
+            headers = {"X-HX-Token": self.token}
         if method != "GET":
             headers = {"Content-Type": "application/json", "Origin": self.server.url}
             if authorized:
