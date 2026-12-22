@@ -6,6 +6,7 @@ import time
 MAX_MESSAGES = 48
 MAX_INPUT_CHARS = 18000
 MIN_CONFIDENCE = 0.72
+DURABLE_SIGNAL = re.compile(r"(?i)(?:\b(?:i|my|me|mine|i'm|i am|i prefer|i like|i love|i dislike|i hate|i need|i want|i work|i use|i chose|i choose|i decided|i plan|important to me|for me|we chose|we decided|we will use|the project|project name|official name|renamed|rebranded|default|always|never|going forward|by default)\b|(?<![\u0430-\u044f\u0451])(?:\u044f|\u043c\u043d\u0435|\u043c\u0435\u043d\u044f|\u043c\u043e\u0439|\u043c\u043e\u044f|\u043c\u043e\u0451|\u043c\u043e\u0438|\u0443 \u043c\u0435\u043d\u044f|\u043f\u0440\u0435\u0434\u043f\u043e\u0447\u0438\u0442\u0430\u044e|\u043b\u044e\u0431\u043b\u044e|\u043d\u0435 \u043b\u044e\u0431\u043b\u044e|\u043d\u0440\u0430\u0432\u0438\u0442\u0441\u044f|\u043d\u0435 \u043d\u0440\u0430\u0432\u0438\u0442\u0441\u044f|\u0432\u0430\u0436\u043d\u043e|\u0440\u0430\u0431\u043e\u0442\u0430\u044e|\u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u044e|\u0432\u044b\u0431\u0438\u0440\u0430\u044e|\u0440\u0435\u0448\u0438\u043b|\u0445\u043e\u0447\u0443|\u043f\u043b\u0430\u043d\u0438\u0440\u0443\u044e|\u043f\u0440\u043e\u0435\u043a\u0442|\u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435|\u043f\u0435\u0440\u0435\u0438\u043c\u0435\u043d\w*|\u0440\u0435\u0431\u0440\u0435\u043d\u0434\w*|\u0432\u044b\u0431\u0440\u0430\u043b\u0438|\u0443\u0442\u0432\u0435\u0440\u0434\w*|\u043e\u0441\u0442\u0430\u0432\u043b\u044f\u0435\u043c|\u043f\u043e \u0443\u043c\u043e\u043b\u0447\u0430\u043d\u0438\u044e|\u0432 \u0434\u0430\u043b\u044c\u043d\u0435\u0439\u0448\u0435\u043c|\u0432\u0441\u0435\u0433\u0434\u0430|\u043d\u0438\u043a\u043e\u0433\u0434\u0430|\u043d\u0435 \u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0439|\u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0439 \u0432\u0441\u0435\u0433\u0434\u0430)(?![\u0430-\u044f\u0451]))")
 CATEGORIES = {
     "profile": "\u041f\u0440\u043e\u0444\u0438\u043b\u044c",
     "preference": "\u041f\u0440\u0435\u0434\u043f\u043e\u0447\u0442\u0435\u043d\u0438\u0435",
@@ -30,7 +31,7 @@ Allowed category values: profile, preference, project, decision, constraint, wor
 Rules:
 - Source IDs refer to the numbered messages below. Evidence must be copied from a USER message, not an assistant message.
 - The content may be concise normalization, but it must be fully supported by the evidence quote. If context is needed to interpret a short answer, skip it.
-- Prefer durable preferences, stable profile details, project goals/constraints, explicit decisions, recurring workflows and unresolved commitments.
+- Extract ONLY durable personal facts, preferences, goals, standing constraints, project decisions and recurring workflows explicitly stated by the user. Require a clear durable signal in the quoted user message (first-person self-description, preference/goal/decision language, project naming, or a standing rule). A one-off reaction, request, joke feedback or opinion about a single answer is NOT a durable preference.
 - Extract assertions, not topics. A question about a subject is NOT evidence that the user likes it, chose it, or wants it. Skip questions and requests for information unless the user explicitly states a durable goal or constraint.
 - Never write meta-summaries such as "User is asking about...", "User is interested in..." or "User wants to know...". Store the underlying user-stated fact or skip it.
 - Skip greetings, one-off questions, temporary states, speculation, assistant-generated claims, inferred identity, and anything uncertain.
@@ -94,9 +95,11 @@ def validate_candidates(raw, sources):
             mid = int(mid)
         if type(mid) is not int or mid not in sources:
             continue
-        if not isinstance(quote, str) or not 8 <= len(quote.strip()) <= 500:
+        if not isinstance(quote, str) or not 12 <= len(quote.strip()) <= 500:
             continue
         if _normalized(quote) not in _normalized(sources[mid]):
+            continue
+        if not DURABLE_SIGNAL.search(quote):
             continue
         if not isinstance(content, str) or not 8 <= len(content.strip()) <= 500:
             continue
@@ -185,7 +188,7 @@ class MemoryCurator:
 
     def select_model(self,preferred=""):
         models=self.provider.models()
-        if not models: raise RuntimeError("??? ????????? ?????? ??? ??????? ??????")
+        if not models: raise RuntimeError("\u041d\u0435\u0442 \u043b\u043e\u043a\u0430\u043b\u044c\u043d\u043e\u0439 \u043c\u043e\u0434\u0435\u043b\u0438 \u0434\u043b\u044f \u0430\u043d\u0430\u043b\u0438\u0437\u0430 \u043f\u0430\u043c\u044f\u0442\u0438")
         def general(model):
             name=model.casefold()
             return not any(tag in name for tag in ("embed","vision","vl","llava","minicpm-v","moondream"))

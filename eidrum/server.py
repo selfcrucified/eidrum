@@ -343,7 +343,8 @@ class Server(ThreadingHTTPServer):
         self.semantic = SemanticMemory(self.store, self.provider, self.gpu_lock)
         self.summaries = SummaryWorker(self.store,self.summary_lock,self.active)
         self.knowledge = KnowledgeGraph(self.store,self.provider,self.gpu_lock,self.active)
-        self.curator = MemoryCurator(self.store,self.provider,self.gpu_lock,self.active)
+        self.curator = MemoryCurator(self.store,self.provider,self.gpu_lock,self.active,
+                                     autostart=isinstance(self.provider,OllamaProvider))
 
     def server_close(self):
         if hasattr(self,"curator"):

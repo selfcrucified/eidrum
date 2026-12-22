@@ -58,6 +58,14 @@ class CuratorTests(unittest.TestCase):
         self.assertEqual(result[0]["source_message_id"], 1)
         self.assertEqual(result[0]["origin"], "model")
 
+    def test_validation_rejects_one_off_reactions_and_requests(self):
+        sources={1:"\u044d\u0442\u043e \u043d\u0435 \u0441\u043c\u0435\u0448\u043d\u043e",2:"\u043e\u0431\u044a\u044f\u0441\u043d\u0438 \u0435\u0433\u043e \u0441\u043c\u044b\u0441\u043b",3:"\u0435\u0449\u0435 \u0430\u043d\u0435\u043a\u0434\u043e\u0442"}
+        raw=[]
+        for mid,quote in sources.items():
+            raw.append({"content":"A durable preference", "category":"preference", "key":"",
+                        "source_message_id":mid,"evidence_quote":quote,"confidence":.99})
+        self.assertEqual(validate_candidates(raw,sources),[])
+
     def test_curate_calls_local_provider_and_closes_stream(self):
         class ClosingStream:
             def __init__(self, candidate):
