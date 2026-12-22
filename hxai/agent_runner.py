@@ -77,7 +77,7 @@ class AgentTaskRunner:
             pass
         return None
 
-    def _run_step(self, task, index, model):
+    def _run_step(self, task, index, model, correction=None):
         step = task["steps"][index]
         messages = [
             {"role": "system", "content": (
@@ -143,6 +143,48 @@ class AgentTaskRunner:
                 return None, "Исчерпан лимит в 4 раунда модели с инструментами."
         return None, "Этап не завершён."
 
+    def _review_step(self, task, index, result, model):
+        """Independent second-pass review by the selected model; never silently accepts malformed review."""
+        task = self.store.get_agent_task(task["id"])
+        prompt = (
+            "ПРОВЕРКА ВЫПОЛНЕНИЯ ЭТАПА. Ты отдельный проверяющий. "
+            "Сопоставь цель, этап и фактический результат. Не додумывай доказательства. "
+            "Если результат конкретен, соответствует этапу и не содержит неподтверждённых заявлений, "
+            "верни pass. Если его можно исправить, верни retry и конкретное замечание. "
+            "Если задача невозможна в доступных границах, верни blocked. "
+            "Ответь строго одним JSON-объектом без Markdown: "
+            '{"verdict":"pass|retry|blocked","reason":"краткое обоснование"}.\\n'
+            f"Общая цель: {task['objective']}\\n"
+            f"Этап: {task['steps'][index]['title']}\\n"
+            f"Результат исполнителя: {result}"
+        )
+        with self.gpu_lock:
+            stream = self.provider.stream(model, [
+                {"role": "system", "content": "Ты строгий проверяющий качества. Не принимай пустые обещания за результат."},
+                {"role": "user", "content": prompt}
+            ])
+            parts = []
+            try:
+                for chunk in stream:
+                    content = chunk.get("message", {}).get("content", "")
+                    if content:
+                        parts.append(content)
+                    if chunk.get("done"):
+                        break
+            finally:
+                stream.close()
+        raw = "".join(parts).strip()
+        try:
+            verdict = json.loads(raw)
+        except (ValueError, TypeError):
+            return "retry", "Проверяющий вернул некорректный формат; требуется повторная проверка."
+        if not isinstance(verdict, dict) or verdict.get("verdict") not in {"pass", "retry", "blocked"}:
+            return "retry", "Проверяющий не вернул допустимый статус."
+        reason = verdict.get("reason", "")
+        if not isinstance(reason, str):
+            reason = "Проверяющий не указал причину."
+        return verdict["verdict"], reason[:700]
+
     def _run(self, task_id, model):
         try:
             task = self.store.get_agent_task(task_id)
@@ -163,8 +205,23 @@ class AgentTaskRunner:
                                                  step_index=index, step_status="pending",
                                                  note=error)
                     return
+                verdict, reason = self._review_step(task, index, result, model)
+                if verdict == "retry":
+                    result, error = self._run_step(task, index, model, correction=reason)
+                    if error:
+                        self.store.update_agent_task(task_id, status="paused",
+                                                     step_index=index, step_status="pending",
+                                                     note="Самоисправление остановлено: " + error)
+                        return
+                    verdict, reason = self._review_step(task, index, result, model)
+                if verdict != "pass":
+                    self.store.update_agent_task(task_id, status="paused",
+                                                 step_index=index, step_status="pending",
+                                                 note=("Проверка не пройдена: " + reason)[:1000])
+                    return
                 self.store.update_agent_task(task_id, step_index=index,
-                                             step_status="completed", note=result)
+                                             step_status="completed",
+                                             note=(result + "\\nПроверка: PASS. " + reason)[:1000])
             self.store.update_agent_task(task_id, status="completed",
                                          note="Все этапы плана выполнены.")
         except Exception as exc:
