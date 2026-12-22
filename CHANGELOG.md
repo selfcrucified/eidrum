@@ -16,6 +16,8 @@
 - Added isolated agent workspace artifact creation for new Markdown, text, JSON and CSV files; existing files and source code cannot be overwritten.
 - Added a local workspace file manager for listing and downloading agent-created artifacts.
 - Added expandable, structured agent tool-call details in conversation history.
+- Added persistent multi-step agent task plans with resumable step statuses, pause/resume controls and a local task board.
+- Added agent tools for creating plans, listing active work and recording step results.
 - Hardened workspace creation and downloads against symbolic-link traversal.
 - Serialized backup restore against new inference requests.
 - Persisted tool execution traces inside chat history so they remain visible after reload.
