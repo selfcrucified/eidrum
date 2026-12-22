@@ -17,7 +17,8 @@
 - Added a local workspace file manager for listing and downloading agent-created artifacts.
 - Persisted tool execution traces inside chat history so they remain visible after reload.
 - Included the agent workspace in ZIP backup and restore.
-- Expanded automated tests for backup migration, agent sandboxing and tool-call roundtrips.
+- Expanded automated tests for backup migration, agent sandboxing, workspace symlink rejection, restore locking and tool-call roundtrips.
+- Added GitHub Actions CI for Python compilation, browser JavaScript syntax, application tests and benchmark smoke tests.
 
 ## Safety boundaries
 
