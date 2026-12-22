@@ -22,6 +22,7 @@
 - Added an explicitly started background task executor with sequential steps, checkpoints, pause requests, bounded tool rounds and RAM protection.
 - Added model-assisted task decomposition into editable, validated execution steps.
 - Added a second-pass quality review for each task step and one bounded self-correction attempt before checkpointing.
+- Added optional selection of a separate local critic model; the same critic is used for both initial and post-repair verification.
 - Hardened workspace creation and downloads against symbolic-link traversal.
 - Serialized backup restore against new inference requests.
 - Persisted tool execution traces inside chat history so they remain visible after reload.
