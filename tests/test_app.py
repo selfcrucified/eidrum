@@ -129,6 +129,35 @@ class Tests(unittest.TestCase):
         with urlopen(request, timeout=10) as response:
             self.assertEqual(json.loads(response.read())["tasks"], [])
 
+    def test_agent_task_explicit_background_execution_completes_and_checkpoints(self):
+        created = self.call("/api/agent/tasks", "POST", {
+            "title": "Автономный прогон", "objective": "Проверить один этап.",
+            "steps": ["Сформировать результат"]
+        })
+        task_id = created["id"]
+        started = self.call("/api/agent/tasks/" + str(task_id) + "/run", "POST",
+                            {"model": "mock:8b"})
+        self.assertTrue(started["running"])
+        self.server.agent_runner.thread.join(timeout=5)
+        self.assertFalse(self.server.agent_runner.thread.is_alive())
+        task = self.server.store.get_agent_task(task_id)
+        self.assertEqual(task["status"], "completed")
+        self.assertEqual(task["steps"][0]["status"], "completed")
+        self.assertIn("hello", task["steps"][0]["note"])
+
+    def test_agent_runner_rejects_uninstalled_model(self):
+        created = self.call("/api/agent/tasks", "POST", {
+            "title": "Проверка модели", "objective": "Не запускать неизвестную модель.",
+            "steps": ["Проверить"]
+        })
+        with self.assertRaises(HTTPError) as ctx:
+            request = Request(self.server.url + "/api/agent/tasks/" + str(created["id"]) + "/run",
+                              data=json.dumps({"model": "missing:1b"}).encode("utf-8"),
+                              headers={"Content-Type": "application/json", "Origin": self.server.url,
+                                       "X-HX-Token": self.token}, method="POST")
+            urlopen(request, timeout=10)
+        self.assertEqual(ctx.exception.code, 400)
+
     def test_agent_task_api_requires_session_token(self):
         request = Request(self.server.url + "/api/agent/tasks",
                           headers={"Origin": self.server.url})
