@@ -1015,7 +1015,7 @@ class Tests(unittest.TestCase):
         result = self.call("/api/backup/import", "POST",
                            {"data": base64.b64encode(buffer.getvalue()).decode()})
         self.assertEqual(result["personas"], 1)
-        self.assertEqual(self.server.store.list_personas()[0]["name"], "HEXAI")
+        self.assertEqual(self.server.store.list_personas()[0]["name"], "Шунт")
         self.assertEqual(self.server.store.list_memory_suggestions(), [])
         self.assertEqual(self.server.store.list_agent_tasks(), [])
 
@@ -1034,7 +1034,7 @@ class Tests(unittest.TestCase):
 
     def test_persona_profiles_crud_and_default_protection(self):
         profiles = self.server.store.list_personas()
-        self.assertEqual(profiles[0]["name"], "HEXAI")
+        self.assertEqual(profiles[0]["name"], "Шунт")
         created = self.call("/api/personas", "POST",
                             {"name": "Критик", "persona": "Проверяй аргументы и ищи ошибки."})
         self.assertEqual(created["name"], "Критик")
@@ -1042,10 +1042,111 @@ class Tests(unittest.TestCase):
                             {"name": "Ревизор", "persona": "Проверяй факты."})
         self.assertEqual(updated["name"], "Ревизор")
         self.call("/api/personas/" + str(created["id"]), "DELETE", {})
-        self.assertEqual([x["name"] for x in self.server.store.list_personas()], ["HEXAI"])
+        self.assertEqual([x["name"] for x in self.server.store.list_personas()], ["Шунт"])
         with self.assertRaises(HTTPError) as ctx:
-            self.call("/api/personas/1", "DELETE", {})
+            self.call("/api/personas/" + str(profiles[0]["id"]), "DELETE", {})
         self.assertEqual(ctx.exception.code, 409)
+
+    def test_shunt_default_custom_npc_switch_and_message_identity(self):
+        default = self.call("/api/personas")["personas"]
+        self.assertEqual(len(default), 1)
+        shunt = default[0]
+        self.assertEqual(shunt["name"], "Шунт")
+        self.assertEqual(shunt["is_default"], 1)
+        self.assertIn("чёрный пиксельный кот", shunt["persona"])
+        self.assertEqual(self.call("/api/bootstrap")["default_persona_id"], shunt["id"])
+        chat = self.call("/api/chats", "POST", {"model": "mock:8b"})
+        self.assertEqual(chat["persona_profile_id"], shunt["id"])
+        self.assertEqual(chat["persona_name"], "Шунт")
+        self.assertEqual(chat["persona"], shunt["persona"])
+        path = "/api/chats/" + chat["id"]
+        self.call(path + "/send", "POST", {"message": "Привет", "model": "mock:8b"}, raw=True)
+        self.assertIn("Ты — Шунт", self.provider.last_messages[0]["content"])
+        npc = self.call("/api/personas", "POST", {
+            "name": "Мара", "persona": "Говори спокойно и точно.", "model": "mock-vl:8b"
+        })
+        self.assertFalse(npc["is_default"])
+        fresh = self.call("/api/chats", "POST", {"persona_profile_id": npc["id"]})
+        self.assertEqual(fresh["persona_name"], "Мара")
+        self.assertEqual(fresh["model"], "mock-vl:8b")
+        self.call(path, "PATCH", {"persona_profile_id": npc["id"], "model": "mock-vl:8b"})
+        self.call(path + "/send", "POST", {"message": "А теперь ты?", "model": "mock-vl:8b"}, raw=True)
+        self.assertIn("Говори спокойно и точно.", self.provider.last_messages[0]["content"])
+        self.assertIn("Твоё имя — Мара", self.provider.last_messages[0]["content"])
+        self.assertTrue(any("Предыдущая реплика другого персонажа: Шунт" in item["content"]
+                            for item in self.provider.last_messages))
+        saved = self.call(path)
+        self.assertEqual([m["persona_name"] for m in saved["messages"] if m["role"] == "assistant"], ["Шунт", "Мара"])
+        self.call("/api/personas/" + str(npc["id"]), "PATCH", {"name": "Мара II", "persona": "Новая инструкция.", "model": ""})
+        self.assertEqual(self.call(path)["persona_name"], "Мара")
+        self.assertEqual(self.call(path)["persona"], "Говори спокойно и точно.")
+        self.call("/api/personas/" + str(npc["id"]), "DELETE", {})
+        self.call(path + "/send", "POST", {"message": "Продолжай", "model": "mock-vl:8b"}, raw=True)
+        self.assertEqual(self.call(path)["messages"][-1]["persona_name"], "Мара")
+        for value in (True, 0, "1", None, 2**70):
+            with self.assertRaises(HTTPError) as ctx:
+                self.call("/api/chats", "POST", {"persona_profile_id": value})
+            self.assertEqual(ctx.exception.code, 400)
+        with self.assertRaises(HTTPError) as ctx:
+            self.call(path, "PATCH", {"persona_profile_id": shunt["id"], "persona": "conflict"})
+        self.assertEqual(ctx.exception.code, 400)
+        with self.assertRaises(HTTPError) as ctx:
+            self.call("/api/personas/" + str(shunt["id"]), "PATCH", {"name": "Not Shunt"})
+        self.assertEqual(ctx.exception.code, 409)
+        self.call("/api/personas/" + str(shunt["id"]), "PATCH", {"persona": "Настроенный Шунт"})
+        new_default = self.call("/api/chats", "POST", {})
+        self.assertEqual(new_default["persona"], "Настроенный Шунт")
+        self.assertEqual(new_default["persona_name"], "Шунт")
+
+    def test_legacy_persona_migration_preserves_existing_chat_and_custom_profiles(self):
+        import sqlite3
+        from hxai.storage import LEGACY_DEFAULT_PERSONA, DEFAULT_PERSONA
+        for custom in (False, True):
+            path = self.path.parent / ("legacy-custom.sqlite" if custom else "legacy-factory.sqlite")
+            db = sqlite3.connect(path)
+            db.executescript("""
+                CREATE TABLE chats (id TEXT PRIMARY KEY, title TEXT NOT NULL, model TEXT NOT NULL,
+                    persona TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL);
+                CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL,
+                    role TEXT NOT NULL, content TEXT NOT NULL, created REAL NOT NULL, attachments TEXT NOT NULL DEFAULT '[]');
+                CREATE TABLE persona_profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
+                    persona TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL);
+            """)
+            old_prompt = "Пользовательская инструкция" if custom else LEGACY_DEFAULT_PERSONA
+            db.execute("INSERT INTO persona_profiles(name,persona,created,updated) VALUES('HEXAI',?,1,1)", (old_prompt,))
+            db.execute("INSERT INTO chats VALUES('existing','Old chat','mock:8b',?,1,1)", (old_prompt,))
+            db.execute("INSERT INTO messages(chat_id,role,content,created) VALUES('existing','assistant','old reply',1)")
+            db.commit()
+            db.close()
+            store = Store(path)
+            self.assertEqual(store.default_persona()["name"], "Шунт")
+            self.assertEqual(store.create()["persona"], DEFAULT_PERSONA)
+            old_chat = store.get("existing")
+            self.assertEqual(old_chat["persona"], old_prompt)
+            self.assertEqual(old_chat["persona_name"], "HEXAI")
+            self.assertEqual(old_chat["messages"][0]["persona_name"], "HEXAI")
+            self.assertEqual(len(store.list_personas()), 2 if custom else 1)
+            if custom:
+                legacy = next(p for p in store.list_personas() if not p["is_default"])
+                self.assertEqual(legacy["persona"], old_prompt)
+                self.assertEqual(legacy["id"], 1)
+                self.assertNotEqual(store.default_persona()["id"], 1)
+            self.assertEqual(Store(path).default_persona()["id"], store.default_persona()["id"])
+
+    def test_backup_keeps_character_snapshots_and_default(self):
+        from hxai.server import create_backup_bytes
+        profile = self.server.store.add_persona("NPC", "Личная манера.", "mock:8b")
+        chat = self.server.store.create(persona_profile_id=profile["id"])
+        self.server.store.append(chat["id"], "assistant", "Привет")
+        archive = create_backup_bytes(self.server.store)
+        self.server.store.delete_persona(profile["id"])
+        self.call("/api/backup/import", "POST", {"data": base64.b64encode(archive).decode()})
+        restored = self.server.store.get(chat["id"])
+        self.assertEqual(restored["persona_name"], "NPC")
+        self.assertEqual(restored["persona_profile_id"], profile["id"])
+        self.assertEqual(restored["messages"][0]["persona_name"], "NPC")
+        self.assertEqual(self.server.store.default_persona()["name"], "Шунт")
+        self.assertEqual(self.server.store.list_personas()[1]["model"], "mock:8b")
 
     def test_memory_suggestion_requires_approval(self):
         chat = self.create()

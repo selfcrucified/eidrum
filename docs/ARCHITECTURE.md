@@ -97,22 +97,25 @@ Ollama and ComfyUI share the GPU. The server serializes inference through a GPU 
 - `node --check hxai/web/app.js`: browser JavaScript syntax check.
 - `.github/workflows/ci.yml`: runs compilation, JavaScript syntax validation, application tests and benchmark smoke tests on pushes and pull requests.
 
-## Planned conversational characters (after the agent milestone)
+## Conversational characters
 
-Conversational characters are separate from the five task specialists. The existing
-`persona_profiles` and per-chat persona prompts are a storage foundation, not the
-finished NPC experience.
+Ordinary characters are separate from the five task specialists. Shunt (Шунт),
+the sarcastic black pixel-cat persona of HEX Bureau, is the sole factory character
+and the default for new chats. Its name is fixed, its prompt and optional model
+are editable, and its original instructions can be restored. All other characters
+are created manually.
 
-- Create and manage multiple reusable character profiles with individual names,
-  optional avatars, backstories, speech styles, instructions and example dialogue.
-- Select a saved character when starting a normal chat; show the selected identity
-  in the conversation header and assistant messages. Keep a default HEXAI assistant.
-- Persist the character identity and configuration with the chat. Editing/deleting
-  a profile must not silently change existing conversations; switching is explicit.
-- Offer an optional local model and generation settings per character; use the
-  chosen chat model when unset. No need to load multiple models for one normal chat.
-- Keep ordinary characters independent from specialist role routing, tools and
-  background task execution. A character profile does not grant tool permissions.
-- Character-specific memories and voices are follow-up options; shared memory should
-  be an explicit, understandable setting. All character data remains local and
-  migrates safely through existing backup/restore.
+- Reusable `persona_profiles` carry a name, character prompt, optional preferred
+  local model and default flag. The task specialist registry is not involved.
+- The sidebar selects a character for a new conversation. The character manager
+  creates, edits, deletes, starts a chat with, or explicitly applies a profile.
+- Chats snapshot the character's name and prompt, with the originating profile ID.
+  Editing or deleting a profile does not silently change existing conversations.
+  Each assistant message stores its speaker name so switching never relabels old
+  replies. The model receives the active name and labels previous characters' replies.
+- The optional preferred model is selected only when available in the UI;
+  otherwise the current chat model is used. A character does not grant tool permissions.
+- Old untouched HEXAI profiles migrate to Shunt. Custom legacy profiles and existing
+  chat prompts/history are preserved. Character data is included in backup/restore.
+- Avatars, structured character traits, generation controls, character-specific
+  memories and voices remain follow-up options. Memory is still shared across chats.

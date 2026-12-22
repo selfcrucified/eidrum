@@ -162,7 +162,7 @@ dialog textarea { width:100%; resize:vertical; max-height:50vh; background:var(-
 .persona-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-top:12px; }
 .persona-actions button { min-height:34px; padding:7px 10px; font-size:11px; }
 .persona-actions button:disabled { opacity:.35; cursor:not-allowed; }
-#persona-profile,#persona-name { width:100%; margin:6px 0 12px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); padding:10px; font:inherit; font-size:12px; }
+#persona-profile,#persona-name,#persona-model { width:100%; min-width:0; max-width:none; margin:6px 0 12px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); padding:10px; font:inherit; font-size:12px; }
 #persona { width:100%; }
 
 #image-reference { width:100%; margin:6px 0 12px; color:var(--muted); font-size:11px; }
@@ -255,3 +255,8 @@ dialog textarea { width:100%; resize:vertical; max-height:50vh; background:var(-
 .agent-journal-event summary strong { font-size:11px; }
 .agent-journal-event summary span { display:block; margin-top:4px; }
 .agent-journal-event pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:180px; overflow:auto; font:11px/1.5 ui-monospace,Consolas,monospace; color:var(--muted); margin:7px 0 0; }
+
+.new-character-label { display:block; font-size:11px; color:var(--muted); margin:0 0 5px; }
+.new-character { width:100%; min-width:0; max-width:none; margin-bottom:8px; padding:7px 9px; font-size:12px; }
+#settings { max-width:142px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#persona-name:read-only { color:var(--muted); }

@@ -13,6 +13,8 @@
   <div class="shell">
     <aside id="sidebar" class="sidebar">
       <div class="brand"><div class="logo">HEX<span>.</span></div><div class="brand-name">BUREAU</div></div>
+      <label class="new-character-label" for="new-character">Персонаж нового чата</label>
+      <select id="new-character" class="new-character" disabled><option>Шунт</option></select>
       <button id="new" class="new-chat"><span aria-hidden="true">＋</span> Новый чат</button>
       <div class="history-heading">ИСТОРИЯ</div>
       <input id="history-search" class="history-search" type="search" placeholder="Поиск по чатам и сообщениям..." aria-label="Поиск по истории">
@@ -30,7 +32,7 @@
           <div class="model-group"><label for="models">МОДЕЛЬ</label><div class="select-wrap"><select id="models" disabled><option>Проверка...</option></select><span class="select-chevron" aria-hidden="true">⌄</span></div></div>
           <button id="refresh" class="icon-btn" title="Обновить список моделей" aria-label="Обновить список моделей">⟳</button>
         </div>
-        <div class="topbar-actions"><button id="agent-tasks-open" class="secondary">Задачи</button><button id="tools-open" class="secondary">Инструменты</button><button id="backup-open" class="secondary">Бэкап</button><button id="image-open" class="secondary">Изображение</button><button id="memory-open" class="secondary">Память</button><button id="settings" class="secondary" disabled>Характер</button></div>
+        <div class="topbar-actions"><button id="agent-tasks-open" class="secondary">Задачи</button><button id="tools-open" class="secondary">Инструменты</button><button id="backup-open" class="secondary">Бэкап</button><button id="image-open" class="secondary">Изображение</button><button id="memory-open" class="secondary">Память</button><button id="settings" class="secondary" title="Управление персонажами" disabled>Шунт</button></div>
       </header>
       <section id="conversation" class="conversation" aria-live="polite">
         <div id="empty" class="empty">
@@ -124,15 +126,20 @@
       <select id="persona-profile"></select>
       <label for="persona-name">Название персонажа</label>
       <input id="persona-name" maxlength="40" placeholder="Например: Аналитик">
+      <label for="persona-model">Предпочитаемая модель</label>
+      <select id="persona-model"><option value="">Модель чата</option></select>
       <label for="persona">Характер и системная инструкция</label>
-      <textarea id="persona" rows="8"></textarea>
+      <textarea id="persona" rows="8" maxlength="12000"></textarea>
       <div class="persona-actions">
-        <button id="default-persona" type="button" class="secondary">Сбросить</button>
+        <button id="persona-new" type="button" class="secondary">＋ Новый персонаж</button>
+        <button id="default-persona" type="button" class="secondary">Сбросить Шунта</button>
         <button id="persona-delete" type="button" class="secondary">Удалить профиль</button>
         <button id="persona-save" type="button" class="secondary">Сохранить профиль</button>
-        <button id="persona-apply" type="button" class="primary">Применить к чату</button>
+        <button id="persona-apply" type="button" class="secondary">Применить к чату</button>
+        <button id="persona-chat" type="button" class="primary">Новый чат с персонажем</button>
       </div>
-      <p class="memory-help">Профили сохраняются локально. Изменение профиля не переписывает уже существующие чаты, пока ты явно не применишь его.</p>
+      <p id="persona-status" class="image-status" role="status"></p>
+      <p class="memory-help">Шунт — базовый персонаж. Остальных создавай вручную. Профили не меняют существующие чаты автоматически, а смена персонажа сохраняет имена в истории сообщений.</p>
     </form>
   </dialog>
   <dialog id="image-dialog">

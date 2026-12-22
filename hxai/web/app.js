@@ -1,6 +1,6 @@
 "use strict";
 const $=id=>document.getElementById(id);
-let token="", defaultPersona="", chats=[], current=null, models=[], online=false, busy=false, aborter=null, pendingFiles=[], recorder=null, recordingChunks=[];
+let token="", defaultPersona="", defaultPersonaId=null, defaultPersonaName="Шунт", personaProfiles=[], selectedPersonaId=null, chats=[], current=null, models=[], online=false, busy=false, aborter=null, pendingFiles=[], recorder=null, recordingChunks=[];
 const hint="Enter — отправить · Shift+Enter — новая строка";
 function notice(text=""){ $("notice").textContent=text; }
 async function api(path,method="GET",body) {
@@ -18,7 +18,9 @@ function controls(){
   $("new").disabled=busy;
   $("attach").disabled=busy||!online||!models.length;
   $("voice-record").disabled=busy;
-  $("settings").disabled=busy||!current;
+  $("settings").disabled=busy||!token;
+  $("settings").textContent=current?.persona_name||selectedNewCharacter()?.name||defaultPersonaName;
+  $("new-character").disabled=busy||!personaProfiles.length;
   $("models").disabled=busy||!models.length;
   $("prompt").disabled=busy||!online||!models.length;
   $("send").disabled=!busy&&(!online||!models.length||(!$("prompt").value.trim()&&!pendingFiles.length));
@@ -113,12 +115,12 @@ function renderMarkdown(target, source){
   }
   flushParagraph();flushList();flushQuote();
 }
-function message(role,content){
+function message(role,content,personaName=null){
   const node=document.createElement("article");
   node.className="message "+role;
   const head=document.createElement("div");head.className="message-head";
   const label=document.createElement("div");
-  label.className="message-role";label.textContent=role==="user"?"Ты":role==="tool"?"Локальный инструмент":"HEXAI";
+  label.className="message-role";label.textContent=role==="user"?"Ты":role==="tool"?"Локальный инструмент":(personaName||current?.persona_name||defaultPersonaName);
   head.append(label);
   if(role==="assistant"){
     const speak=document.createElement("button");speak.type="button";speak.className="speak-message";speak.textContent="Озвучить";
@@ -159,7 +161,7 @@ function renderMessages(messages){
   $("messages").replaceChildren();
   $("empty").hidden=messages.length>0;
   $("empty").querySelector("p").textContent=online&&models.length?"Выбери локальную модель и начни диалог.":"Запусти Ollama и установи модель, затем обнови список.";
-  for(const m of messages)message(m.role,m.content);
+  for(const m of messages)message(m.role,m.content,m.persona_name);
   scrollDown();
 }
 async function syncChats(){
@@ -196,18 +198,27 @@ async function loadChat(id){
     $("metrics").textContent=hint;
   } catch(e){notice(e.message);}
 }
-async function newChat(){
+function selectedNewCharacter(){
+  return personaProfiles.find(item=>item.id===Number($("new-character").value))
+    ||personaProfiles.find(item=>item.id===defaultPersonaId)||null;
+}
+function characterModel(profile, fallback){
+  return profile?.model&&models.includes(profile.model)?profile.model:fallback;
+}
+async function newChat(profile=selectedNewCharacter()){
   if(busy)return;
   try {
-    const preferred=models.includes("huihui_ai/qwen3-abliterated:8b")?"huihui_ai/qwen3-abliterated:8b":$("models").value;
-    current=await api("/api/chats","POST",{model:preferred,persona:defaultPersona});
-    await syncChats(); renderMessages([]); notice(); controls();
+    const preferred=characterModel(profile,models.includes("huihui_ai/qwen3-abliterated:8b")?"huihui_ai/qwen3-abliterated:8b":$("models").value);
+    current=await api("/api/chats","POST",{model:preferred,...(profile?{persona_profile_id:profile.id}:{})});
+    populateModels();await syncChats(); renderMessages([]); notice(); controls();
     $("sidebar").classList.remove("open"); $("prompt").focus(); $("metrics").textContent=hint;
   } catch(e){notice(e.message);}
 }
 async function send(){
   if(busy){aborter?.abort();return;}
   const text=$("prompt").value.trim(); let model=$("models").value;
+  const newProfile=!current?selectedNewCharacter():null;
+  if(newProfile)model=characterModel(newProfile,model);
   if((!text&&!pendingFiles.length)||!model||!online)return;
   if(pendingFiles.some(file=>file.type.startsWith("image/"))&&!/(vl|llava|minicpm-v|moondream)/i.test(model)){
     const vision=models.find(name=>/(vl|llava|minicpm-v|moondream)/i.test(name));
@@ -218,8 +229,8 @@ async function send(){
   busy=true; controls();
   if(!current){
     try{
-      current=await api("/api/chats","POST",{model,persona:defaultPersona});
-      await syncChats(); renderMessages([]);
+      current=await api("/api/chats","POST",{model,...(newProfile?{persona_profile_id:newProfile.id}:{})});
+      populateModels();await syncChats(); renderMessages([]);
     } catch(e){busy=false; controls(); notice(e.message); return;}
   }
   aborter=new AbortController(); controls(); notice();
@@ -817,7 +828,11 @@ $("file-input").onchange=()=>{
   }
   $("file-input").value="";renderPendingFiles();controls();
 };
-$("new").onclick=newChat;
+$("new").onclick=()=>newChat();
+$("new-character").onchange=()=>{
+  if(!current){$("models").value=characterModel(selectedNewCharacter(),$("models").value);}
+  controls();
+};
 $("refresh").onclick=refreshModels;
 $("toggle").onclick=()=>$("sidebar").classList.toggle("open");
 $("prompt").oninput=controls;
@@ -829,62 +844,106 @@ $("models").onchange=async()=>{
   if(current&&!busy)try{current=await api("/api/chats/"+current.id,"PATCH",{model:$("models").value});await syncChats();}catch(e){notice(e.message);}
   controls();
 };
-let personaProfiles=[],selectedPersonaId=null;
-async function loadPersonaProfiles(preferredId=null){
+function personaStatus(value=""){$("persona-status").textContent=value;}
+function updateCharacterSelector(preferredId=null){
+  const select=$("new-character");
+  const old=Number(select.value);
+  select.replaceChildren();
+  for(const item of personaProfiles)select.add(new Option(item.name,item.id));
+  const choice=personaProfiles.find(item=>item.id===(preferredId??old))||personaProfiles.find(item=>item.is_default);
+  if(choice)select.value=String(choice.id);
+}
+function profileEditor(profile){
+  selectedPersonaId=profile?.id??null;
+  $("persona-profile").value=profile?String(profile.id):"";
+  $("persona-name").value=profile?.name||"";
+  $("persona-name").readOnly=!!profile?.is_default;
+  $("persona").value=profile?.persona||"";
+  const model=$("persona-model");
+  model.replaceChildren(new Option("Модель чата",""));
+  for(const name of models)model.add(new Option(name,name));
+  if(profile?.model&&!models.includes(profile.model))model.add(new Option(profile.model+" (не установлена)",profile.model));
+  model.value=profile?.model||"";
+  $("persona-delete").disabled=!profile||!!profile.is_default;
+  $("default-persona").disabled=!profile?.is_default;
+  $("persona-apply").disabled=!profile||!current;
+  $("persona-chat").disabled=!profile;
+  personaStatus();
+}
+async function loadPersonaProfiles(preferredId=null,newSelectionId=null){
   const data=await api("/api/personas");personaProfiles=data.personas||[];
-  const select=$("persona-profile");select.replaceChildren();
-  for(const item of personaProfiles){const option=document.createElement("option");option.value=item.id;option.textContent=item.name;select.append(option);}
-  const chosen=personaProfiles.find(item=>item.id===preferredId)||personaProfiles[0];
-  if(chosen){select.value=String(chosen.id);selectedPersonaId=chosen.id;$("persona-name").value=chosen.name;$("persona").value=chosen.persona;}
-  $("persona-delete").disabled=!chosen||chosen.id===1;
+  const defaultProfile=personaProfiles.find(item=>item.is_default);
+  if(defaultProfile){defaultPersonaId=defaultProfile.id;defaultPersonaName=defaultProfile.name;}
+  updateCharacterSelector(newSelectionId);
+  const select=$("persona-profile");select.replaceChildren(new Option("＋ Новый персонаж",""));
+  for(const item of personaProfiles)select.add(new Option(item.name,item.id));
+  profileEditor(personaProfiles.find(item=>item.id===preferredId)||defaultProfile||null);
+  controls();
+}
+function savedEditorProfile(){
+  const profile=personaProfiles.find(item=>item.id===selectedPersonaId);
+  if(!profile){personaStatus("Сначала сохрани нового персонажа.");return null;}
+  if(profile.name!==$("persona-name").value.trim()||profile.persona!==$("persona").value.trim()||profile.model!==$("persona-model").value){
+    personaStatus("Сначала сохрани изменения профиля.");return null;
+  }
+  return profile;
 }
 $("settings").onclick=async()=>{
-  if(!current){notice("Сначала создай чат.");return;}
   try{
-    await loadPersonaProfiles();
-    const active=personaProfiles.find(item=>item.persona===current.persona);
-    if(active)await loadPersonaProfiles(active.id);else $("persona").value=current.persona;
+    await loadPersonaProfiles(current?.persona_profile_id??selectedNewCharacter()?.id);
     $("persona-dialog").showModal();
   }catch(e){notice(e.message);}
 };
 $("close-settings").onclick=()=>$("persona-dialog").close();
-$("persona-profile").onchange=()=>{
-  const item=personaProfiles.find(x=>x.id===Number($("persona-profile").value));
-  if(!item)return;selectedPersonaId=item.id;$("persona-name").value=item.name;$("persona").value=item.persona;
-  $("persona-delete").disabled=item.id===1;
-};
+$("persona-profile").onchange=()=>profileEditor(personaProfiles.find(item=>item.id===Number($("persona-profile").value))||null);
+$("persona-new").onclick=()=>{profileEditor(null);$("persona-name").focus();};
 $("default-persona").onclick=()=>{
-  selectedPersonaId=1;$("persona-profile").value="1";$("persona-name").value="HEXAI";$("persona").value=defaultPersona;
-  $("persona-delete").disabled=true;
+  if(selectedPersonaId!==defaultPersonaId)return;
+  $("persona").value=defaultPersona;
+  $("persona-model").value="";
+  personaStatus("Заводской характер Шунта восстановлен в редакторе. Сохрани профиль, чтобы применить изменения.");
 };
 $("persona-save").onclick=async()=>{
-  const name=$("persona-name").value.trim(),persona=$("persona").value.trim();
-  if(!name||!persona){notice("Укажи название и инструкцию персонажа.");return;}
+  const name=$("persona-name").value.trim(),persona=$("persona").value.trim(),model=$("persona-model").value;
+  if(!name||!persona){personaStatus("Укажи название и инструкцию персонажа.");return;}
+  const button=$("persona-save");button.disabled=true;
   try{
-    let saved;
-    if(selectedPersonaId)saved=await api("/api/personas/"+selectedPersonaId,"PATCH",{name,persona});
-    else saved=await api("/api/personas","POST",{name,persona});
-    await loadPersonaProfiles(saved.id);notice("Профиль сохранён локально.");
-  }catch(e){notice(e.message);}
+    const saved=selectedPersonaId
+      ? await api("/api/personas/"+selectedPersonaId,"PATCH",{name,persona,model})
+      : await api("/api/personas","POST",{name,persona,model});
+    await loadPersonaProfiles(saved.id,saved.id);personaStatus("Профиль сохранён локально.");
+  }catch(e){personaStatus(e.message);}
+  finally{button.disabled=false;}
 };
 $("persona-delete").onclick=async()=>{
-  if(!selectedPersonaId||selectedPersonaId===1)return;
+  const profile=personaProfiles.find(item=>item.id===selectedPersonaId);
+  if(!profile||profile.is_default)return;
   if(!confirm("Удалить сохранённый профиль? Уже созданные чаты не изменятся."))return;
-  try{await api("/api/personas/"+selectedPersonaId,"DELETE",{});await loadPersonaProfiles(1);notice("Профиль удалён.");}
-  catch(e){notice(e.message);}
+  try{await api("/api/personas/"+profile.id,"DELETE",{});await loadPersonaProfiles(defaultPersonaId);personaStatus("Профиль удалён.");}
+  catch(e){personaStatus(e.message);}
 };
 $("persona-apply").onclick=async()=>{
-  if(!current)return;
+  const profile=savedEditorProfile();
+  if(!current||!profile)return;
   try{
-    current=await api("/api/chats/"+current.id,"PATCH",{persona:$("persona").value});
-    $("persona-dialog").close();notice("Персонаж применён к текущему чату.");
-  }catch(e){notice(e.message);}
+    const model=characterModel(profile,current.model);
+    current=await api("/api/chats/"+current.id,"PATCH",{persona_profile_id:profile.id,model});
+    populateModels();await syncChats();controls();
+    $("persona-dialog").close();notice("Теперь с тобой разговаривает "+current.persona_name+".");
+  }catch(e){personaStatus(e.message);}
+};
+$("persona-chat").onclick=async()=>{
+  const profile=savedEditorProfile();
+  if(!profile)return;
+  updateCharacterSelector(profile.id);
+  $("persona-dialog").close();
+  await newChat(profile);
 };
 (async()=>{
   try{
     const data=await api("/api/bootstrap");
-    token=data.token; defaultPersona=data.default_persona; chats=data.chats;
-    await refreshModels(); renderMessages([]);
+    token=data.token; defaultPersona=data.default_persona; defaultPersonaId=data.default_persona_id; defaultPersonaName=data.default_persona_name; chats=data.chats;
+    await refreshModels();await loadPersonaProfiles(defaultPersonaId,defaultPersonaId);renderMessages([]);
     if(chats.length)await loadChat(chats[0].id);
     controls();
   }catch(e){notice(e.message);}
