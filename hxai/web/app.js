@@ -343,6 +343,10 @@ async function refreshAgentTasks(){
   const list=$("agent-tasks-list");list.replaceChildren();
   try{
     const data=await api("/api/agent/tasks");
+    const runner=await api("/api/agent/runner");
+    $("agent-tasks-status").textContent=runner.running
+      ? "Исполнитель работает над задачей #"+runner.task_id+" · "+runner.model+(runner.pause_requested?" · пауза запрошена":"")
+      : "Исполнитель свободен.";
     if(!data.tasks.length){const empty=document.createElement("span");empty.className="search-empty";empty.textContent="Сохранённых задач пока нет.";list.append(empty);return;}
     for(const task of data.tasks){
       const card=document.createElement("article");card.className="agent-task-card";
@@ -372,9 +376,25 @@ async function refreshAgentTasks(){
       if(task.notes){const note=document.createElement("p");note.className="agent-task-note";note.textContent=task.notes;card.append(note);}
       const foot=document.createElement("div");foot.className="agent-task-foot";
       const updated=document.createElement("span");updated.textContent="Обновлено: "+new Date(task.updated*1000).toLocaleString();
+      const actions=document.createElement("div");actions.className="agent-task-actions";
+      if(task.status!=="completed"&&task.status!=="failed"){
+        const run=document.createElement("button");run.type="button";run.className="secondary agent-run-button";
+        const active=task.status==="active";
+        run.textContent=active?"Пауза":"Запустить";
+        run.onclick=async()=>{
+          run.disabled=true;
+          try{
+            if(active) await api("/api/agent/tasks/"+task.id+"/pause","POST",{});
+            else await api("/api/agent/tasks/"+task.id+"/run","POST",{model:$("models").value});
+            await refreshAgentTasks();
+          }catch(e){$("agent-tasks-status").textContent=e.message;}
+          finally{run.disabled=false;}
+        };
+        actions.append(run);
+      }
       const remove=document.createElement("button");remove.type="button";remove.className="text-danger";remove.textContent="Удалить";
       remove.onclick=async()=>{if(!confirm("Удалить сохранённый план #"+task.id+"?"))return;try{await api("/api/agent/tasks/"+task.id,"DELETE",{});await refreshAgentTasks();}catch(e){$("agent-tasks-status").textContent=e.message;}};
-      foot.append(updated,remove);card.append(foot);list.append(card);
+      actions.append(remove);foot.append(updated,actions);card.append(foot);list.append(card);
     }
   }catch(e){const error=document.createElement("span");error.className="search-empty";error.textContent=e.message;list.append(error);}
 }
