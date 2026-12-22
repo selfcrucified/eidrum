@@ -123,6 +123,8 @@ def generate_image(root, output_dir, prompt, negative="", width=512, height=512,
         "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": checkpoint}},
         "2": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["1", 1]}},
         "3": {"class_type": "CLIPTextEncode", "inputs": {"text": negative, "clip": ["1", 1]}},
+        "4": {"class_type": "EmptyLatentImage", "inputs": {
+            "width": width, "height": height, "batch_size": 1}},
         "5": {"class_type": "KSampler", "inputs": {
             "seed": int(time.time_ns() % (2**32)), "steps": steps, "cfg": 7.0,
             "sampler_name": "euler", "scheduler": "normal", "denoise": denoise if reference else 1.0,
