@@ -54,3 +54,4 @@ Ollama and ComfyUI share the GPU. The server serializes inference through a GPU 
 - `tests/`: API, persistence, security boundaries, agent tools and backup recovery.
 - `benchmark/`: offline benchmark harness smoke tests.
 - `node --check hxai/web/app.js`: browser JavaScript syntax check.
+- `.github/workflows/ci.yml`: runs compilation, JavaScript syntax validation, application tests and benchmark smoke tests on pushes and pull requests.
