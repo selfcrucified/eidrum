@@ -220,7 +220,7 @@ class AgentTaskRunner:
                                                      step_index=index, step_status="pending",
                                                      note="Самоисправление остановлено: " + error)
                         return
-                    verdict, reason = self._review_step(task, index, result, model)
+                    verdict, reason = self._review_step(task, index, result, critic_model)
                 if verdict != "pass":
                     self.store.update_agent_task(task_id, status="paused",
                                                  step_index=index, step_status="pending",
