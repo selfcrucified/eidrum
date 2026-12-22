@@ -378,6 +378,44 @@ $("agent-profiles-save").onclick=async()=>{
   finally{button.disabled=false;}
 };
 const agentStepStatuses={pending:"Ожидает",in_progress:"В работе",completed:"Готово",blocked:"Блокер"};
+async function refreshAgentProfiles(){
+  const list=$("agent-profiles-list");list.replaceChildren();
+  try{
+    const data=await api("/api/agent/profiles");
+    for(const profile of data.profiles){
+      const card=document.createElement("section");card.className="agent-profile-card";card.dataset.role=profile.role;
+      const title=document.createElement("strong");title.textContent=profile.name+" · "+profile.purpose;card.append(title);
+      const modelLabel=document.createElement("label");modelLabel.textContent="Локальная модель";
+      const model=document.createElement("select");model.className="agent-profile-model";
+      model.add(new Option("Модель исполнителя по умолчанию",""));
+      for(const option of $("models").options){if(option.value)model.add(new Option(option.textContent,option.value));}
+      model.value=[...model.options].some(option=>option.value===profile.model)?profile.model:"";
+      modelLabel.append(model);card.append(modelLabel);
+      const instructionLabel=document.createElement("label");instructionLabel.textContent="Инструкция специалиста";
+      const instructions=document.createElement("textarea");instructions.className="agent-profile-instructions";
+      instructions.rows=3;instructions.maxLength=5000;instructions.value=profile.instructions;
+      instructionLabel.append(instructions);card.append(instructionLabel);
+      list.append(card);
+    }
+  }catch(e){const error=document.createElement("span");error.className="search-empty";error.textContent=e.message;list.append(error);}
+}
+async function saveAgentProfiles(){
+  const profiles=[...$("agent-profiles-list").querySelectorAll(".agent-profile-card")].map(card=>({
+    role:card.dataset.role,
+    model:card.querySelector(".agent-profile-model").value,
+    instructions:card.querySelector(".agent-profile-instructions").value
+  }));
+  const button=$("agent-profiles-save");button.disabled=true;
+  try{
+    await api("/api/agent/profiles","PUT",{profiles});
+    $("agent-tasks-status").textContent="Профили специалистов сохранены.";
+    await refreshAgentProfiles();
+  }catch(e){$("agent-tasks-status").textContent=e.message;}
+  finally{button.disabled=false;}
+}
+$("agent-profiles-refresh").onclick=refreshAgentProfiles;
+$("agent-profiles-save").onclick=saveAgentProfiles;
+
 async function refreshAgentTasks(){
   await refreshAgentProfiles();
   const critic=$("agent-critic-model");
@@ -443,7 +481,7 @@ async function refreshAgentTasks(){
     }
   }catch(e){const error=document.createElement("span");error.className="search-empty";error.textContent=e.message;list.append(error);}
 }
-$("agent-tasks-open").onclick=async()=>{$("agent-tasks-dialog").showModal();$("agent-tasks-status").textContent="";await refreshAgentTasks();};
+$("agent-tasks-open").onclick=async()=>{$("agent-tasks-dialog").showModal();$("agent-tasks-status").textContent="";await Promise.all([refreshAgentTasks(),refreshAgentProfiles()]);};
 $("agent-tasks-close").onclick=()=>$("agent-tasks-dialog").close();
 $("agent-tasks-refresh").onclick=refreshAgentTasks;
 $("agent-task-decompose").onclick=async()=>{
