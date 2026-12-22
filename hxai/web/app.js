@@ -383,7 +383,7 @@ $("agent-tasks-close").onclick=()=>$("agent-tasks-dialog").close();
 $("agent-tasks-refresh").onclick=refreshAgentTasks;
 $("agent-task-create").onclick=async()=>{
   const title=$("agent-task-title").value.trim(),objective=$("agent-task-objective").value.trim();
-  const steps=$("agent-task-steps").value.split("\\n").map(value=>value.trim()).filter(Boolean);
+  const steps=$("agent-task-steps").value.split("\n").map(value=>value.trim()).filter(Boolean);
   if(!title||!objective||!steps.length){$("agent-tasks-status").textContent="Заполни название, цель и хотя бы один этап.";return;}
   const button=$("agent-task-create");button.disabled=true;
   try{
