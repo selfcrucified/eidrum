@@ -168,8 +168,40 @@ not token guarantees for every local model. Original archival messages and files
 are not shortened or deleted. Generation no longer loads or serializes every
 message of a long chat. The conversation viewer still loads the full history.
 
-Future improvements: locally computed semantic embeddings for paraphrase
-retrieval, hybrid rank/recency evaluation, chronological fact revision, project
+## Optional semantic memory
+
+The lexical archive remains the default and always works independently. A user
+can select an installed local embedding model in the memory manager (for
+example, `embeddinggemma`). The Ollama adapter uses the loopback `/api/embed`
+endpoint, batched inputs, CPU-requested runtime options (two threads, zero GPU
+layers), a short request timeout and model-tag/digest validation. Recognized
+embedding-only model families and names are excluded from the chat-model list.
+No automatic model download or cloud endpoint is used.
+
+A background worker takes the existing inference lock only when free and
+indexes up to six overlapping 520-character chunks per batch. It persists each
+source's next offset and completion state in SQLite, so long original messages
+remain intact and indexing resumes after restart. New saved facts and recent
+unindexed messages are prioritized. Low available RAM pauses semantic work.
+An in-flight batch may delay a newly arriving chat; real Ollama scheduling
+and hardware performance must still be measured. Errors trigger a cooldown
+and leave lexical retrieval functioning.
+
+Vectors are normalized float32 blobs keyed to the selected model digest and
+index-format version. Searches filter message and saved-fact scopes before
+scoring, use a streaming exact cosine scan (NumPy acceleration when installed,
+ordinary Python fallback), retain a bounded set of distinct sources, and include
+eligible neighboring turns. Reciprocal-rank fusion merges lexical and semantic
+episode results; saved facts combine keyword relevance with semantic score.
+Current context budgets still govern injected text. Disabled memory continues
+to use only same-chat textual history. Editing/deleting a source invalidates its
+vectors transactionally. Changing/disabling a model rebuilds or discards only
+the derived index. Backups retain all source text, scopes and model selection
+but omit derived vectors to prevent archive bloat; restoration restarts indexing.
+Semantic recall quality and similarity thresholds still need evaluation with a
+real multilingual embedding model on the target hardware.
+
+Future improvements: hybrid rank/recency evaluation, chronological fact revision, project
 and document indexing, durable hierarchical summaries with source references,
 and paginated history. These should preserve the original archive; summaries
 are navigational aids rather than replacements for original messages.

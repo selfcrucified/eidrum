@@ -7,20 +7,52 @@ class ModelProvider:
         raise NotImplementedError
     def stream(self, model, messages):
         raise NotImplementedError
+    def embedding_models(self):
+        return []
+    def embedding_identity(self, model):
+        raise NotImplementedError
+    def embed(self, model, texts):
+        raise NotImplementedError
 
 class OllamaProvider(ModelProvider):
     # Explicitly bypass proxy settings for loopback traffic.
     BASE = "http://127.0.0.1:11434"
     def __init__(self):
         self.opener = build_opener(ProxyHandler({}))
-    def _open(self, path, payload=None):
+    def _open(self, path, payload=None, timeout=300):
         data = None if payload is None else json.dumps(payload).encode("utf-8")
         request = Request(self.BASE + path, data=data, headers={"Content-Type": "application/json"})
-        return self.opener.open(request, timeout=300)
-    def models(self):
-        with self._open("/api/tags") as response:
-            return [item["name"] for item in json.load(response).get("models", [])
+        return self.opener.open(request, timeout=timeout)
+    def _local_tags(self, timeout=5):
+        with self._open("/api/tags", timeout=timeout) as response:
+            return [item for item in json.load(response).get("models", [])
                     if item.get("name") and self.local_candidate(item)]
+    @staticmethod
+    def embedding_candidate(item):
+        name = item.get("name", "").lower()
+        family = (item.get("details") or {}).get("family", "").lower()
+        return (any(word in name for word in ("embed", "bge-", "gte-", "minilm", "e5-"))
+                or family in {"bert", "nomic-bert", "embeddinggemma", "bge"})
+    def models(self):
+        return [item["name"] for item in self._local_tags() if not self.embedding_candidate(item)]
+    def embedding_models(self):
+        return [item["name"] for item in self._local_tags() if self.embedding_candidate(item)]
+    def embedding_identity(self, model):
+        for item in self._local_tags():
+            if item["name"] == model and self.embedding_candidate(item):
+                return item.get("digest")
+        raise ValueError("Локальная модель эмбеддингов не найдена")
+    def embed(self, model, texts):
+        # The model is selected from local /api/tags only. Avoid consuming VRAM
+        # needed for conversational inference; keep the small CPU model warm.
+        self.embedding_identity(model)
+        payload = {"model": model, "input": texts, "keep_alive": "2m", "truncate": False,
+                   "options": {"num_gpu": 0, "num_thread": 2}}
+        with self._open("/api/embed", payload, timeout=12) as response:
+            result = json.load(response)
+            if result.get("error"):
+                raise RuntimeError("Ошибка локальных эмбеддингов")
+            return result["embeddings"]
     @staticmethod
     def local_candidate(item):
         name=item.get("name","").lower()

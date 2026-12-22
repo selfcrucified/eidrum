@@ -72,10 +72,12 @@ def excerpt(text, terms, limit=EXCERPT_CHARS):
     return ("…" if start else "") + text[start:end] + ("…" if end < len(text) else "")
 
 
-def select_facts(memories, terms, budget=FACT_CHARS):
+def select_facts(memories, terms, budget=FACT_CHARS, semantic_scores=None):
     """Prioritize relevant facts, then recent saved preferences, without unbounded prompts."""
-    ranked = sorted(memories, key=lambda item: -relevance(
-        item["category"] + " " + item["content"], terms))
+    semantic_scores = semantic_scores or {}
+    ranked = sorted(memories, key=lambda item: (
+        -(relevance(item["category"] + " " + item["content"], terms) +
+          3 * semantic_scores.get(item.get("id"), 0))))
     lines = []
     for item in ranked:
         scope = "Общая" if item["persona_id"] is None else "Личная"

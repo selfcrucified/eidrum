@@ -786,6 +786,42 @@ class Tests(unittest.TestCase):
         self.assertIn("уникальный архивный маяк", self.provider.last_messages[0]["content"])
         self.assertEqual(self.server.store.get(source)["legacy_recall_count"], 0)
 
+    def test_semantic_memory_api_and_generation_fallback(self):
+        from unittest.mock import patch
+        from test_semantic import FakeEmbeddingProvider
+        embedding = FakeEmbeddingProvider()
+        self.server.semantic.provider = embedding
+        self.server.semantic.autostart = False
+        path = "/api/memory/semantic"
+        with self.assertRaises(HTTPError) as ctx:
+            self.call(path, authorized=False)
+        self.assertEqual(ctx.exception.code, 403)
+        self.assertEqual(self.call(path + "?models=1")["models"], ["mock-embedding:latest"])
+        with self.assertRaises(HTTPError) as ctx:
+            self.call(path, "POST", {"model": "embed:cloud"})
+        self.assertEqual(ctx.exception.code, 400)
+        self.call(path, "POST", {"model": "mock-embedding:latest"})
+        source = self.create()
+        self.server.store.append(source, "user", "Мой мотоцикл Bajaj Pulsar NS200.")
+        self.server.store.add_memory("Кошка Снежинка", "Факт")
+        while self.server.semantic.index_batch():
+            pass
+        self.assertEqual(self.call(path)["indexed"], 2)
+        target = self.create()
+        with patch("eidrum.semantic.ram_pressure", return_value=False):
+            self.call("/api/chats/" + target + "/send", "POST",
+                      {"message": "Двухколёсный транспорт и хвостатая?", "model": "mock:8b"}, raw=True)
+            sent = self.provider.last_messages[0]["content"]
+            self.assertIn("Bajaj Pulsar NS200", sent)
+            self.assertIn("Снежинка", sent)
+            embedding.failure = True
+            response = self.call("/api/chats/" + target + "/send", "POST",
+                      {"message": "мотоцикл", "model": "mock:8b"}, raw=True)
+            self.assertIn(b'"done"', response)
+            self.assertIn("Bajaj Pulsar NS200",self.provider.last_messages[0]["content"])
+        self.assertEqual(self.call(path, "POST", {"model": ""})["chunks"], 0)
+        self.assertEqual(len(self.server.store.get(source)["messages"]), 1)
+
     def test_memory_crud_and_chat_context(self):
         memory = self.server.store.add_memory("Prefers concise Russian replies", "Preferences")
         self.assertEqual(memory["category"], "Preferences")

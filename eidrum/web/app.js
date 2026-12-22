@@ -739,7 +739,47 @@ $("image-generate").onclick=async()=>{
   }catch(e){$("image-status").textContent=e.message;}
   finally{button.disabled=false;button.textContent="Создать";}
 };
-$("memory-open").onclick=async()=>{try{await renderMemory(currentMemoryScope());$("memory-dialog").showModal();}catch(e){notice(e.message);}};
+let semanticTimer=null;
+function renderSemanticStatus(data){
+  $("semantic-status").textContent=data.model
+    ? ("Проиндексировано "+data.indexed+" из "+data.total+" · фрагментов "+data.chunks+
+       (data.error?" · "+data.error:data.indexing?" · индексация…":""))
+    : "Выключен. Используется обычный поиск по истории.";
+}
+async function loadSemantic(models=false){
+  try{
+    const data=await api("/api/memory/semantic"+(models?"?models=1":""));
+    if(models){
+      const select=$("semantic-model");
+      select.replaceChildren(new Option("Выключен (текстовый поиск)",""));
+      for(const name of data.models||[])select.add(new Option(name,name));
+      if(data.model&&!(data.models||[]).includes(data.model))select.add(new Option(data.model+" (недоступна)",data.model));
+      select.value=data.model||"";
+      $("semantic-install").hidden=!!data.models?.length;
+    }
+    renderSemanticStatus(data);
+  }catch(e){$("semantic-status").textContent=e.message;}
+}
+$("semantic-refresh").onclick=()=>loadSemantic(true);
+$("semantic-save").onclick=async()=>{
+  const model=$("semantic-model").value,button=$("semantic-save");
+  if(!confirm(model?"Включить локальный семантический поиск? История будет постепенно индексироваться на процессоре. При смене модели индекс строится заново.":"Выключить семантический поиск? Производный индекс будет удалён, исходная история и факты останутся."))return;
+  button.disabled=true;
+  try{
+    const data=await api("/api/memory/semantic","POST",{model});renderSemanticStatus(data);
+  }catch(e){$("semantic-status").textContent=e.message;}
+  finally{button.disabled=false;}
+};
+$("memory-dialog").addEventListener("close",()=>{clearInterval(semanticTimer);semanticTimer=null;});
+$("memory-open").onclick=async()=>{
+  try{
+    await renderMemory(currentMemoryScope());
+    $("memory-dialog").showModal();
+    await loadSemantic(true);
+    clearInterval(semanticTimer);
+    if($("memory-dialog").open)semanticTimer=setInterval(()=>{if($("memory-dialog").open)loadSemantic();},3000);
+  }catch(e){notice(e.message);}
+};
 $("memory-scope").onchange=async()=>{try{await renderMemory();}catch(e){memoryStatus(e.message);}};
 $("memory-close").onclick=()=>$("memory-dialog").close();
 $("recall-adopt").onclick=async()=>{

@@ -102,6 +102,8 @@ class Store:
             self.migrate_persona_schema(db)
             self.migrate_memory_schema(db)
             self.migrate_recall_schema(db, had_memory_modes)
+            from .semantic import migrate_semantic_schema
+            migrate_semantic_schema(db)
             self.rebase_attachments(db)
 
     def rebase_attachments(self, db):

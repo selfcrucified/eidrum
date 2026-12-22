@@ -176,6 +176,17 @@
       <p class="memory-help">Эйдрум ищет подходящие фрагменты в разрешённой истории диалогов. Исходные сообщения хранятся целиком. Предложения фактов сохраняются после подтверждения; «Запомни:» сохраняет сразу.</p>
       <button id="recall-adopt" type="button" hidden>Подключить старую историю этого чата</button>
       <button id="recall-adopt-all" type="button" hidden>Подключить старую историю всех чатов</button>
+      <section class="memory-section">
+        <h3>Поиск по смыслу</h3>
+        <label for="semantic-model">Локальная модель эмбеддингов</label>
+        <select id="semantic-model"><option value="">Выключен (текстовый поиск)</option></select>
+        <div class="memory-actions">
+          <button id="semantic-save" type="button" class="primary">Применить</button>
+          <button id="semantic-refresh" type="button">Обновить модели</button>
+        </div>
+        <p id="semantic-status" class="memory-help" role="status">Загрузка…</p>
+        <p id="semantic-install" class="memory-help" hidden>Для включения установи локальную модель: <code>ollama pull embeddinggemma</code></p>
+      </section>
       <label for="memory-scope">Область памяти</label>
       <select id="memory-scope"><option value="shared">Общая</option></select>
       <p id="memory-status" class="image-status" role="status"></p>
