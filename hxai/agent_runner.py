@@ -93,7 +93,7 @@ class AgentTaskRunner:
             pass
         return None
 
-    def _run_step(self, task, index, model, correction=None, role="coordinator", profile_instructions=None):
+    def _run_step(self, task, index, model, correction=None, role="coordinator", profile_instructions=None, handoff_context=""):
         step = task["steps"][index]
         messages = [
             {"role": "system", "content": (
@@ -220,11 +220,16 @@ class AgentTaskRunner:
                 role = select_agent_role(step["title"])
                 profile = profiles.get(role, {})
                 agent_model = profile.get("model") or model
+                handoff_context = "\\n".join(
+                    f"- Этап: {previous['title']} | специалист: {previous.get('agent_role') or 'не указан'} "
+                    f"| модель: {previous.get('agent_model') or 'не указана'} | результат: {previous.get('note') or 'нет заметки'}"
+                    for previous in task["steps"][:index] if previous["status"] == "completed"
+                )
                 with self.guard:
                     self.current_role = role
                     self.current_agent_model = agent_model
                 result, error = self._run_step(task, index, agent_model, role=role,
-                                               profile_instructions=profile.get("instructions"))
+                                               profile_instructions=profile.get("instructions"), handoff_context=handoff_context)
                 if error:
                     self.store.update_agent_task(task_id, status="paused",
                                                  step_index=index, step_status="pending",
@@ -233,7 +238,7 @@ class AgentTaskRunner:
                 verdict, reason = self._review_step(task, index, result, critic_model)
                 if verdict == "retry":
                     result, error = self._run_step(task, index, agent_model, correction=reason, role=role,
-                                                   profile_instructions=profile.get("instructions"))
+                                                   profile_instructions=profile.get("instructions"), handoff_context=handoff_context)
                     if error:
                         self.store.update_agent_task(task_id, status="paused",
                                                      step_index=index, step_status="pending",
@@ -247,7 +252,8 @@ class AgentTaskRunner:
                     return
                 self.store.update_agent_task(task_id, step_index=index,
                                              step_status="completed",
-                                             note=(result + "\\nПроверка: PASS. " + reason)[:1000])
+                                             note=(result + "\\nПроверка: PASS. " + reason)[:1000],
+                                             agent_role=role, agent_model=agent_model)
             self.store.update_agent_task(task_id, status="completed",
                                          note="Все этапы плана выполнены.")
         except Exception as exc:
