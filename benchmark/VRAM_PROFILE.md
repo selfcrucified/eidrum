@@ -70,3 +70,8 @@ The same EIDRUM live-memory smoke benchmark was run against `dolphin3:8b` with t
 | Strict total | **4/4** | **2/4** |
 
 Dolphin3 decode speeds were 63.7, 72.0, 55.6 and 78.8 tokens/s; Qwen3's were 58.8, 67.4, 63.0 and 70.1 tokens/s. Dolphin3 was not consistently faster, and it was less reliable at obeying exact-answer constraints in two of the four memory cases. For this EIDRUM memory workload, keep Qwen3 Abliterated 8B as the current default candidate. This is not a universal model ranking.
+
+
+## ComfyUI end-to-end smoke test
+
+A real 512×512, 5-step DreamShaper generation completed successfully after fixing the missing `EmptyLatentImage` workflow node. The image was written to EIDRUM's local generated-image directory. Immediately afterward, EIDRUM's ComfyUI memory-release call unloaded the image model; a Qwen3 chat request then loaded at the verified 8192 context, generated at 62.9 tokens/s, and remained fully GPU-resident. This verified the actual image-to-chat VRAM handoff, not only mocked unit tests.
