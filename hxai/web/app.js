@@ -401,6 +401,18 @@ async function refreshAgentTasks(){
 $("agent-tasks-open").onclick=async()=>{$("agent-tasks-dialog").showModal();$("agent-tasks-status").textContent="";await refreshAgentTasks();};
 $("agent-tasks-close").onclick=()=>$("agent-tasks-dialog").close();
 $("agent-tasks-refresh").onclick=refreshAgentTasks;
+$("agent-task-decompose").onclick=async()=>{
+  const objective=$("agent-task-objective").value.trim();
+  if(!objective){$("agent-tasks-status").textContent="Сначала опиши цель задачи.";return;}
+  const button=$("agent-task-decompose");button.disabled=true;
+  $("agent-tasks-status").textContent="Модель разбивает цель на этапы…";
+  try{
+    const result=await api("/api/agent/decompose","POST",{objective,model:$("models").value});
+    $("agent-task-steps").value=result.steps.join("\\n");
+    $("agent-tasks-status").textContent="План подготовлен. Проверь этапы и сохрани.";
+  }catch(e){$("agent-tasks-status").textContent=e.message;}
+  finally{button.disabled=false;}
+};
 $("agent-task-create").onclick=async()=>{
   const title=$("agent-task-title").value.trim(),objective=$("agent-task-objective").value.trim();
   const steps=$("agent-task-steps").value.split("\n").map(value=>value.trim()).filter(Boolean);
