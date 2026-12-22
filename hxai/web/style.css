@@ -223,3 +223,6 @@ dialog textarea { width:100%; resize:vertical; max-height:50vh; background:var(-
 .agent-task-actions { display:flex; align-items:center; gap:7px; }
 .agent-run-button { padding:5px 9px; font-size:11px; border:1px solid var(--line); }
 .agent-run-button:hover { border-color:var(--red); }
+
+.agent-decompose-row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.agent-decompose-row button { padding:5px 8px; font-size:10px; white-space:nowrap; }
