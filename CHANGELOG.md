@@ -19,6 +19,7 @@
 - Added persistent multi-step agent task plans with resumable step statuses, pause/resume controls and a local task board.
 - Added agent tools for creating plans, listing active work and recording step results.
 - Enabled the agent to list and read its own saved workspace materials for iterative work.
+- Added an explicitly started background task executor with sequential steps, checkpoints, pause requests, bounded tool rounds and RAM protection.
 - Hardened workspace creation and downloads against symbolic-link traversal.
 - Serialized backup restore against new inference requests.
 - Persisted tool execution traces inside chat history so they remain visible after reload.
