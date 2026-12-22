@@ -38,8 +38,26 @@ AGENT_TOOL_DEFINITIONS = [
      "description": "Выполнить безопасный арифметический расчёт без доступа к Python, ОС или сети.",
      "parameters": {"type": "object", "properties": {
        "expression": {"type": "string", "minLength": 1, "maxLength": 160}},
-       "required": ["expression"], "additionalProperties": False}}}
-]
+       "required": ["expression"], "additionalProperties": False}}},    {"type": "function", "function": {"name": "create_agent_task",
+     "description": "Сохранить многоэтапный план задачи в постоянном хранилище HEXAI. Создаёт план, но не запускает скрытую фоновую работу.",
+     "parameters": {"type": "object", "properties": {
+       "title": {"type": "string", "minLength": 1, "maxLength": 120},
+       "objective": {"type": "string", "minLength": 1, "maxLength": 4000},
+       "steps": {"type": "array", "minItems": 1, "maxItems": 20,
+                 "items": {"type": "string", "minLength": 1, "maxLength": 240}}},
+       "required": ["title", "objective", "steps"], "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "list_agent_tasks",
+     "description": "Получить сохранённые планы, статусы и прогресс задач HEXAI для возобновления работы.",
+     "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "update_agent_task",
+     "description": "Обновить статус задачи или отдельного шага, сохранить заметку о результате/точке остановки.",
+     "parameters": {"type": "object", "properties": {
+       "task_id": {"type": "integer", "minimum": 1},
+       "status": {"type": "string", "enum": ["planned", "active", "paused", "completed", "failed"]},
+       "step_index": {"type": "integer", "minimum": 0, "maximum": 19},
+       "step_status": {"type": "string", "enum": ["pending", "in_progress", "completed", "blocked"]},
+       "note": {"type": "string", "maxLength": 1000}},
+       "required": ["task_id"], "additionalProperties": False}}}]
 
 
 
@@ -94,7 +112,7 @@ def _safe_calculate(expression):
     return visit(tree)
 
 
-def execute_agent_tool(name, arguments, project_root, workspace_root=None):
+def execute_agent_tool(name, arguments, project_root, workspace_root=None, store=None):
     if not isinstance(arguments, dict):
         return {"error": "Аргументы инструмента должны быть объектом"}
     try:
@@ -130,6 +148,34 @@ def execute_agent_tool(name, arguments, project_root, workspace_root=None):
             digest = hashlib.sha256(target.read_bytes()).hexdigest()
             return {"created": True, "path": "agent_workspace/" + filename,
                     "bytes": target.stat().st_size, "sha256": digest}
+        if name in {"create_agent_task", "list_agent_tasks", "update_agent_task"}:
+            if store is None:
+                raise ValueError("Хранилище задач недоступно")
+            if name == "create_agent_task":
+                title = arguments.get("title")
+                objective = arguments.get("objective")
+                steps = arguments.get("steps")
+                if not isinstance(title, str) or not isinstance(objective, str):
+                    raise ValueError("Название и цель должны быть текстом")
+                return store.create_agent_task(title, objective, steps)
+            if name == "list_agent_tasks":
+                return {"tasks": store.list_agent_tasks()}
+            task_id = arguments.get("task_id")
+            if not isinstance(task_id, int) or isinstance(task_id, bool) or task_id < 1:
+                raise ValueError("Некорректный ID задачи")
+            status = arguments.get("status")
+            step_index = arguments.get("step_index")
+            step_status = arguments.get("step_status")
+            note = arguments.get("note")
+            if status is not None and not isinstance(status, str):
+                raise ValueError("Некорректный статус задачи")
+            if step_index is not None and (not isinstance(step_index, int) or isinstance(step_index, bool)):
+                raise ValueError("Некорректный индекс шага")
+            if step_status is not None and not isinstance(step_status, str):
+                raise ValueError("Некорректный статус шага")
+            if note is not None and not isinstance(note, str):
+                raise ValueError("Заметка должна быть текстом")
+            return store.update_agent_task(task_id, status, step_index, step_status, note)
         if name == "calculate":
             expression = arguments.get("expression")
             if not isinstance(expression, str) or len(expression) > 160:
