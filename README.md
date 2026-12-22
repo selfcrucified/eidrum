@@ -71,6 +71,8 @@ Ollama models can be stored outside the repository by setting `OLLAMA_MODELS`. K
 
 For Russian dictation, the Vosk model is stored under `voice_models/vosk/`. Set `EIDRUM_VOSK_MODEL` to an ASCII path if needed. On Windows the launcher also looks for `K:/EIDRUM_VOICE/vosk-model-small-ru-0.22` and accepts the previous installation location during migration.
 
+See [the measured local VRAM profile](benchmark/VRAM_PROFILE.md) for the RTX 3060 Ti context-size observations and safe default.
+
 Ollama keeps the most recently used chat model resident for 10 minutes by default to reduce repeated cold starts. Set `EIDRUM_OLLAMA_KEEP_ALIVE` before launching EIDRUM to change this (for example `5m`, `20m`, or `0` to disable retention). Image generation explicitly unloads Ollama models before taking the GPU.
 
 For image generation, ComfyUI runs locally on `127.0.0.1:8188`. The installed checkpoint is `DreamShaper8_pruned.safetensors` in `models/checkpoints`. The local checkpoint is kept outside Git because of its size. ComfyUI uses the RTX 3060 Ti CUDA runtime; Ollama and ComfyUI inference are serialized to avoid competing for 8 GB of VRAM.
