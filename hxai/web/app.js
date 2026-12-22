@@ -380,6 +380,55 @@ async function saveAgentProfiles(){
 $("agent-profiles-refresh").onclick=refreshAgentProfiles;
 $("agent-profiles-save").onclick=saveAgentProfiles;
 
+const agentEventLabels={
+  run_started:"Запуск",step_started:"Начало этапа",tool_started:"Вызов инструмента",
+  tool_result:"Результат инструмента",step_result:"Ответ специалиста",review:"Проверка",
+  step_completed:"Этап подтверждён",run_completed:"Задача завершена",run_paused:"Пауза",
+  run_error:"Ошибка исполнения",run_recovered:"Восстановление после прерывания"
+};
+function createAgentJournal(taskId){
+  const details=document.createElement("details");details.className="agent-journal";
+  const summary=document.createElement("summary");summary.textContent="Журнал исполнения";
+  const toolbar=document.createElement("div");toolbar.className="tools-toolbar";
+  const reload=document.createElement("button");reload.type="button";reload.className="secondary";reload.textContent="Обновить";
+  const older=document.createElement("button");older.type="button";older.className="secondary";older.textContent="Ранее";older.hidden=true;
+  const list=document.createElement("div");list.className="agent-journal-list";
+  const status=document.createElement("p");status.className="agent-task-note";
+  toolbar.append(reload,older);details.append(summary,toolbar,list,status);
+  let cursor=null,loaded=false,busy=false;
+  async function load(append=false){
+    if(busy)return;
+    busy=true;reload.disabled=true;older.disabled=true;status.textContent="Загружаю…";
+    try{
+      const data=await api("/api/agent/tasks/"+taskId+"/events?limit=50"+(append&&cursor?"&before="+cursor:""));
+      if(!append)list.replaceChildren();
+      for(const event of data.events){
+        const row=document.createElement("details");row.className="agent-journal-event";
+        const heading=document.createElement("summary");
+        const meta=document.createElement("span");meta.className="agent-step-meta";
+        meta.textContent=new Date(event.created*1000).toLocaleString()
+          +(event.step_index!=null?" · Этап "+(event.step_index+1):"")
+          +(event.role?" · "+(agentRoleLabels[event.role]||event.role):"")
+          +(event.model?" · "+event.model:"");
+        const title=document.createElement("strong");
+        title.textContent=(agentEventLabels[event.kind]||event.kind)
+          +(event.data?.name?" · "+event.data.name:"")
+          +(event.data?.verdict?" · "+event.data.verdict.toUpperCase():"");
+        heading.append(title,meta);
+        const body=document.createElement("pre");body.textContent=JSON.stringify(event.data,null,2);
+        row.append(heading,body);list.append(row);
+      }
+      cursor=data.next_before;older.hidden=!cursor;loaded=true;
+      status.textContent=list.childElementCount?"Последние события — сверху.":"Автоматических запусков ещё не было.";
+    }catch(error){status.textContent=error.message;}
+    finally{busy=false;reload.disabled=false;older.disabled=false;}
+  }
+  details.ontoggle=()=>{if(details.open&&!loaded)load();};
+  reload.onclick=()=>load();
+  older.onclick=()=>load(true);
+  return details;
+}
+
 async function refreshAgentTasks(){
   const critic=$("agent-critic-model");
   const selected=critic.value;
@@ -449,6 +498,7 @@ async function refreshAgentTasks(){
       });
       card.append(steps);
       if(task.notes){const note=document.createElement("p");note.className="agent-task-note";note.textContent=task.notes;card.append(note);}
+      card.append(createAgentJournal(task.id));
       const foot=document.createElement("div");foot.className="agent-task-foot";
       const updated=document.createElement("span");updated.textContent="Обновлено: "+new Date(task.updated*1000).toLocaleString();
       const actions=document.createElement("div");actions.className="agent-task-actions";

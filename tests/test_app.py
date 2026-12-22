@@ -180,6 +180,138 @@ class Tests(unittest.TestCase):
         self.assertEqual(task["steps"][0]["status"], "completed")
         self.assertIn("hello", task["steps"][0]["note"])
 
+    def test_runner_journal_records_tool_evidence_review_and_checkpoint(self):
+        class EvidenceProvider(FakeProvider):
+            def stream(self, model, messages, tools=None):
+                if tools and not any(item["role"] == "tool" for item in messages):
+                    yield {"message": {"tool_calls": [{"function": {
+                        "name": "create_workspace_file",
+                        "arguments": {"filename": "evidence.md", "content": "Report " + "x" * 1700}
+                    }}]}, "done": True}
+                elif tools:
+                    yield {"message": {"content": "Создан evidence.md."}, "done": True}
+                else:
+                    self.critic_prompt = messages[-1]["content"]
+                    yield from super().stream(model, messages, tools)
+
+        provider = EvidenceProvider()
+        self.server.agent_runner.provider = provider
+        task = self.server.store.create_agent_task("Журнал", "Создать отчёт.", ["Подготовить отчёт"])
+        path = "/api/agent/tasks/" + str(task["id"])
+        started = self.call(path + "/run", "POST", {"model": "mock:8b", "critic_model": "mock-vl:8b"})
+        self.server.agent_runner.thread.join(timeout=5)
+        self.assertFalse(self.server.agent_runner.thread.is_alive())
+        data = self.call(path + "/events")
+        events = list(reversed(data["events"]))
+        kinds = [event["kind"] for event in events]
+        self.assertEqual(kinds, ["run_started", "step_started", "tool_started", "tool_result",
+                                 "step_result", "review", "step_completed", "run_completed"])
+        self.assertEqual({event["run_id"] for event in events}, {started["run_id"]})
+        tool_start, tool_result = events[2:4]
+        self.assertEqual(tool_start["data"]["call_id"], tool_result["data"]["call_id"])
+        self.assertTrue(tool_result["data"]["result"]["created"])
+        self.assertIn("sha256", tool_result["data"]["result"])
+        self.assertIn("sha256", provider.critic_prompt)
+        self.assertIn("evidence.md", provider.critic_prompt)
+        self.assertEqual(events[5]["model"], "mock-vl:8b")
+        self.assertEqual(events[5]["data"]["verdict"], "pass")
+        self.assertEqual(self.server.store.get_agent_task(task["id"])["status"], "completed")
+        first = self.call(path + "/events?limit=3")
+        second = self.call(path + "/events?limit=3&before=" + str(first["next_before"]))
+        self.assertEqual(len(first["events"]), 3)
+        self.assertLess(second["events"][0]["id"], first["events"][-1]["id"])
+        with self.assertRaises(HTTPError) as ctx:
+            self.call(path + "/events", authorized=False)
+        self.assertEqual(ctx.exception.code, 403)
+        with self.assertRaises(HTTPError) as ctx:
+            self.call(path + "/events?limit=1000")
+        self.assertEqual(ctx.exception.code, 400)
+        self.call(path, "DELETE", {})
+        with self.server.store.connect() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM agent_task_events WHERE task_id=?", (task["id"],)).fetchone()[0], 0)
+
+    def test_recover_abandoned_run_preserves_completed_steps_and_tool_history(self):
+        task = self.server.store.create_agent_task(
+            "Прерванная задача", "Восстановить выполнение.", ["Изучить", "Сделать расчёт"]
+        )
+        task_id = task["id"]
+        run_id = "previous-run"
+        self.server.store.update_agent_task(task_id, status="active", journal={"run_id": run_id, "kind": "run_started"})
+        self.server.store.update_agent_task(task_id, step_index=0, step_status="completed",
+                                           note="Проверенный результат", agent_role="researcher", agent_model="mock:8b")
+        self.server.store.update_agent_task(task_id, step_index=1, step_status="in_progress", note="До сбоя")
+        self.server.store.append_agent_event(task_id, run_id, "tool_started", 1, "coordinator", "mock:8b",
+                                            {"name": "calculate", "call_id": "unconfirmed", "arguments": {"expression": "2+2"}})
+        restarted = Server(self.path, FakeProvider())
+        try:
+            restored = restarted.store.get_agent_task(task_id)
+            self.assertEqual(restored["status"], "paused")
+            self.assertEqual(restored["steps"][0]["status"], "completed")
+            self.assertEqual(restored["steps"][0]["note"], "Проверенный результат")
+            self.assertEqual(restored["steps"][1]["status"], "pending")
+            self.assertIn("До сбоя", restored["steps"][1]["note"])
+            self.assertFalse(restarted.agent_runner.snapshot()["running"])
+            events = restarted.store.list_agent_events(task_id)["events"]
+            self.assertEqual(events[0]["kind"], "run_recovered")
+            self.assertEqual(events[0]["run_id"], run_id)
+            self.assertEqual(events[1]["kind"], "tool_started")
+            self.assertEqual(restarted.store.recover_interrupted_agent_tasks(), 0)
+        finally:
+            restarted.server_close()
+
+        class ResumeProvider(FakeProvider):
+            def stream(self, model, messages, tools=None):
+                if tools:
+                    self.execution_prompt = messages[-1]["content"]
+                yield from super().stream(model, messages, tools)
+
+        provider = ResumeProvider()
+        self.server.agent_runner.provider = provider
+        self.call("/api/agent/tasks/" + str(task_id) + "/run", "POST", {"model": "mock:8b"})
+        self.server.agent_runner.thread.join(timeout=5)
+        self.assertIn("unconfirmed", provider.execution_prompt)
+        self.assertIn("Проверенный результат", provider.execution_prompt)
+        self.assertIn("До сбоя", provider.execution_prompt)
+        self.assertEqual(self.server.store.get_agent_task(task_id)["status"], "completed")
+
+    def test_provider_failure_pauses_and_preserves_a_resumable_checkpoint(self):
+        class BrokenProvider(FakeProvider):
+            def stream(self, model, messages, tools=None):
+                raise RuntimeError("local model disconnected")
+                yield  # generator
+
+        self.server.agent_runner.provider = BrokenProvider()
+        task = self.server.store.create_agent_task("Сбой", "Проверить ошибку.", ["Проверить"])
+        path = "/api/agent/tasks/" + str(task["id"])
+        self.call(path + "/run", "POST", {"model": "mock:8b"})
+        self.server.agent_runner.thread.join(timeout=5)
+        saved = self.server.store.get_agent_task(task["id"])
+        self.assertEqual(saved["status"], "paused")
+        self.assertEqual(saved["steps"][0]["status"], "pending")
+        events = self.call(path + "/events")["events"]
+        self.assertEqual(events[0]["kind"], "run_error")
+        self.assertIn("local model disconnected", events[0]["data"]["reason"])
+        self.server.agent_runner.provider = FakeProvider()
+        self.call(path + "/run", "POST", {"model": "mock:8b"})
+        self.server.agent_runner.thread.join(timeout=5)
+        self.assertEqual(self.server.store.get_agent_task(task["id"])["status"], "completed")
+
+    def test_backup_restore_keeps_journal_and_recovers_unfinished_run(self):
+        from hxai.server import create_backup_bytes
+        task = self.server.store.create_agent_task("Архив", "Восстановить журнал.", ["Проверить"])
+        self.server.store.update_agent_task(task["id"], status="active", step_index=0, step_status="in_progress",
+                                           journal={"run_id": "old-run", "kind": "run_started"})
+        self.server.store.append_agent_event(task["id"], "old-run", "tool_started", 0,
+                                            data={"name": "calculate"})
+        archive = create_backup_bytes(self.server.store)
+        self.server.store.delete_agent_task(task["id"])
+        self.call("/api/backup/import", "POST", {"data": base64.b64encode(archive).decode()})
+        restored = self.server.store.get_agent_task(task["id"])
+        self.assertEqual(restored["status"], "paused")
+        self.assertEqual(restored["steps"][0]["status"], "pending")
+        kinds = [event["kind"] for event in self.server.store.list_agent_events(task["id"])["events"]]
+        self.assertEqual(kinds, ["run_recovered", "tool_started", "run_started"])
+
     def test_runner_rejects_unadvertised_task_mutation_tools(self):
         task = self.server.store.create_agent_task(
             "Защита плана", "Проверить границы инструментов.", ["Проверить"]

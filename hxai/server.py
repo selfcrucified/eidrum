@@ -24,7 +24,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs, unquote
 from .agent_tools import AGENT_TOOL_DEFINITIONS, execute_agent_tool, infer_project_search
 from .provider import OllamaProvider
-from .storage import Store, DEFAULT_PERSONA
+from .storage import Store, DEFAULT_PERSONA, AGENT_EVENT_SCHEMA
 from .agent_runner import AgentTaskRunner
 
 WEB = Path(__file__).parent / "web"
@@ -142,6 +142,7 @@ def restore_backup_bytes(store, payload):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(archive.read(item))
             db = sqlite3.connect(str(database_path))
+            db.row_factory = sqlite3.Row
             try:
                 integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
                 tables = {row[0] for row in db.execute(
@@ -161,6 +162,9 @@ def restore_backup_bytes(store, payload):
                       chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
                       message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
                       name TEXT NOT NULL, arguments TEXT NOT NULL, result TEXT NOT NULL, created REAL NOT NULL);
+                    CREATE TABLE IF NOT EXISTS agent_profiles (
+                      role TEXT PRIMARY KEY, name TEXT NOT NULL, purpose TEXT NOT NULL,
+                      instructions TEXT NOT NULL, model TEXT NOT NULL DEFAULT '');
                     CREATE TABLE IF NOT EXISTS agent_tasks (
                       id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
                       objective TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'planned',
@@ -168,6 +172,8 @@ def restore_backup_bytes(store, payload):
                       created REAL NOT NULL, updated REAL NOT NULL);
                     CREATE INDEX IF NOT EXISTS agent_tasks_updated ON agent_tasks(status,updated DESC);
                 """)
+                db.executescript(AGENT_EVENT_SCHEMA)
+                Store.recover_interrupted_agent_tasks_db(db)
                 message_columns = {row[1] for row in db.execute("PRAGMA table_info(messages)")}
                 if "attachments" not in message_columns:
                     db.execute("ALTER TABLE messages ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'")
@@ -240,7 +246,11 @@ def write_auto_backup(server, keep=7):
     with server.guard:
         if server.active:
             return None
-        payload = create_backup_bytes(server.store)
+        try:
+            with server.agent_runner.external_edit():
+                payload = create_backup_bytes(server.store)
+        except RuntimeError:
+            return None
     stamp = time.strftime("%Y%m%d-%H%M%S")
     target = backup_dir / ("auto-" + stamp + ".zip")
     temporary = target.with_suffix(".zip.tmp")
@@ -263,6 +273,7 @@ class Server(ThreadingHTTPServer):
 
     def __init__(self, path, provider=None, port=0):
         self.store = Store(path)
+        self.store.recover_interrupted_agent_tasks()
         self.provider = provider or OllamaProvider()
         self.token = secrets.token_urlsafe(32)
         self.active = set()
@@ -554,6 +565,22 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 raise RequestError(400, str(exc))
             return
+        journal_match = re.fullmatch(r"/api/agent/tasks/(\d+)/events", path)
+        if journal_match and method == "GET":
+            if self.headers.get("X-HX-Token") != self.server.token:
+                raise RequestError(403, "Запрос не авторизован")
+            query = parse_qs(urlsplit(self.path).query)
+            try:
+                limit = int(query.get("limit", ["100"])[0])
+                before = int(query["before"][0]) if "before" in query else None
+                if not 1 <= limit <= 200 or (before is not None and before <= 0):
+                    raise ValueError()
+                self.json(self.server.store.list_agent_events(int(journal_match.group(1)), limit, before))
+            except ValueError:
+                raise RequestError(400, "Некорректная страница журнала")
+            except KeyError as exc:
+                raise RequestError(404, str(exc))
+            return
         agent_task_match = re.fullmatch(r"/api/agent/tasks/(\d+)", path)
         if agent_task_match and method in ("PATCH", "DELETE"):
             if self.headers.get("X-HX-Token") != self.server.token:
@@ -703,7 +730,11 @@ class Handler(BaseHTTPRequestHandler):
             with self.server.guard:
                 if self.server.active:
                     raise RequestError(409, "Дождись завершения текущей генерации перед созданием копии")
-            payload = create_backup_bytes(self.server.store)
+                try:
+                    with self.server.agent_runner.external_edit():
+                        payload = create_backup_bytes(self.server.store)
+                except RuntimeError as exc:
+                    raise RequestError(409, str(exc))
             self.send_response(200)
             self.send_header("Content-Type", "application/zip")
             self.send_header("Content-Disposition", 'attachment; filename="HEXAI-backup.zip"')

@@ -35,6 +35,15 @@
 - Before a step is checkpointed, a separately selectable local critic model performs a second-pass review against the objective and step. If no critic is selected, the executor model is reused.
 - A retry verdict permits one repair attempt by the executor; the same critic verifies the repaired result. A second failed or malformed review pauses the task instead of marking it complete.
 
+## Agent execution journal and recovery
+
+- Each explicit run has a unique ID. SQLite stores its start, step starts, tool calls before execution and corresponding tool results, specialist answers, critic verdicts, confirmed checkpoints, pauses and failures. Call IDs correlate attempts and results; an unmatched call does not prove execution.
+- Checkpoints and their completion events are written in one transaction. Tool data previews are size-bounded; the critic receives recent actual tool results in addition to the model's answer. The review remains model-assisted, not a guarantee of correctness.
+- The authenticated task journal API provides newest-first pagination (up to 200 events per request). The task board shows a collapsible journal, including timestamps, specialist/model, stage and result. Events are local, included in backups and removed with their task.
+- Starting HEXAI or restoring a backup detects abandoned active runs. Unconfirmed stages return to pending and the task is paused; completed stages stay intact. Provider failures also pause the task rather than discarding progress. Resume always requires a user action; the resumed specialist receives recent prior tool records to avoid blindly duplicating work.
+- Model-issued actions remain bounded to four tool rounds with at most eight calls in a round per attempt. Automatic and manual backup creation wait until the runner is stopped to avoid mismatching database and workspace snapshots.
+
+
 ## Multi-agent coordination
 
 - A lightweight specialist registry defines coordinator, researcher, developer, auditor and archivist roles.

@@ -15,6 +15,25 @@ DEFAULT_PERSONA = (
 )
 
 
+AGENT_EVENT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS agent_task_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id INTEGER NOT NULL REFERENCES agent_tasks(id) ON DELETE CASCADE,
+  run_id TEXT NOT NULL, step_index INTEGER, kind TEXT NOT NULL,
+  role TEXT NOT NULL, model TEXT NOT NULL, data TEXT NOT NULL, created REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS agent_task_events_task ON agent_task_events(task_id,id DESC);
+"""
+
+
+def bounded_event_data(value, limit=12000):
+    """Keep JSON valid and explicitly identify truncated previews."""
+    raw = json.dumps(value, ensure_ascii=False)
+    if len(raw) > limit:
+        return {"truncated": True, "preview": raw[:limit]}
+    return value
+
+
 class Store:
     def __init__(self, path):
         self.path = Path(path)
@@ -57,6 +76,7 @@ class Store:
               created REAL NOT NULL, updated REAL NOT NULL);
             CREATE INDEX IF NOT EXISTS agent_tasks_updated ON agent_tasks(status,updated DESC);
             """)
+            db.executescript(AGENT_EVENT_SCHEMA)
             columns = {row["name"] for row in db.execute("PRAGMA table_info(messages)")}
             if "attachments" not in columns:
                 db.execute("ALTER TABLE messages ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'")
@@ -212,6 +232,71 @@ class Store:
                 raise KeyError("Задача агента не найдена")
             return self._agent_task_dict(row)
 
+    @staticmethod
+    def _insert_agent_event(db, task_id, run_id, kind, step_index=None, role="", model="", data=None):
+        cursor = db.execute(
+            "INSERT INTO agent_task_events(task_id,run_id,step_index,kind,role,model,data,created) VALUES(?,?,?,?,?,?,?,?)",
+            (task_id, run_id, step_index, kind, role, model,
+             json.dumps(bounded_event_data(data or {}), ensure_ascii=False), time.time()),
+        )
+        return cursor.lastrowid
+
+    def append_agent_event(self, task_id, run_id, kind, step_index=None, role="", model="", data=None):
+        with self.connect() as db:
+            return self._insert_agent_event(db, task_id, run_id, kind, step_index, role, model, data)
+
+    def list_agent_events(self, task_id, limit=100, before=None):
+        limit = max(1, min(int(limit), 200))
+        with self.connect() as db:
+            if db.execute("SELECT id FROM agent_tasks WHERE id=?", (task_id,)).fetchone() is None:
+                raise KeyError("Задача агента не найдена")
+            query = "SELECT * FROM agent_task_events WHERE task_id=?"
+            params = [task_id]
+            if before is not None:
+                query += " AND id<?"
+                params.append(before)
+            rows = db.execute(query + " ORDER BY id DESC LIMIT ?", (*params, limit + 1)).fetchall()
+            events = []
+            for row in rows[:limit]:
+                event = dict(row)
+                event["data"] = json.loads(event["data"])
+                events.append(event)
+            return {"events": events, "next_before": events[-1]["id"] if len(rows) > limit else None}
+
+    @staticmethod
+    def recover_interrupted_agent_tasks_db(db):
+        """Close abandoned runs without starting inference or trusting unverified stages."""
+        recovered = 0
+        for row in db.execute("SELECT * FROM agent_tasks WHERE status='active'").fetchall():
+            task = Store._agent_task_dict(row)
+            last_run = db.execute(
+                "SELECT run_id,kind FROM agent_task_events WHERE task_id=? "
+                "AND kind IN ('run_started','run_completed','run_paused','run_error','run_recovered') "
+                "ORDER BY id DESC LIMIT 1", (task["id"],)
+            ).fetchone()
+            unfinished = [i for i, step in enumerate(task["steps"]) if step["status"] == "in_progress"]
+            abandoned = last_run is not None and last_run["kind"] == "run_started"
+            if not abandoned and not unfinished:
+                continue
+            reason = "Предыдущий запуск прерван. Продолжение только вручную; проверь журнал действий."
+            for index in unfinished:
+                step = task["steps"][index]
+                step["status"] = "pending"
+                step["note"] = (reason + ("\n" + step.get("note", "") if step.get("note") else ""))[:1000]
+            db.execute("UPDATE agent_tasks SET status='paused',steps=?,notes=?,updated=? WHERE id=?",
+                       (json.dumps(task["steps"], ensure_ascii=False), reason, time.time(), task["id"]))
+            Store._insert_agent_event(
+                db, task["id"], last_run["run_id"] if abandoned else uuid4().hex,
+                "run_recovered", data={"reason": reason, "unfinished_steps": unfinished}
+            )
+            recovered += 1
+        return recovered
+
+    def recover_interrupted_agent_tasks(self):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            return self.recover_interrupted_agent_tasks_db(db)
+
     def list_agent_profiles(self):
         from .agents import AGENTS
         with self.connect() as db:
@@ -271,7 +356,7 @@ class Store:
             task_id = cursor.lastrowid
         return self.get_agent_task(task_id)
 
-    def update_agent_task(self, task_id, status=None, step_index=None, step_status=None, note=None, agent_role=None, agent_model=None, assigned_role=None):
+    def update_agent_task(self, task_id, status=None, step_index=None, step_status=None, note=None, agent_role=None, agent_model=None, assigned_role=None, journal=None):
         from .agents import AGENTS
         if assigned_role is not None:
             if not isinstance(assigned_role, str) or (assigned_role and assigned_role not in AGENTS):
@@ -319,6 +404,8 @@ class Store:
                 (item["status"], json.dumps(item["steps"], ensure_ascii=False),
                  item["notes"], time.time(), task_id),
             )
+            if journal is not None:
+                self._insert_agent_event(db, task_id, **journal)
         return self.get_agent_task(task_id)
 
     def delete_agent_task(self, task_id):
