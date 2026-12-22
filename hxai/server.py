@@ -469,6 +469,53 @@ class Handler(BaseHTTPRequestHandler):
             except RuntimeError as exc:
                 raise RequestError(409, str(exc))
             return
+        if path == "/api/agent/decompose" and method == "POST":
+            if self.headers.get("X-HX-Token") != self.server.token:
+                raise RequestError(403, "Запрос не авторизован")
+            data = self.body()
+            objective = self.text(data, "objective", limit=4000).strip()
+            model = self.text(data, "model", limit=200).strip()
+            if not objective or not model:
+                raise RequestError(400, "Нужны цель задачи и выбранная модель")
+            if model not in self.server.provider.models():
+                raise RequestError(400, "Модель не установлена")
+            messages = [
+                {"role": "system", "content": (
+                    "Разбей цель пользователя на последовательные, конкретные и проверяемые этапы. "
+                    "Не выполняй задачу, только составь план. Учитывай ограничения локального агента: "
+                    "он умеет читать файлы проекта, проверять системные показатели, считать и создавать "
+                    "новые MD/TXT/JSON/CSV в изолированной рабочей папке; он не запускает shell-команды "
+                    "и не изменяет исходники. Верни строго JSON-объект вида "
+                    '{"steps":["этап 1","этап 2"]}. От 2 до 12 этапов, каждый до 240 символов.'
+                )},
+                {"role": "user", "content": objective}
+            ]
+            try:
+                with self.server.gpu_lock:
+                    stream = self.server.provider.stream(model, messages)
+                    parts = []
+                    try:
+                        for chunk in stream:
+                            content = chunk.get("message", {}).get("content", "")
+                            if content:
+                                parts.append(content)
+                            if chunk.get("done"):
+                                break
+                    finally:
+                        stream.close()
+                raw = "".join(parts).strip()
+                if raw.startswith("```"):
+                    raw = re.sub(r"^\`\`\`(?:json)?\\s*|\\s*\`\`\`$", "", raw, flags=re.IGNORECASE)
+                result = json.loads(raw)
+                steps = result.get("steps") if isinstance(result, dict) else None
+                if not isinstance(steps, list) or not 2 <= len(steps) <= 12 or any(
+                    not isinstance(item, str) or not item.strip() or len(item) > 240 for item in steps
+                ):
+                    raise ValueError("Модель вернула некорректный план")
+                self.json({"steps": [item.strip() for item in steps]})
+            except (ValueError, TypeError, json.JSONDecodeError):
+                raise RequestError(502, "Не удалось получить корректный план. Попробуй другую модель.")
+            return
         if path == "/api/agent/tasks" and method in ("GET", "POST"):
             if self.headers.get("X-HX-Token") != self.server.token:
                 raise RequestError(403, "Запрос не авторизован")
