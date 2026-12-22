@@ -416,7 +416,7 @@ class Handler(BaseHTTPRequestHandler):
             files = []
             if workspace.exists():
                 for item in sorted(workspace.iterdir(), key=lambda entry: entry.stat().st_mtime, reverse=True):
-                    if item.is_file() and item.suffix.lower() in {".md", ".txt", ".json", ".csv"}:
+                    if not item.is_symlink() and item.is_file() and item.suffix.lower() in {".md", ".txt", ".json", ".csv"}:
                         files.append({"name": item.name, "size": item.stat().st_size,
                                       "updated": item.stat().st_mtime})
             self.json({"files": files})
@@ -429,7 +429,7 @@ class Handler(BaseHTTPRequestHandler):
             if Path(filename).name != filename or Path(filename).suffix.lower() not in {".md", ".txt", ".json", ".csv"}:
                 raise RequestError(400, "Недопустимое имя файла")
             target = self.server.store.path.parent / "agent_workspace" / filename
-            if not target.is_file() or target.stat().st_size > 50000:
+            if target.is_symlink() or not target.is_file() or target.stat().st_size > 50000:
                 raise RequestError(404, "Материал не найден")
             self.json({"name": filename, "content": target.read_text(encoding="utf-8", errors="replace")})
             return
