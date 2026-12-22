@@ -32,7 +32,8 @@
 - Each step has a bounded four-round model/tool budget; the worker pauses when system RAM usage reaches 92% or higher.
 - The executor owns task-state transitions; model-issued tools cannot directly alter task status. Execution never starts merely because a plan was created.
 - Users can ask the selected local model to decompose a goal into 2–12 editable steps; the server validates the returned JSON before displaying it for approval and saving.
-- Before a step is checkpointed, the selected model performs a separate second-pass review against the objective and step. A retry verdict permits one repair attempt; a second failed or malformed review pauses the task instead of marking it complete.
+- Before a step is checkpointed, a separately selectable local critic model performs a second-pass review against the objective and step. If no critic is selected, the executor model is reused.
+- A retry verdict permits one repair attempt by the executor; the same critic verifies the repaired result. A second failed or malformed review pauses the task instead of marking it complete.
 
 ## Agent sandbox
 
