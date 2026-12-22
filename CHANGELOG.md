@@ -15,6 +15,9 @@
 - Added transparent in-chat tool execution traces.
 - Added isolated agent workspace artifact creation for new Markdown, text, JSON and CSV files; existing files and source code cannot be overwritten.
 - Added a local workspace file manager for listing and downloading agent-created artifacts.
+- Added expandable, structured agent tool-call details in conversation history.
+- Hardened workspace creation and downloads against symbolic-link traversal.
+- Serialized backup restore against new inference requests.
 - Persisted tool execution traces inside chat history so they remain visible after reload.
 - Included the agent workspace in ZIP backup and restore.
 - Expanded automated tests for backup migration, agent sandboxing, workspace symlink rejection, restore locking and tool-call roundtrips.
