@@ -21,6 +21,14 @@
 6. Tool output is returned to the model and shown in the UI.
 7. The agent loop is capped at three tool rounds per user turn.
 
+## Agent task persistence
+
+- Multi-step plans are stored in SQLite in the `agent_tasks` table.
+- Each plan keeps its objective, ordered steps, per-step status and checkpoint notes.
+- Tasks can be planned, active, paused, completed or failed; the UI supports manual pause/resume and progress correction.
+- The agent can create, list and update plans through bounded task tools. On continuation requests it is instructed to inspect existing plans and resume from the first unfinished step.
+- Task planning is persistent, but execution remains tied to an active user request. No hidden background worker is started.
+
 ## Agent sandbox
 
 The tool set is read-only except for one narrowly scoped create-only workspace operation:
