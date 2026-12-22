@@ -160,6 +160,12 @@ def restore_backup_bytes(store, payload):
                       chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
                       message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
                       name TEXT NOT NULL, arguments TEXT NOT NULL, result TEXT NOT NULL, created REAL NOT NULL);
+                    CREATE TABLE IF NOT EXISTS agent_tasks (
+                      id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
+                      objective TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'planned',
+                      steps TEXT NOT NULL DEFAULT '[]', notes TEXT NOT NULL DEFAULT '',
+                      created REAL NOT NULL, updated REAL NOT NULL);
+                    CREATE INDEX IF NOT EXISTS agent_tasks_updated ON agent_tasks(status,updated DESC);
                 """)
                 message_columns = {row[1] for row in db.execute("PRAGMA table_info(messages)")}
                 if "attachments" not in message_columns:
