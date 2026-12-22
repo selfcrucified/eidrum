@@ -201,7 +201,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(select_agent_role("Изучить текущее состояние"), "researcher")
         self.assertEqual(select_agent_role("Внести изменения в код"), "developer")
         self.assertEqual(select_agent_role("Проверить безопасность и тесты"), "auditor")
-        self.assertEqual(select_agent_role("Подготовить отчёт и сохранить"), "auditor")
+        self.assertEqual(select_agent_role("Подготовить отчёт и сохранить"), "archivist")
         self.assertIn("archivist", AGENTS)
 
     def test_agent_task_decomposition_returns_validated_steps(self):
