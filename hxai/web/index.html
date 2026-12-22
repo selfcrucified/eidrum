@@ -30,7 +30,7 @@
           <div class="model-group"><label for="models">МОДЕЛЬ</label><div class="select-wrap"><select id="models" disabled><option>Проверка...</option></select><span class="select-chevron" aria-hidden="true">⌄</span></div></div>
           <button id="refresh" class="icon-btn" title="Обновить список моделей" aria-label="Обновить список моделей">⟳</button>
         </div>
-        <div class="topbar-actions"><button id="tools-open" class="secondary">Инструменты</button><button id="backup-open" class="secondary">Бэкап</button><button id="image-open" class="secondary">Изображение</button><button id="memory-open" class="secondary">Память</button><button id="settings" class="secondary" disabled>Характер</button></div>
+        <div class="topbar-actions"><button id="agent-tasks-open" class="secondary">Задачи</button><button id="tools-open" class="secondary">Инструменты</button><button id="backup-open" class="secondary">Бэкап</button><button id="image-open" class="secondary">Изображение</button><button id="memory-open" class="secondary">Память</button><button id="settings" class="secondary" disabled>Характер</button></div>
       </header>
       <section id="conversation" class="conversation" aria-live="polite">
         <div id="empty" class="empty">
@@ -51,6 +51,25 @@
       </div>
     </main>
   </div>
+  <dialog id="agent-tasks-dialog">
+    <form id="agent-tasks-form" method="dialog">
+      <header class="dialog-header"><h2>Планы и задачи агента</h2><button id="agent-tasks-close" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
+      <p class="memory-help">Планы сохраняются локально. При остановке работы статус и последний завершённый шаг остаются доступны для продолжения. Фоновое выполнение без активного запроса пока не запускается.</p>
+      <div class="tools-toolbar"><strong>Сохранённые задачи</strong><button id="agent-tasks-refresh" type="button" class="secondary">Обновить</button></div>
+      <div id="agent-tasks-list" class="agent-tasks-list"><span class="search-empty">Загружаю…</span></div>
+      <section class="agent-task-create">
+        <h3>Новый план</h3>
+        <label for="agent-task-title">Название</label>
+        <input id="agent-task-title" maxlength="120" placeholder="Например: Ревизия HEXAI">
+        <label for="agent-task-objective">Цель</label>
+        <textarea id="agent-task-objective" rows="2" maxlength="4000" placeholder="Что должно получиться в итоге"></textarea>
+        <label for="agent-task-steps">Этапы, каждый с новой строки</label>
+        <textarea id="agent-task-steps" rows="4" placeholder="Изучить текущее состояние&#10;Составить план изменений&#10;Внести изменения и проверить"></textarea>
+        <button id="agent-task-create" type="button" class="primary">Сохранить план</button>
+      </section>
+      <p id="agent-tasks-status" class="image-status"></p>
+    </form>
+  </dialog>
   <dialog id="tools-dialog">
     <form id="tools-form" method="dialog">
       <header class="dialog-header"><h2>Локальные инструменты</h2><button id="tools-close" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
