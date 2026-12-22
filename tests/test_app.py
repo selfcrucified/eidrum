@@ -594,6 +594,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(result["personas"], 1)
         self.assertEqual(self.server.store.list_personas()[0]["name"], "HEXAI")
         self.assertEqual(self.server.store.list_memory_suggestions(), [])
+        self.assertEqual(self.server.store.list_agent_tasks(), [])
 
     def test_backup_restore_rejects_unsafe_archive_paths(self):
         import base64
