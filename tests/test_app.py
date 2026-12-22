@@ -191,6 +191,26 @@ class Tests(unittest.TestCase):
             self.assertIn("error", escaped)
             self.assertFalse((outside / "escaped.md").exists())
 
+    def test_agent_can_list_and_read_its_workspace_materials(self):
+        import tempfile
+        from hxai.agent_tools import execute_agent_tool
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            created = execute_agent_tool("create_workspace_file", {
+                "filename": "checkpoint.md", "content": "# Checkpoint"
+            }, root)
+            self.assertTrue(created["created"])
+            listed = execute_agent_tool("list_workspace_files", {}, root)
+            self.assertEqual(listed["files"][0]["filename"], "checkpoint.md")
+            read = execute_agent_tool("read_workspace_file", {
+                "filename": "checkpoint.md"
+            }, root)
+            self.assertEqual(read["content"], "# Checkpoint")
+            missing = execute_agent_tool("read_workspace_file", {
+                "filename": "../outside.md"
+            }, root)
+            self.assertIn("error", missing)
+
     def test_safe_calculator_rejects_code_execution(self):
         from hxai.agent_tools import _safe_calculate
         self.assertEqual(_safe_calculate("(12 * 8) / 4"), 24)
