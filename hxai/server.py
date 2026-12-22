@@ -433,6 +433,49 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(404, "Материал не найден")
             self.json({"name": filename, "content": target.read_text(encoding="utf-8", errors="replace")})
             return
+        if path == "/api/agent/tasks" and method == "GET":
+            if self.headers.get("X-HX-Token") != self.server.token:
+                raise RequestError(403, "Запрос не авторизован")
+            self.json({"tasks": self.server.store.list_agent_tasks()})
+            return
+        if path == "/api/agent/tasks" and method == "POST":
+            data = self.body()
+            title = self.text(data, "title", limit=120).strip()
+            objective = self.text(data, "objective", limit=4000).strip()
+            steps = data.get("steps")
+            try:
+                self.json(self.server.store.create_agent_task(title, objective, steps), 201)
+            except ValueError as exc:
+                raise RequestError(400, str(exc))
+            return
+        agent_task_match = re.fullmatch(r"/api/agent/tasks/(\\d+)", path)
+        if agent_task_match and method in ("PATCH", "DELETE"):
+            task_id = int(agent_task_match.group(1))
+            if method == "DELETE":
+                self.body()
+                self.server.store.delete_agent_task(task_id)
+                self.json({"ok": True})
+            else:
+                data = self.body()
+                status = data.get("status")
+                step_index = data.get("step_index")
+                step_status = data.get("step_status")
+                note = data.get("note")
+                if status is not None and not isinstance(status, str):
+                    raise RequestError(400, "Некорректный статус задачи")
+                if step_index is not None and (not isinstance(step_index, int) or isinstance(step_index, bool)):
+                    raise RequestError(400, "Некорректный индекс шага")
+                if step_status is not None and not isinstance(step_status, str):
+                    raise RequestError(400, "Некорректный статус шага")
+                if note is not None and not isinstance(note, str):
+                    raise RequestError(400, "Некорректная заметка")
+                try:
+                    self.json(self.server.store.update_agent_task(task_id, status, step_index, step_status, note))
+                except KeyError as exc:
+                    raise RequestError(404, str(exc))
+                except ValueError as exc:
+                    raise RequestError(400, str(exc))
+            return
         if path == "/api/tools/status" and method == "GET":
             if self.headers.get("X-HX-Token") != self.server.token:
                 raise RequestError(403, "Запрос не авторизован")
