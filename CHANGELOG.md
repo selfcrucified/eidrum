@@ -21,6 +21,6 @@
 
 ## Safety boundaries
 
-- Agent-generated tool calls cannot execute shell commands, write or delete files, install software, alter system settings or access files outside the HEXAI project workspace.
+- Agent-generated tool calls cannot execute shell commands, overwrite or delete files, install software, alter system settings or modify source code. The only write operation creates new MD/TXT/JSON/CSV files in the isolated agent workspace.
 - Memory suggestions require explicit approval.
 - Backup restore requires user confirmation and creates a pre-restore snapshot.
