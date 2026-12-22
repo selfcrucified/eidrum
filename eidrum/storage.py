@@ -5,7 +5,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
-from .brand import PRODUCT_NAME, PRE_REBRAND_NAME
+from .brand import PRODUCT_NAME, PRE_REBRAND_NAME, BUREAU_NAME, PRE_BUREAU_NAME
 
 LEGACY_DEFAULT_PERSONA = (
     "Ты — локальный ИИ-ассистент EIDRUM. Отвечай на языке пользователя. "
@@ -18,7 +18,7 @@ LEGACY_DEFAULT_PERSONA = (
 
 DEFAULT_PERSONA_NAME = "Шунт"
 DEFAULT_PERSONA = (
-    "Ты — Шунт, базовый локальный персонаж EIDRUM от HEX Bureau. "
+    "Ты — Шунт, базовый локальный персонаж EIDRUM от HX Bureau. "
     "Твой образ — чёрный пиксельный кот с красным медальоном; общаешься в женском лице. "
     "Ты умная, язвительная, независимая и скептичная собеседница, а не вежливая служба поддержки. "
     "Говори на языке пользователя (обычно по-русски), естественно и прямо. "
@@ -130,8 +130,12 @@ class Store:
         # Custom instructions and message content are not rewritten.
         for table in ("chats", "persona_profiles"):
             for prompt in (LEGACY_DEFAULT_PERSONA, DEFAULT_PERSONA):
-                db.execute(f"UPDATE {table} SET persona=? WHERE persona=?",
-                           (prompt, prompt.replace(PRODUCT_NAME, PRE_REBRAND_NAME)))
+                previous_product = prompt.replace(PRODUCT_NAME, PRE_REBRAND_NAME)
+                for previous in (previous_product,
+                                 prompt.replace(BUREAU_NAME, PRE_BUREAU_NAME),
+                                 previous_product.replace(BUREAU_NAME, PRE_BUREAU_NAME)):
+                    if previous != prompt:
+                        db.execute(f"UPDATE {table} SET persona=? WHERE persona=?", (prompt, previous))
         old_profile = db.execute("SELECT id FROM persona_profiles WHERE name=?", (PRE_REBRAND_NAME,)).fetchone()
         replacement = PRODUCT_NAME
         if old_profile is not None:

@@ -4,7 +4,7 @@ import threading
 import webbrowser
 from pathlib import Path
 from .server import Server, write_auto_backup
-from .brand import default_data_path
+from .brand import default_bureau_data_path
 
 def start_auto_backup(server):
     stop = threading.Event()
@@ -27,14 +27,14 @@ def start_auto_backup(server):
 
 def main():
     parser = argparse.ArgumentParser(description="EIDRUM local assistant")
-    data_base = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local" / "share")) / "HEX Bureau"
+    data_base = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local" / "share"))
     parser.add_argument("--data-dir", type=Path, default=None)
     parser.add_argument("--port", type=int, default=0, help="Local port (0 selects a free port)")
     parser.add_argument("--desktop", action="store_true", help="Open a native window using pywebview")
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
     if args.data_dir is None:
-        args.data_dir = default_data_path(data_base, migrate=True)
+        args.data_dir = default_bureau_data_path(data_base, migrate=True)
     server = Server(args.data_dir / "chat.sqlite3", port=args.port)
     print(f"EIDRUM: {server.url}\nData: {args.data_dir}", flush=True)
     if args.desktop:

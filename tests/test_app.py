@@ -960,7 +960,7 @@ class Tests(unittest.TestCase):
         import io
         import zipfile
         chat = self.create()
-        self.server.store.add_memory("Likes black ice design", "Preferences")
+        self.server.store.add_memory("Likes HX Noire design", "Preferences")
         self.server.store.add_persona("Analyst", "Be precise.")
         folder = self.path.parent / "attachments"
         folder.mkdir(exist_ok=True)

@@ -100,7 +100,7 @@ Ollama and ComfyUI share the GPU. The server serializes inference through a GPU 
 ## Conversational characters
 
 Ordinary characters are separate from the five task specialists. Shunt (Шунт),
-the sarcastic black pixel-cat persona of HEX Bureau, is the sole factory character
+the sarcastic black pixel-cat persona of HX Bureau, is the sole factory character
 and the default for new chats. Its name is fixed, its prompt and optional model
 are editable, and its original instructions can be restored. All other characters
 are created manually.

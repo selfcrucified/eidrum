@@ -1,6 +1,6 @@
 # EIDRUM
 
-Local-first, model-agnostic AI platform by HEX Bureau.
+Local-first, model-agnostic AI platform by HX Bureau.
 
 ## Windows quick start
 
@@ -22,7 +22,7 @@ Chat history, memories, attachments and generated images are stored locally unde
 
 ## Upgrading an existing installation
 
-Close the previous application before updating or renaming its folder. Keep the existing `data/`, `.venv/`, local models and ComfyUI files; run the updated `start.cmd`. The app updates built-in character labels and factory prompts without rewriting conversation contents or custom prompts. If using the default data directory rather than the launcher, the existing directory is moved only if the new one does not exist. Existing backups remain readable.
+Close the previous application before updating or renaming its folder. Keep the existing `data/`, `.venv/`, local models and ComfyUI files; run the updated `start.cmd`. The app updates built-in character labels and factory prompts without rewriting conversation contents or custom prompts. If using the default data directory rather than the launcher, the existing EIDRUM data directory moves into the HX Bureau folder only if the new location does not exist; other projects remain untouched. Existing backups remain readable.
 
 ## Local privacy
 
@@ -56,7 +56,7 @@ Close the previous application before updating or renaming its folder. Keep the 
 - Hands-free voice conversation mode with silence detection, automatic turn-taking, and local system-voice playback.
 - Local system speech playback through Windows/WebView speech synthesis.
 - ComfyUI local image generation with the installed `DreamShaper8_pruned.safetensors` checkpoint (512–768 px, 5–30 steps).
-- Black Ice interface.
+- HX Noire interface.
 
 ## Local model setup
 

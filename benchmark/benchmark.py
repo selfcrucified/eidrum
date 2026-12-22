@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""HEX Bureau local model comparison. No third-party Python dependencies."""
+"""HX Bureau local model comparison. No third-party Python dependencies."""
 import argparse
 import csv
 import json

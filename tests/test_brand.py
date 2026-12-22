@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from eidrum.brand import PRODUCT_NAME, PRE_REBRAND_NAME, default_data_path, voice_model_path
+from eidrum.brand import (PRODUCT_NAME, PRE_REBRAND_NAME, BUREAU_NAME, PRE_BUREAU_NAME,
+                          default_data_path, default_bureau_data_path, voice_model_path)
 from eidrum.storage import DEFAULT_PERSONA, Store
 
 
@@ -59,3 +60,34 @@ class BrandMigrationTests(unittest.TestCase):
             self.assertEqual(voice_model_path(Path(".")), Path("current"))
         with patch.dict(os.environ, {PRE_REBRAND_NAME + "_VOSK_MODEL": "legacy"}, clear=True):
             self.assertEqual(voice_model_path(Path(".")), Path("legacy"))
+
+    def test_company_data_directory_migration_keeps_other_products(self):
+        for product in (PRODUCT_NAME, PRE_REBRAND_NAME):
+            with tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                previous = root / PRE_BUREAU_NAME / product
+                previous.mkdir(parents=True)
+                (previous / "chat.sqlite3").write_bytes(b"existing")
+                other = root / PRE_BUREAU_NAME / "other-product"
+                other.mkdir()
+                new = default_bureau_data_path(root, migrate=True)
+                self.assertEqual(new, root / BUREAU_NAME / PRODUCT_NAME)
+                self.assertEqual((new / "chat.sqlite3").read_bytes(), b"existing")
+                self.assertTrue(other.is_dir())
+                self.assertFalse(previous.exists())
+
+    def test_old_company_factory_prompt_updates_but_custom_prompt_stays(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "chat.sqlite3"
+            store = Store(path)
+            chat = store.create()
+            old_prompt = DEFAULT_PERSONA.replace(BUREAU_NAME, PRE_BUREAU_NAME)
+            custom = "User explicitly wrote " + PRE_BUREAU_NAME
+            with store.connect() as db:
+                db.execute("UPDATE persona_profiles SET persona=? WHERE is_default=1", (old_prompt,))
+                db.execute("UPDATE chats SET persona=? WHERE id=?", (old_prompt, chat["id"]))
+                db.execute("INSERT INTO persona_profiles(name,persona,created,updated) VALUES('Custom',?,1,1)", (custom,))
+            upgraded = Store(path)
+            self.assertEqual(upgraded.default_persona()["persona"], DEFAULT_PERSONA)
+            self.assertEqual(upgraded.get(chat["id"])["persona"], DEFAULT_PERSONA)
+            self.assertEqual(next(p["persona"] for p in upgraded.list_personas() if p["name"]=="Custom"), custom)
