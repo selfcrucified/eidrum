@@ -29,7 +29,7 @@ DECOYS = [
 ]
 
 
-def run(model):
+def run(model, noise=2048):
     started = time.perf_counter()
     provider = OllamaProvider()
     temp = tempfile.TemporaryDirectory(prefix="eidrum-semantic-quality-")
@@ -38,6 +38,9 @@ def run(model):
     expected = [answer for _, answer in CASES]
     for passage in expected + DECOYS:
         store.append(source["id"], "user", passage)
+    for i in range(noise):
+        store.append(source["id"], "user",
+                     f"Routine archive note {i}: standard maintenance check, status review, and ordinary project update.")
     index = SemanticMemory(store, provider, threading.Lock(), autostart=False)
     try:
         index.configure(model)
@@ -52,8 +55,9 @@ def run(model):
                 found = rows[0]["content"] if rows else ""
                 results.append({"expected": answer, "found": found, "pass": found == answer})
         status = index.status()
-        return {"model": model, "documents": len(expected) + len(DECOYS),
-                "queries": len(CASES), "batches": batches, "indexed": status["indexed"],
+        return {"model": model, "documents": len(expected) + len(DECOYS) + noise,
+                "noise_documents": noise, "queries": len(CASES), "batches": batches,
+                "indexed": status["indexed"],
                 "recall_at_1": sum(item["pass"] for item in results),
                 "elapsed_s": round(time.perf_counter() - started, 2),
                 "results": results}
@@ -65,7 +69,10 @@ def run(model):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", default="embeddinggemma:latest")
+    parser.add_argument("--noise", type=int, default=2048)
     args = parser.parse_args()
-    result = run(args.model)
+    if not 0 <= args.noise <= 10000:
+        parser.error("--noise must be between 0 and 10000")
+    result = run(args.model, args.noise)
     print(json.dumps(result, ensure_ascii=True, indent=2))
     raise SystemExit(0 if result["recall_at_1"] == result["queries"] else 1)
