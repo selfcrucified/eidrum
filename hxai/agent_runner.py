@@ -47,7 +47,7 @@ class AgentTaskRunner:
             self.thread = threading.Thread(target=self._run, args=(task_id, model),
                                            name=f"hexai-agent-{task_id}", daemon=True)
             self.thread.start()
-            return self.snapshot()
+            return {"running": True, "task_id": task_id, "model": model, "pause_requested": False}
 
     def pause(self, task_id):
         with self.guard:
