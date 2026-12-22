@@ -200,3 +200,22 @@ dialog textarea { width:100%; resize:vertical; max-height:50vh; background:var(-
 .tool-event-section { padding:9px 12px; }
 .tool-event-label { margin-bottom:5px; color:var(--red); font-size:10px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; }
 .tool-event pre { max-height:220px; overflow:auto; margin:0; padding:9px; border-radius:6px; background:var(--surface); color:var(--text); font:11px/1.5 ui-monospace,Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
+
+.agent-tasks-list { display:flex; flex-direction:column; gap:10px; max-height:42vh; overflow:auto; }
+.agent-task-card { border:1px solid var(--line); border-radius:10px; padding:12px; background:var(--panel); }
+.agent-task-head,.agent-task-foot,.agent-task-step { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.agent-task-head strong { font-size:13px; overflow-wrap:anywhere; }
+.agent-task-status { width:auto; max-width:130px; padding:5px 7px; font-size:11px; }
+.agent-task-objective { margin:9px 0; color:var(--muted); font-size:12px; line-height:1.5; }
+.agent-task-steps { display:flex; flex-direction:column; gap:6px; }
+.agent-task-step { padding:7px 0; border-top:1px solid var(--line); font-size:12px; }
+.agent-task-step span { overflow-wrap:anywhere; }
+.agent-step-state { flex:none; padding:4px 7px; border:1px solid var(--line); border-radius:6px; font-size:10px; }
+.agent-step-state.state-completed { color:var(--red); border-color:var(--red); }
+.agent-step-state.state-blocked { color:#d5a35b; }
+.agent-task-note { margin:0 0 4px; color:var(--muted); font-size:11px; overflow-wrap:anywhere; }
+.agent-task-foot { margin-top:9px; padding-top:8px; border-top:1px solid var(--line); color:var(--muted); font-size:10px; }
+.agent-task-create { display:flex; flex-direction:column; gap:8px; margin-top:18px; padding-top:14px; border-top:1px solid var(--line); }
+.agent-task-create h3 { margin:0; font-size:13px; }
+.agent-task-create label { color:var(--muted); font-size:11px; }
+.text-danger { border:0; background:transparent; color:var(--red); font-size:11px; }
