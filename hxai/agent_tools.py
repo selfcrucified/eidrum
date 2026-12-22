@@ -1,4 +1,4 @@
-"""Sandboxed, read-only tools exposed to the local HEXAI agent."""
+"""Sandboxed tools with narrowly scoped, create-only workspace artifact writes."""
 import ast
 import hashlib
 import math
@@ -110,12 +110,17 @@ def execute_agent_tool(name, arguments, project_root, workspace_root=None):
                 raise ValueError("Разрешены только MD, TXT, JSON и CSV")
             if not isinstance(content, str) or not content.strip() or len(content) > 50000:
                 raise ValueError("Содержимое должно быть непустым и не превышать 50 КБ")
-            workspace = Path(workspace_root).resolve() if workspace_root else (
-                Path(project_root).resolve() / "data" / "agent_workspace"
+            workspace = Path(workspace_root) if workspace_root else (
+                Path(project_root) / "data" / "agent_workspace"
             )
+            workspace = workspace.absolute()
             workspace.mkdir(parents=True, exist_ok=True)
-            target = (workspace / filename).resolve()
-            if not target.is_relative_to(workspace.resolve()):
+            if workspace.is_symlink():
+                raise ValueError("Рабочая папка агента не может быть символической ссылкой")
+            target = workspace / filename
+            if target.is_symlink():
+                raise ValueError("Создание поверх символической ссылки запрещено")
+            if not target.resolve().is_relative_to(workspace.resolve()):
                 raise ValueError("Путь находится за пределами рабочей папки агента")
             try:
                 with target.open("x", encoding="utf-8", newline="") as handle:
