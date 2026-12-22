@@ -235,3 +235,10 @@ dialog textarea { width:100%; resize:vertical; max-height:50vh; background:var(-
 .agent-profile-card label { display:flex; flex-direction:column; gap:5px; color:var(--muted); font-size:10px; }
 .agent-profile-card select { width:100%; }
 .agent-profile-card textarea { width:100%; min-height:64px; resize:vertical; font-size:11px; line-height:1.45; }
+
+.agent-profile-editor{display:grid;gap:12px;margin:18px 0;padding:14px;border:1px solid var(--line,#333);border-radius:12px;background:rgba(255,255,255,.025)}
+.agent-profiles-list{display:grid;gap:10px}
+.agent-profile-card{display:grid;gap:8px;padding:12px;border:1px solid var(--line,#333);border-radius:10px;background:rgba(0,0,0,.14)}
+.agent-profile-card>strong{font-size:.92rem;color:var(--text,#eee)}
+.agent-profile-card label{display:grid;gap:5px;font-size:.82rem;color:var(--muted,#aaa)}
+.agent-profile-card select,.agent-profile-card textarea{width:100%;min-width:0}
