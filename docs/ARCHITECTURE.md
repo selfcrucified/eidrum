@@ -203,6 +203,30 @@ real multilingual embedding model on the target hardware.
 
 Future improvements: hybrid rank/recency evaluation, OCR and paginated history.
 
+## Stale-version conflict guard
+
+For current-state prompts, the version guard watches a small number of
+relevant current keyed facts (up to five, four revisions per fact), using
+the same scope and effective-key precedence as associative recall. It
+compares literal former values against the actual selected context:
+recent turns, archived excerpts, linked excerpts, summary quotes and
+document passages. It skips short or ambiguous values, unrelated
+nontechnical mentions, comparisons already showing both values, and
+explicit historical requests. A match is a possible obsolete mention,
+not a semantic proof of a contradiction. The original source is never
+rewritten or deleted. Up to 550 characters reserved from the existing
+fact-context allowance identify the former/current values and sources.
+The response records up to three warnings, with links to their original
+sources, as snapshots of the comparison at generation time.
+
+The narrow correction syntax (`Поправка: ключ = значение`, `Теперь
+ключ = значение`) requires an existing active key in the current write
+scope. It creates a suggestion, not a silent update. The existing
+optimistic approval check rejects proposals if the target version has
+changed; current utterances still have priority in the immediate answer.
+General contradiction detection, alias resolution and automatic semantic
+fact extraction remain future work.
+
 ## Associative conversation recall
 
 A one-hop co-mention search reuses the existing SQLite FTS5 message index:

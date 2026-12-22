@@ -232,7 +232,7 @@ def related_records(store,chat,prompt,terms,records,before_id,recent=(),*,allow_
         return selected
 
 
-def related_lines(paths,budget=LINK_CHARS):
+def related_lines(paths,budget=LINK_CHARS,evidence=None):
     lines=[]; refs=[]
     for path in paths:
         seed,target,key=path["source"],path["target"],path["key"]
@@ -259,4 +259,10 @@ def related_lines(paths,budget=LINK_CHARS):
         if seed["kind"]=="message":
             ref["source_chat_id"]=seed["chat_id"]
         refs.append(ref)
+        if evidence is not None:
+            evidence.append({"text":target_quote,"label":"запись #"+str(target["id"]),
+                             "chat_id":target["chat_id"],"message_id":target["id"]})
+            if seed["kind"]=="message":
+                evidence.append({"text":source_quote,"label":"запись #"+str(seed["id"]),
+                                 "chat_id":seed["chat_id"],"message_id":seed["id"]})
     return lines,refs

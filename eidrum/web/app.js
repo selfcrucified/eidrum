@@ -265,6 +265,27 @@ function renderMessages(messages){
     const labels=m.attachment_names?.length?"\n\nВложения: "+m.attachment_names.join(", "):"";
     const content=message(m.role,m.content+labels,m.persona_name);
     if(m.role==="user"||m.role==="assistant")content.parentElement.dataset.messageId=String(m.id);
+    if(m.memory_conflicts?.length){
+      const refs=document.createElement("div");refs.className="document-references";
+      for(const conflict of m.memory_conflicts){
+        const group=document.createElement("div");group.className="memory-conflict";
+        const title=document.createElement("strong");title.textContent="Возможное устаревшее упоминание · "+conflict.key;
+        const values=document.createElement("p");values.className="memory-help";
+        values.textContent="Прежнее: "+conflict.old+" · Действующее на момент ответа: "+conflict.current;
+        group.append(title,values);
+        const buttons=document.createElement("div");buttons.className="memory-actions";
+        for(const source of conflict.sources||[]){
+          const button=document.createElement("button");button.type="button";button.className="secondary";
+          button.textContent=source.label;
+          if(source.chat_id&&source.message_id)button.onclick=()=>openSummarySource(source.chat_id,source.message_id);
+          else if(source.document_id)button.onclick=()=>openDocuments("#"+source.document_id,true);
+          else continue;
+          buttons.append(button);
+        }
+        group.append(buttons);refs.append(group);
+      }
+      content.parentElement.append(refs);
+    }
     if(m.recall_links?.length){
       const refs=document.createElement("div");refs.className="document-references";
       for(const path of m.recall_links){
@@ -420,7 +441,7 @@ async function send(){
         else if(frame.type==="done"){
           finished=true;
           $("metrics").classList.remove("generating");
-          $("metrics").textContent=(frame.tokens_per_second!==null?frame.tokens_per_second+" токенов/с":hint)+(frame.recalled?" · из архива: "+frame.recalled:"")+(frame.documents?.length?" · документов: "+frame.documents.length:"")+(frame.summary_sources?.length?" · из конспекта: "+frame.summary_sources.length:"")+(frame.recall_links?.length?" · связей: "+frame.recall_links.length:"");
+          $("metrics").textContent=(frame.tokens_per_second!==null?frame.tokens_per_second+" токенов/с":hint)+(frame.recalled?" · из архива: "+frame.recalled:"")+(frame.documents?.length?" · документов: "+frame.documents.length:"")+(frame.summary_sources?.length?" · из конспекта: "+frame.summary_sources.length:"")+(frame.recall_links?.length?" · связей: "+frame.recall_links.length:"")+(frame.memory_conflicts?.length?" · устаревших упоминаний: "+frame.memory_conflicts.length:"")+(frame.memory_correction_pending?" · поправка ожидает подтверждения":"");
         }
       }
     }

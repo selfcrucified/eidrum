@@ -292,3 +292,7 @@ dialog textarea { width:100%; resize:vertical; max-height:50vh; background:var(-
 
 .recall-link {display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:4px 0;}
 .recall-link > .memory-help {margin:0;overflow-wrap:anywhere;}
+
+.memory-conflict {border-left:2px solid var(--accent,#e03c40);padding:6px 10px;display:grid;gap:4px;overflow-wrap:anywhere;}
+.memory-conflict strong {font-size:12px;}
+.memory-conflict p {margin:0;}
