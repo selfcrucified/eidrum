@@ -1,3 +1,5 @@
+[Reading 394 lines from start (total: 394 lines, 0 remaining)]
+
 """Incremental, extractive hierarchy over the original chat archive.
 
 Every excerpt points to a real message. Scope and project filtering happen in
@@ -264,18 +266,17 @@ def recall_summaries(store,chat,before_id,records,*,resume=False):
                 nodes.append(_node(row))
         anchors=nodes
         nodes=[]
-        # The fully older forest roots cover long-range context; a root partly
-        # inside the recent window is represented by its eligible descendants.
+        # Root summaries retain broad historical coverage even when they
+        # overlap the recent window; raw recent IDs are filtered downstream.
         if before_id is not None:
-            common=base+""" AND s.chat_id=? AND (s.parent_id IS NULL OR
-                        NOT EXISTS(SELECT 1 FROM summary_nodes parent WHERE parent.id=s.parent_id AND parent.last_id<?))"""
-            roots=db.execute(common+" ORDER BY s.last_id DESC,s.level DESC LIMIT 2",[*params,chat["id"],before_id]).fetchall()
-            largest=db.execute(common+" ORDER BY s.message_count DESC,s.last_id DESC LIMIT 1",[*params,chat["id"],before_id]).fetchone()
-            # Prioritize the recent checkpoint and the broad earlier history.
-            nodes.extend(_node(row) for row in roots[:1])
-            if largest:
-                nodes.append(_node(largest))
-            nodes.extend(_node(row) for row in roots[1:])
+            # Include the highest-level root that overlaps the recent window.
+            # The root can contain both old and recent turns; summary_lines
+            # removes recent message IDs, leaving its older historical evidence.
+            roots=db.execute("""SELECT s.* FROM summary_nodes s
+                WHERE s.chat_id=? AND s.parent_id IS NULL AND s.first_id<?
+                ORDER BY s.level DESC,s.message_count DESC,s.last_id DESC LIMIT 8""",
+                [chat["id"],before_id]).fetchall()
+            nodes.extend(_node(row) for row in roots)
         elif resume and records:
             # Resume the chat that raw retrieval selected, not an unrelated old
             # chat merely because it has a summary. For each allowed scope roots
@@ -393,3 +394,5 @@ class SummaryWorker:
                     self.maintenance_lock.release()
             self.wake.wait(wait)
             self.wake.clear()
+
+[executed on device: Dude (017d8407-7354-481f-a185-f732abc610b9)]

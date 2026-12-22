@@ -1,3 +1,5 @@
+[Reading 119 lines from start (total: 119 lines, 0 remaining)]
+
 """Offline smoke test: simulates Ollama over localhost. No real model required."""
 import json
 import tempfile
@@ -47,6 +49,40 @@ class TestBenchmark(unittest.TestCase):
         self.assertEqual(data["expanded_hits"],7)
         self.assertTrue(all(c["expanded_results"]==c["expanded_hits"] for c in data["cases"]))
 
+    def test_deep_summary_root_preserves_early_checkpoint(self):
+        from eidrum.server import Server
+        from eidrum.provider import OllamaProvider
+        from eidrum.recall import keywords
+        from eidrum.summaries import advance_summary, summary_status, recall_summaries, summary_lines
+        with tempfile.TemporaryDirectory() as folder:
+            server = Server(Path(folder) / "memory.sqlite", OllamaProvider())
+            try:
+                server.summaries.close()
+                server.semantic.close()
+                project = server.store.save_project("Long history")["id"]
+                chat = server.store.create(model="mock:8b", project_id=project)
+                for i in range(1024):
+                    if i == 5:
+                        content = '\u0420\u0435\u0448\u0435\u043d\u0438\u0435: \u043f\u043e\u0441\u043b\u0435 \u043f\u0440\u043e\u0432\u0435\u0440\u043a\u0438 \u043d\u0430\u043a\u043e\u043f\u0438\u0442\u0435\u043b\u044f \u0432\u044b\u0431\u0440\u0430\u043d \u0440\u0435\u0437\u0435\u0440\u0432\u043d\u044b\u0439 \u043f\u0443\u0442\u044c \u0447\u0435\u0440\u0435\u0437 \u0437\u0435\u0440\u043a\u0430\u043b\u043e XENON-314.'
+                    else:
+                        content = f'\u0410\u0440\u0445\u0438\u0432\u043d\u0430\u044f \u0437\u0430\u043f\u0438\u0441\u044c {i}: \u043e\u0431\u044b\u0447\u043d\u0430\u044f \u043f\u0440\u043e\u0432\u0435\u0440\u043a\u0430, \u043e\u0431\u0441\u0443\u0436\u0434\u0435\u043d\u0438\u0435 \u043f\u0440\u043e\u0435\u043a\u0442\u0430.'
+                    server.store.append(chat["id"], "user", content)
+                while advance_summary(server.store):
+                    pass
+                status = summary_status(server.store)
+                recent = server.store.recent_messages(chat["id"], 16)
+                before_id = min(item["id"] for item in recent)
+                nodes = recall_summaries(server.store, chat, before_id, [])
+                prompt = '\u0413\u0434\u0435 \u043c\u044b \u043e\u0441\u0442\u0430\u043d\u043e\u0432\u0438\u043b\u0438\u0441\u044c? \u041d\u0430\u0437\u043e\u0432\u0438 \u043a\u043e\u0434 \u0430\u043b\u044c\u0442\u0435\u0440\u043d\u0430\u0442\u0438\u0432\u043d\u043e\u0433\u043e \u0432\u0430\u0440\u0438\u0430\u043d\u0442\u0430.'
+                recent_ids = {item["id"] for item in recent}
+                lines, sources = summary_lines(nodes, keywords(prompt), 1400, raw_ids=recent_ids)
+                self.assertEqual(status["covered"], 1024)
+                self.assertGreaterEqual(status["max_level"], 3)
+                self.assertIn("XENON-314", "\n".join(lines))
+                self.assertFalse(any(item["message_id"] in recent_ids for item in sources))
+            finally:
+                server.server_close()
+
     def test_scoring(self):
         self.assertTrue(benchmark.score("hello", "HELLO"))
         self.assertFalse(benchmark.score("38", "39"))
@@ -83,3 +119,5 @@ class TestBenchmark(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+[executed on device: Dude (017d8407-7354-481f-a185-f732abc610b9)]

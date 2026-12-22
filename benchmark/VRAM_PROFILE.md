@@ -1,3 +1,5 @@
+[Reading 84 lines from start (total: 84 lines, 0 remaining)]
+
 # Local VRAM profile
 
 Measured on Dude, 2026-12-22. These are point-in-time measurements, not a universal model benchmark.
@@ -35,20 +37,27 @@ The initial 4096 Q8_0 request was a cold/warm-up sample and produced an anomalou
 
 ## EIDRUM live memory benchmark
 
-Ran the real local EIDRUM HTTP generation path against Qwen3 Abliterated 8B with the 8192-token default context and Q8_0 KV cache:
+Ran the real local EIDRUM HTTP generation path against Qwen3 Abliterated 8B with the 8192-token context and Q8_0 KV cache. The long-history fixture contains 1,024 messages in one chat. Its summary hierarchy produced 64 leaf blocks, 21 rollups, and a maximum level of 3; all 1,024 messages were covered.
 
-| Case | Exact result | First visible token | Decode speed |
-|---|---:|---:|---:|
-| Cross-chat associative link | pass | 15.89 s (cold) | 58.8 tokens/s |
-| Current fact version | pass | 2.58 s | 67.4 tokens/s |
-| Persona memory isolation | pass | 2.22 s | 63.0 tokens/s |
-| Long-history resume | pass | 2.53 s | 70.1 tokens/s |
+| Case | Exact result | First visible token | Decode speed | Summary sources |
+|---|---:|---:|---:|---:|
+| Cross-chat associative link | pass | 5.83 s | 61.8 tokens/s | 0 |
+| Current fact version | pass | 2.39 s | 60.7 tokens/s | 0 |
+| Persona memory isolation | pass | 2.28 s | 72.1 tokens/s | 0 |
+| Deep checkpoint in 1,024-message history | pass | 3.02 s | 74.6 tokens/s | 11 |
+| Resume from a separate chat | pass | 2.75 s | 78.0 tokens/s | 9 |
 
-Result: **4/4 strict cases passed**. The cross-chat case retrieved its linked source; the current-fact case returned the current version rather than the old one; the isolation case did not reveal the private persona fact; and the long-history case recovered the expected next-step code using 11 summary sources. This is a small deterministic smoke benchmark, not a general model-quality score.
+Result: **5/5 strict live-model cases passed**. The deep-history case recovered the early checkpoint ? `XENON-314` ? and the separate-chat resume recovered `ZETA-926`. The current-fact case returned the new value rather than the retired value; persona isolation did not disclose the private fixture.
+
+The 1,024-message test exposed a hierarchy-selection bug: a root summary spanning the recent-window boundary was excluded, so early evidence could be present in SQLite yet absent from the model context. Retrieval now includes the highest-level roots that begin before the recent window, while `summary_lines` removes message IDs already represented in the raw recent context, avoiding duplicate prompt material. A deterministic regression test verifies that the early checkpoint survives three rollup levels.
+
+The CPU-only associative-retrieval fixture was also run with 2,048 irrelevant messages: **7/7 labeled targets recovered after associative expansion**, compared with 3/7 direct lexical hits. Median lookup times across cases were approximately 3.7?5.1 ms. This measures retrieval, not model answer quality.
+
+Full local validation after the change: **138/138 application tests**, **4/4 benchmark tests**, and browser JavaScript syntax check passed.
 
 ## GPU scheduling policy
 
-EIDRUM serializes chat, agent inference, semantic indexing and image generation through one GPU lock. Before ComfyUI starts, Ollama models must be unloaded and the empty model list verified. If Ollama cannot be queried, an unload fails, or a model remains resident, image generation stops rather than risking concurrent VRAM allocation. Before chat inference, EIDRUM asks ComfyUI to free its models.
+EIDRUM serializes chat, agent inference, semantic indexing and image generation through one GPU lock. Before ComfyUI starts, Ollama models must be unloaded and the empty model list verified. If Ollama cannot be queried, an unload fails, or a model remains resident, image generation stops rather than risking concurrent VRAM allocation. Before chat inference, EIDRUM asks ComfyUI to free its models. Summary retrieval keeps high-level roots that overlap the recent-window boundary and filters already-included raw message IDs, preserving early checkpoints without duplicating recent turns.
 
 Chat models remain resident for 10 minutes by default to avoid repeated cold loads. Configure with `EIDRUM_OLLAMA_KEEP_ALIVE`; set it to `0` to disable retention. Image generation explicitly unloads Ollama models regardless of this timeout.
 
@@ -75,3 +84,5 @@ Dolphin3 decode speeds were 63.7, 72.0, 55.6 and 78.8 tokens/s; Qwen3's were 58.
 ## ComfyUI end-to-end smoke test
 
 A real 512×512, 5-step DreamShaper generation completed successfully after fixing the missing `EmptyLatentImage` workflow node. The image was written to EIDRUM's local generated-image directory. Immediately afterward, EIDRUM's ComfyUI memory-release call unloaded the image model; a Qwen3 chat request then loaded at the verified 8192 context, generated at 62.9 tokens/s, and remained fully GPU-resident. This verified the actual image-to-chat VRAM handoff, not only mocked unit tests.
+
+[executed on device: Dude (017d8407-7354-481f-a185-f732abc610b9)]
