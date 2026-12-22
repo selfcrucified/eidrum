@@ -29,6 +29,7 @@ class AgentTaskRunner:
         self.model = None
         self.critic_model = None
         self.current_role = None
+        self.current_agent_model = None
 
     def snapshot(self):
         with self.guard:
@@ -38,6 +39,7 @@ class AgentTaskRunner:
                     "critic_model": self.critic_model if running else None,
                     "current_role": self.current_role if running else None,
                     "current_agent": AGENTS.get(self.current_role, {}).get("name") if running else None,
+                    "current_agent_model": self.current_agent_model if running else None,
                     "pause_requested": self.pause_event.is_set() if running else False}
 
     def start(self, task_id, model, critic_model=None):
@@ -58,6 +60,10 @@ class AgentTaskRunner:
             self.task_id = task_id
             self.model = model
             self.critic_model = critic_model
+            profiles = self.store.list_agent_profiles()
+            for profile in profiles:
+                if profile["model"] and profile["model"] not in self.provider.models():
+                    raise ValueError("Модель профиля не установлена: " + profile["model"])
             self.store.update_agent_task(task_id, status="active", note="Исполнение запущено.")
             self.thread = threading.Thread(target=self._run, args=(task_id, model, critic_model),
                                            name=f"hexai-agent-{task_id}", daemon=True)
@@ -87,7 +93,7 @@ class AgentTaskRunner:
             pass
         return None
 
-    def _run_step(self, task, index, model, correction=None, role="coordinator"):
+    def _run_step(self, task, index, model, correction=None, role="coordinator", profile_instructions=None):
         step = task["steps"][index]
         messages = [
             {"role": "system", "content": (
@@ -199,6 +205,7 @@ class AgentTaskRunner:
     def _run(self, task_id, model, critic_model):
         try:
             task = self.store.get_agent_task(task_id)
+            profiles = {item["role"]: item for item in self.store.list_agent_profiles()}
             for index, step in enumerate(task["steps"]):
                 if step["status"] == "completed":
                     continue
@@ -211,9 +218,13 @@ class AgentTaskRunner:
                                              note="Исполнение этапа запущено.")
                 task = self.store.get_agent_task(task_id)
                 role = select_agent_role(step["title"])
+                profile = profiles.get(role, {})
+                agent_model = profile.get("model") or model
                 with self.guard:
                     self.current_role = role
-                result, error = self._run_step(task, index, model, role=role)
+                    self.current_agent_model = agent_model
+                result, error = self._run_step(task, index, agent_model, role=role,
+                                               profile_instructions=profile.get("instructions"))
                 if error:
                     self.store.update_agent_task(task_id, status="paused",
                                                  step_index=index, step_status="pending",
@@ -221,7 +232,8 @@ class AgentTaskRunner:
                     return
                 verdict, reason = self._review_step(task, index, result, critic_model)
                 if verdict == "retry":
-                    result, error = self._run_step(task, index, model, correction=reason, role=role)
+                    result, error = self._run_step(task, index, agent_model, correction=reason, role=role,
+                                                   profile_instructions=profile.get("instructions"))
                     if error:
                         self.store.update_agent_task(task_id, status="paused",
                                                      step_index=index, step_status="pending",
