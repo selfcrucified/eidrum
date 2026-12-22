@@ -15,6 +15,9 @@
       <div class="brand"><div class="logo">EIDRUM<span>.</span></div><div class="brand-name">HX Bureau</div></div>
       <label class="new-character-label" for="new-character">Персонаж нового чата</label>
       <select id="new-character" class="new-character" disabled><option>Шунт</option></select>
+      <label class="new-character-label" for="project-filter">Проект нового чата / история</label>
+      <select id="project-filter" class="new-character"><option value="all">Все чаты</option><option value="none">Без проекта</option></select>
+      <button id="projects-open" class="secondary" type="button">Управление проектами</button>
       <button id="new" class="new-chat"><span aria-hidden="true">＋</span> Новый чат</button>
       <div class="history-heading">ИСТОРИЯ</div>
       <input id="history-search" class="history-search" type="search" placeholder="Поиск по чатам и сообщениям..." aria-label="Поиск по истории">
@@ -34,6 +37,7 @@
         </div>
         <div class="topbar-actions"><button id="agent-tasks-open" class="secondary">Задачи</button><button id="tools-open" class="secondary">Инструменты</button><button id="backup-open" class="secondary">Бэкап</button><button id="image-open" class="secondary">Изображение</button><button id="memory-open" class="secondary">Память</button><button id="settings" class="secondary" title="Управление персонажами" disabled>Шунт</button></div>
       </header>
+      <div id="active-project" class="active-project" aria-live="polite"></div>
       <section id="conversation" class="conversation" aria-live="polite">
         <div id="empty" class="empty">
           <div class="empty-mark">EIDRUM<span>.</span></div>
@@ -53,11 +57,28 @@
       </div>
     </main>
   </div>
+  <dialog id="projects-dialog">
+    <form method="dialog">
+      <header class="dialog-header"><h2>Проекты</h2><button id="projects-close" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
+      <label for="project-editor">Проект</label><select id="project-editor"></select>
+      <p id="project-counts" class="memory-help"></p>
+      <label for="project-name">Название</label><input id="project-name" maxlength="100">
+      <label for="project-description">Описание и цель</label><textarea id="project-description" rows="3" maxlength="3000"></textarea>
+      <label for="project-instructions">Правила проекта для ИИ</label><textarea id="project-instructions" rows="4" maxlength="3000"></textarea>
+      <div class="memory-actions"><button type="button" id="project-save" class="primary">Сохранить</button><button type="button" id="project-archive">В архив</button></div>
+      <section class="memory-section">
+        <h3>Текущий чат</h3>
+        <p id="project-current-chat" class="memory-help"></p>
+        <div class="memory-actions"><button type="button" id="project-move">Перенести в выбранный проект</button><button type="button" id="project-unassign">Убрать из проекта</button></div>
+      </section>
+      <p id="projects-status" class="image-status" role="status"></p>
+    </form>
+  </dialog>
   <dialog id="agent-tasks-dialog">
     <form id="agent-tasks-form" method="dialog">
       <header class="dialog-header"><h2>Планы и задачи агента</h2><button id="agent-tasks-close" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
       <p class="memory-help">Планы сохраняются локально. Исполнитель и проверяющий могут работать на разных локальных моделях. Запуск выполняется вручную. Исполнитель проходит этапы по очереди, сохраняет контрольные точки и при нехватке RAM автоматически ставит работу на паузу. Специалиста для каждого этапа можно выбрать вручную или оставить автоматический подбор.</p>
-      <div class="tools-toolbar"><strong>Сохранённые задачи</strong><button id="agent-tasks-refresh" type="button" class="secondary">Обновить</button></div>
+      <div class="tools-toolbar"><strong id="agent-tasks-heading">Сохранённые задачи</strong><button id="agent-tasks-refresh" type="button" class="secondary">Обновить</button></div>
       <div id="agent-tasks-list" class="agent-tasks-list"><span class="search-empty">Загружаю…</span></div>
       <section class="agent-profile-editor">
         <div class="tools-toolbar"><strong>Профили специалистов</strong><button id="agent-profiles-refresh" type="button" class="secondary">Обновить</button></div>
@@ -88,7 +109,7 @@
       <div id="tools-status" class="tools-status">Загружаю данные…</div>
       <div class="tools-toolbar"><strong>Топ процессов по памяти</strong></div>
       <div id="tools-processes" class="tools-processes"></div>
-      <div class="tools-toolbar"><strong>Материалы агента</strong><button id="workspace-refresh" type="button" class="secondary">Обновить</button></div>
+      <div class="tools-toolbar"><strong id="workspace-heading">Материалы агента</strong><button id="workspace-refresh" type="button" class="secondary">Обновить</button></div>
       <div id="workspace-files" class="tools-processes"></div>
       <div class="tools-actions">
         <label for="tools-app">Запустить приложение Windows</label>
@@ -187,6 +208,8 @@
         <p id="semantic-status" class="memory-help" role="status">Загрузка…</p>
         <p id="semantic-install" class="memory-help" hidden>Для включения установи локальную модель: <code>ollama pull embeddinggemma</code></p>
       </section>
+      <label for="memory-project">Проект факта</label>
+      <select id="memory-project"><option value="none">Вне проектов (глобальные факты)</option></select>
       <label for="memory-scope">Область памяти</label>
       <select id="memory-scope"><option value="shared">Общая</option></select>
       <p id="memory-status" class="image-status" role="status"></p>

@@ -5,6 +5,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
+from .projects import UNSET, validate_project, readable_task_filter, migrate_project_schema
 from .brand import PRODUCT_NAME, PRE_REBRAND_NAME, BUREAU_NAME, PRE_BUREAU_NAME
 
 LEGACY_DEFAULT_PERSONA = (
@@ -104,6 +105,7 @@ class Store:
             self.migrate_recall_schema(db, had_memory_modes)
             from .timeline import migrate_timeline_schema
             migrate_timeline_schema(db)
+            migrate_project_schema(db)
             from .semantic import migrate_semantic_schema
             migrate_semantic_schema(db)
             self.rebase_attachments(db)
@@ -281,8 +283,9 @@ class Store:
             clauses.append("(m.chat_id=? AND m.id<?)")
             params.extend((chat["id"], before_id))
         if scopes:
-            clauses.append("(m.chat_id<>? AND m.recall_scope IN (" + ",".join("?" for _ in scopes) + "))")
-            params.extend([chat["id"], *scopes])
+            clauses.append("(m.chat_id<>? AND m.recall_scope IN (" + ",".join("?" for _ in scopes)
+                           + ") AND m.chat_id IN (SELECT id FROM chats WHERE project_id IS ?))")
+            params.extend([chat["id"], *scopes, chat.get("project_id")])
         if not clauses:
             return []
         where = "(" + " OR ".join(clauses) + ")"
@@ -373,13 +376,15 @@ class Store:
     def list_chats(self):
         with self.connect() as db:
             return [dict(row) for row in db.execute(
-                "SELECT id,title,model,persona_name,persona_profile_id,memory_mode,updated FROM chats ORDER BY updated DESC"
+                "SELECT id,title,model,persona_name,persona_profile_id,memory_mode,project_id,updated FROM chats ORDER BY updated DESC"
             )]
 
-    def create(self, model="", persona=None, persona_profile_id=None):
+    def create(self, model="", persona=None, persona_profile_id=None, project_id=None):
         now = time.time()
         chat_id = uuid4().hex
         with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            validate_project(db,project_id,allow_archived=False)
             if persona_profile_id is not None or persona is None:
                 if persona_profile_id is None:
                     profile = db.execute("SELECT * FROM persona_profiles WHERE is_default=1").fetchone()
@@ -394,8 +399,8 @@ class Store:
                 persona_name = "EIDRUM"
                 memory_mode = "shared"
             db.execute(
-                "INSERT INTO chats(id,title,model,persona,created,updated,persona_profile_id,persona_name,memory_mode) VALUES(?,?,?,?,?,?,?,?,?)",
-                (chat_id, "Новый чат", model, persona, now, now, persona_profile_id, persona_name, memory_mode),
+                "INSERT INTO chats(id,title,model,persona,created,updated,persona_profile_id,persona_name,memory_mode,project_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (chat_id, "Новый чат", model, persona, now, now, persona_profile_id, persona_name, memory_mode,project_id),
             )
         return self.get(chat_id)
 
@@ -451,6 +456,81 @@ class Store:
                 )
         return self.get(chat_id, include_messages=include_messages)
 
+
+    def list_projects(self):
+        with self.connect() as db:
+            return [dict(row) for row in db.execute("""SELECT p.*,
+                (SELECT count(*) FROM chats c WHERE c.project_id=p.id) AS chat_count,
+                (SELECT count(*) FROM memories m WHERE m.project_id=p.id AND m.retired_at IS NULL) AS fact_count,
+                (SELECT count(*) FROM agent_tasks t WHERE t.project_id=p.id AND t.status NOT IN ('completed','failed')) AS open_tasks
+                FROM projects p ORDER BY archived_at IS NOT NULL,updated DESC,id""")]
+
+    def get_project(self, project_id):
+        with self.connect() as db:
+            if project_id is None:
+                raise KeyError("Проект не найден")
+            return dict(validate_project(db,project_id))
+
+    def save_project(self, name, description="", instructions="", project_id=None):
+        name = " ".join(name.split())
+        if not name or len(name)>100 or len(description)>3000 or len(instructions)>3000:
+            raise ValueError("Название до 100 символов; описание и правила до 3000")
+        with self.connect() as db:
+            try:
+                now=time.time()
+                if project_id is None:
+                    project_id=db.execute("INSERT INTO projects(name,name_norm,description,instructions,created,updated) VALUES(?,?,?,?,?,?)",
+                                         (name,name.casefold(),description.strip(),instructions.strip(),now,now)).lastrowid
+                else:
+                    validate_project(db,project_id)
+                    db.execute("UPDATE projects SET name=?,name_norm=?,description=?,instructions=?,updated=? WHERE id=?",
+                               (name,name.casefold(),description.strip(),instructions.strip(),now,project_id))
+            except sqlite3.IntegrityError as exc:
+                raise ValueError("Проект с таким названием уже существует") from exc
+        return self.get_project(project_id)
+
+    def archive_project(self,project_id,archive=True):
+        with self.connect() as db:
+            validate_project(db,project_id)
+            db.execute("UPDATE projects SET archived_at=?,updated=? WHERE id=?",
+                       (time.time() if archive else None,time.time(),project_id))
+        return self.get_project(project_id)
+
+    def move_chat_to_project(self,chat_id,project_id):
+        # The user's explicit move reclassifies the whole chat archive; fact and
+        # task records remain in their original spaces unless moved separately.
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            validate_project(db,project_id,allow_archived=False)
+            if not db.execute("UPDATE chats SET project_id=?,updated=? WHERE id=?",
+                              (project_id,time.time(),chat_id)).rowcount:
+                raise KeyError("Чат не найден")
+        return self.get(chat_id)
+
+    def move_memory_to_project(self,memory_id,project_id):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            validate_project(db,project_id,allow_archived=False)
+            row=db.execute("SELECT * FROM memories WHERE id=?", (memory_id,)).fetchone()
+            if row is None:
+                raise KeyError("Запись памяти не найдена")
+            if row["project_id"]==project_id:
+                return dict(row)
+            conflict=self._active_key(db,row["persona_id"],row["fact_key"],project_id)
+            if row["retired_at"] is None and conflict:
+                raise ValueError("В выбранном проекте уже есть действующий факт с этим ключом")
+            db.execute("UPDATE memories SET project_id=?,updated=?,version_no=version_no+1 WHERE id=?",
+                       (project_id,time.time(),memory_id))
+        return self.memory_history(memory_id)["current"]
+
+    def move_task_to_project(self,task_id,project_id):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            validate_project(db,project_id,allow_archived=False)
+            if not db.execute("UPDATE agent_tasks SET project_id=?,updated=? WHERE id=?",
+                              (project_id,time.time(),task_id)).rowcount:
+                raise KeyError("Задача агента не найдена")
+        return self.get_agent_task(task_id)
 
     def add_attachment(self, chat_id, filename, mime, path, extracted_text=""):
         self.get(chat_id)
@@ -520,11 +600,18 @@ class Store:
             )
 
 
-    def list_agent_tasks(self, limit=100):
+    def list_agent_tasks(self, limit=100, project_id=UNSET, chat=None):
+        clauses, params=[],[]
+        if chat is not None:
+            where,values=readable_task_filter(chat)
+            clauses.append(where);params.extend(values)
+        elif project_id is not UNSET:
+            clauses.append("project_id IS ?");params.append(project_id)
+        where=(" WHERE "+" AND ".join(clauses)) if clauses else ""
         with self.connect() as db:
             rows = db.execute(
-                "SELECT * FROM agent_tasks ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 WHEN 'planned' THEN 2 ELSE 3 END,updated DESC LIMIT ?",
-                (max(1, min(int(limit), 200)),),
+                "SELECT * FROM agent_tasks" + where + " ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 WHEN 'planned' THEN 2 ELSE 3 END,updated DESC LIMIT ?",
+                [*params,max(1, min(int(limit), 200))],
             ).fetchall()
             return [self._agent_task_dict(row) for row in rows]
 
@@ -651,7 +738,7 @@ class Store:
                            (instructions, model, role))
         return self.list_agent_profiles()
 
-    def create_agent_task(self, title, objective, steps):
+    def create_agent_task(self, title, objective, steps, project_id=None, recall_scope=0, origin_chat=None):
         title = " ".join(title.split()).strip()[:120]
         objective = objective.strip()[:4000]
         if not title or not objective or not isinstance(steps, list) or not 1 <= len(steps) <= 20:
@@ -663,14 +750,16 @@ class Store:
             normalized.append({"title": step.strip(), "status": "pending", "note": "", "agent_role": None, "agent_model": None, "assigned_role": ""})
         now = time.time()
         with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            validate_project(db,project_id,allow_archived=False)
             cursor = db.execute(
-                "INSERT INTO agent_tasks(title,objective,status,steps,notes,created,updated) VALUES(?,?,?,?,?,?,?)",
-                (title, objective, "planned", json.dumps(normalized, ensure_ascii=False), "", now, now),
+                "INSERT INTO agent_tasks(title,objective,status,steps,notes,created,updated,project_id,recall_scope,origin_chat) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (title, objective, "planned", json.dumps(normalized, ensure_ascii=False), "", now, now,project_id,recall_scope,origin_chat),
             )
             task_id = cursor.lastrowid
         return self.get_agent_task(task_id)
 
-    def update_agent_task(self, task_id, status=None, step_index=None, step_status=None, note=None, agent_role=None, agent_model=None, assigned_role=None, journal=None):
+    def update_agent_task(self, task_id, status=None, step_index=None, step_status=None, note=None, agent_role=None, agent_model=None, assigned_role=None, journal=None, chat=None):
         from .agents import AGENTS
         if assigned_role is not None:
             if not isinstance(assigned_role, str) or (assigned_role and assigned_role not in AGENTS):
@@ -680,7 +769,9 @@ class Store:
         allowed_status = {"planned", "active", "paused", "completed", "failed"}
         allowed_step = {"pending", "in_progress", "completed", "blocked"}
         with self.connect() as db:
-            row = db.execute("SELECT * FROM agent_tasks WHERE id=?", (task_id,)).fetchone()
+            db.execute("BEGIN IMMEDIATE")
+            where, params = readable_task_filter(chat) if chat is not None else ("1", ())
+            row = db.execute("SELECT * FROM agent_tasks WHERE id=? AND (" + where + ")", (task_id, *params)).fetchone()
             if row is None:
                 raise KeyError("Задача агента не найдена")
             item = self._agent_task_dict(row)
@@ -727,7 +818,7 @@ class Store:
             if not db.execute("DELETE FROM agent_tasks WHERE id=?", (task_id,)).rowcount:
                 raise KeyError("Задача агента не найдена")
 
-    def search(self, query, limit=100):
+    def search(self, query, limit=100, project_id=UNSET):
         query = query.strip()[:200]
         if not query:
             return []
@@ -735,11 +826,12 @@ class Store:
         with self.connect() as db:
             db.create_function("unicode_fold", 1, lambda value: (value or "").casefold())
             rows = db.execute(
-                """SELECT DISTINCT c.id,c.title,c.model,c.updated
+                """SELECT DISTINCT c.id,c.title,c.model,c.updated,c.project_id
                    FROM chats c LEFT JOIN messages m ON m.chat_id=c.id
-                   WHERE instr(unicode_fold(c.title),?)>0 OR instr(unicode_fold(m.content),?)>0
-                   ORDER BY c.updated DESC LIMIT ?""",
-                (needle, needle, limit),
+                   WHERE (instr(unicode_fold(c.title),?)>0 OR instr(unicode_fold(m.content),?)>0)"""
+                   + (" AND c.project_id IS ?" if project_id is not UNSET else "")
+                   + " ORDER BY c.updated DESC LIMIT ?",
+                (needle, needle, *([project_id] if project_id is not UNSET else []), limit),
             ).fetchall()
             results = []
             for row in rows:
@@ -776,18 +868,23 @@ class Store:
         mode, persona_id = chat.get("memory_mode", "shared"), chat.get("persona_profile_id")
         field = alias + "persona_id"
         if mode == "shared":
-            return field + " IS NULL", ()
-        if mode == "personal" and persona_id is not None:
-            return field + "=?", (persona_id,)
-        if mode == "mixed" and persona_id is not None:
-            return "(" + field + " IS NULL OR " + field + "=?)", (persona_id,)
-        return "0", ()
+            scope, params = field + " IS NULL", ()
+        elif mode == "personal" and persona_id is not None:
+            scope, params = field + "=?", (persona_id,)
+        elif mode == "mixed" and persona_id is not None:
+            scope, params = "(" + field + " IS NULL OR " + field + "=?)", (persona_id,)
+        else:
+            return "0", ()
+        project = alias + "project_id"
+        if chat.get("project_id") is None:
+            return scope + " AND " + project + " IS NULL", params
+        return scope + " AND (" + project + " IS NULL OR " + project + "=?)", (*params, chat["project_id"])
 
     def memories_for_chat(self, chat):
         where, params = self._memory_read_scope(chat)
         with self.connect() as db:
             return [dict(row) for row in db.execute(
-                "SELECT id,content,category,persona_id,fact_key,valid_from,updated FROM memories WHERE retired_at IS NULL AND ("
+                "SELECT id,content,category,persona_id,project_id,fact_key,valid_from,updated FROM memories WHERE retired_at IS NULL AND ("
                 + where + ") ORDER BY updated DESC,id DESC", params
             )]
 
@@ -817,9 +914,9 @@ class Store:
         from .recall import relevance
         from .timeline import timeline_terms
         where, params = self._memory_read_scope(chat, "m.")
-        fields = """SELECT m.id AS memory_id,m.persona_id,r.content,r.category,r.fact_key,r.valid_from,r.valid_until
+        fields = """SELECT m.id AS memory_id,m.persona_id,m.project_id,r.content,r.category,r.fact_key,r.valid_from,r.valid_until
                      FROM memory_revisions r JOIN memories m ON m.id=r.memory_id WHERE """
-        current = """SELECT m.id AS memory_id,m.persona_id,m.content,m.category,m.fact_key,m.valid_from,
+        current = """SELECT m.id AS memory_id,m.persona_id,m.project_id,m.content,m.category,m.fact_key,m.valid_from,
                             m.retired_at AS valid_until FROM memories m WHERE """
         topics = timeline_terms(terms)
         if as_of is None:
@@ -916,17 +1013,17 @@ class Store:
                        CASE WHEN s.fact_key<>'' AND (m.id IS NOT s.target_id OR m.version_no IS NOT s.target_version)
                            THEN 1 ELSE 0 END AS stale
                 FROM memory_suggestions s LEFT JOIN memories m ON m.fact_key=s.fact_key
-                    AND s.fact_key<>'' AND m.persona_id IS s.persona_id AND m.retired_at IS NULL
+                    AND s.fact_key<>'' AND m.persona_id IS s.persona_id AND m.project_id IS s.project_id AND m.retired_at IS NULL
                 ORDER BY s.id DESC""")]
 
     @staticmethod
-    def _active_key(db, persona_id, key):
+    def _active_key(db, persona_id, key, project_id=None):
         if not key:
             return None
-        return db.execute("SELECT * FROM memories WHERE persona_id IS ? AND fact_key=? AND retired_at IS NULL",
-                          (persona_id, key)).fetchone()
+        return db.execute("SELECT * FROM memories WHERE persona_id IS ? AND project_id IS ? AND fact_key=? AND retired_at IS NULL",
+                          (persona_id, project_id, key)).fetchone()
 
-    def suggest_memory(self, content, category="Общее", source_chat=None, persona_id=None, persona_name="", fact_key=""):
+    def suggest_memory(self, content, category="Общее", source_chat=None, persona_id=None, persona_name="", fact_key="", project_id=None):
         from .timeline import normalize_key
         content = " ".join(content.split()).strip()[:500]
         key = normalize_key(fact_key)
@@ -935,26 +1032,28 @@ class Store:
         normalized = content.casefold()
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            validate_project(db, project_id)
             if key:
-                existing = db.execute("SELECT content FROM memories WHERE persona_id IS ? AND fact_key=? AND retired_at IS NULL UNION SELECT content FROM memory_suggestions WHERE persona_id IS ? AND fact_key=?",
-                                      (persona_id,key,persona_id,key)).fetchall()
+                existing = db.execute("SELECT content FROM memories WHERE persona_id IS ? AND project_id IS ? AND fact_key=? AND retired_at IS NULL UNION SELECT content FROM memory_suggestions WHERE persona_id IS ? AND project_id IS ? AND fact_key=?",
+                                      (persona_id,project_id,key,persona_id,project_id,key)).fetchall()
             else:
-                existing = db.execute("SELECT content FROM memories WHERE persona_id IS ? AND retired_at IS NULL UNION SELECT content FROM memory_suggestions WHERE persona_id IS ?", (persona_id, persona_id)).fetchall()
+                existing = db.execute("SELECT content FROM memories WHERE persona_id IS ? AND project_id IS ? AND retired_at IS NULL UNION SELECT content FROM memory_suggestions WHERE persona_id IS ? AND project_id IS ?", (persona_id, project_id, persona_id, project_id)).fetchall()
             if any(" ".join(row["content"].casefold().split()) == normalized for row in existing):
                 return None
-            target = self._active_key(db, persona_id, key)
+            target = self._active_key(db, persona_id, key, project_id)
             cursor = db.execute("""INSERT INTO memory_suggestions(content,category,source_chat,created,persona_id,persona_name,
-                             fact_key,target_id,target_version) VALUES(?,?,?,?,?,?,?,?,?)""",
+                             fact_key,target_id,target_version,project_id) VALUES(?,?,?,?,?,?,?,?,?,?)""",
                 (content, category.strip() or "Общее", source_chat, time.time(), persona_id, persona_name, key,
-                 target["id"] if target else None, target["version_no"] if target else None))
+                 target["id"] if target else None, target["version_no"] if target else None, project_id))
             return dict(db.execute("SELECT * FROM memory_suggestions WHERE id=?", (cursor.lastrowid,)).fetchone())
 
-    def _write_memory(self, db, content, category, persona_id, persona_name, key, source_chat):
+    def _write_memory(self, db, content, category, persona_id, persona_name, key, source_chat, project_id=None):
         from .timeline import snapshot_version
         content, category = content.strip(), category.strip() or "Общее"
         if not content:
             raise ValueError("Память не может быть пустой")
-        target = self._active_key(db, persona_id, key)
+        validate_project(db, project_id)
+        target = self._active_key(db, persona_id, key, project_id)
         now = time.time()
         if target:
             # Explicitly keyed writes replace only this active fact in this scope.
@@ -965,8 +1064,8 @@ class Store:
                            (content,category,now,now,source_chat,target["id"]))
             return target["id"]
         return db.execute("""INSERT INTO memories(content,category,created,updated,persona_id,persona_name,
-                          fact_key,valid_from,source_chat) VALUES(?,?,?,?,?,?,?,?,?)""",
-                         (content,category,now,now,persona_id,persona_name,key,now,source_chat)).lastrowid
+                          fact_key,valid_from,source_chat,project_id) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                         (content,category,now,now,persona_id,persona_name,key,now,source_chat,project_id)).lastrowid
 
     def approve_memory_suggestion(self, suggestion_id):
         with self.connect() as db:
@@ -974,12 +1073,12 @@ class Store:
             row = db.execute("SELECT * FROM memory_suggestions WHERE id=?", (suggestion_id,)).fetchone()
             if row is None:
                 raise KeyError("Предложение памяти не найдено")
-            target = self._active_key(db, row["persona_id"], row["fact_key"])
+            target = self._active_key(db, row["persona_id"], row["fact_key"], row["project_id"])
             if ((target["id"] if target else None) != row["target_id"]
                     or (target["version_no"] if target else None) != row["target_version"]):
                 raise ValueError("Предложение устарело: актуальный факт уже изменился. Отклони и сформулируй новое.")
             memory_id = self._write_memory(db, row["content"],row["category"],row["persona_id"],row["persona_name"],
-                                           row["fact_key"],row["source_chat"])
+                                           row["fact_key"],row["source_chat"],row["project_id"])
             db.execute("DELETE FROM memory_suggestions WHERE id=?", (suggestion_id,))
         return self.memory_history(memory_id)["current"]
 
@@ -988,12 +1087,12 @@ class Store:
             if not db.execute("DELETE FROM memory_suggestions WHERE id=?", (suggestion_id,)).rowcount:
                 raise KeyError("Предложение памяти не найдено")
 
-    def add_memory(self, content, category="Общее", persona_id=None, persona_name="", fact_key="", source_chat=None):
+    def add_memory(self, content, category="Общее", persona_id=None, persona_name="", fact_key="", source_chat=None, project_id=None):
         from .timeline import normalize_key
         key = normalize_key(fact_key)
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            memory_id = self._write_memory(db,content,category,persona_id,persona_name,key,source_chat)
+            memory_id = self._write_memory(db,content,category,persona_id,persona_name,key,source_chat,project_id)
         return self.memory_history(memory_id)["current"]
 
     def update_memory(self, memory_id, content=None, category=None, fact_key=None):
@@ -1010,7 +1109,7 @@ class Store:
                    "fact_key": row["fact_key"] if fact_key is None else normalize_key(fact_key)}
             if not new["content"]:
                 raise ValueError("Память не может быть пустой")
-            conflict = self._active_key(db, row["persona_id"], new["fact_key"])
+            conflict = self._active_key(db, row["persona_id"], new["fact_key"], row["project_id"])
             if conflict and conflict["id"] != memory_id:
                 raise ValueError("Этот ключ уже занят действующим фактом")
             if any(row[k]!=v for k,v in new.items()):
@@ -1029,7 +1128,7 @@ class Store:
                 raise KeyError("Запись памяти не найдена")
             now = time.time()
             if restore and row["retired_at"] is not None:
-                if self._active_key(db,row["persona_id"],row["fact_key"]):
+                if self._active_key(db,row["persona_id"],row["fact_key"],row["project_id"]):
                     raise ValueError("У ключа уже есть действующий факт")
                 now = max(now, row["retired_at"] + .000001)
                 snapshot_version(db,row,row["retired_at"],"retired")

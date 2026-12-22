@@ -75,12 +75,18 @@ def excerpt(text, terms, limit=EXCERPT_CHARS):
 def select_facts(memories, terms, budget=FACT_CHARS, semantic_scores=None):
     """Prioritize relevant facts, then recent saved preferences, without unbounded prompts."""
     semantic_scores = semantic_scores or {}
+    project_keys = {(m.get("persona_id"),m.get("fact_key")) for m in memories
+                    if m.get("project_id") is not None and m.get("fact_key")}
+    memories = [m for m in memories if m.get("project_id") is not None
+                or (m.get("persona_id"),m.get("fact_key")) not in project_keys]
     ranked = sorted(memories, key=lambda item: (
         -(relevance(item.get("fact_key","") + " " + item["category"] + " " + item["content"], terms) +
           3 * semantic_scores.get(item.get("id"), 0))))
     lines = []
     for item in ranked:
         scope = "Общая" if item["persona_id"] is None else "Личная"
+        if item.get("project_id") is not None:
+            scope += " · проект"
         key = (" · " + item["fact_key"][:80]) if item.get("fact_key") else ""
         when = (" · с " + datetime.fromtimestamp(item["valid_from"]).strftime("%d.%m.%Y")) if item.get("valid_from") else ""
         label = f"- [{scope} · {item['category'][:60]}{key}{when}] "

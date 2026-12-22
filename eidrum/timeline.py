@@ -50,10 +50,14 @@ def migrate_timeline_schema(db):
           reason TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS revisions_memory_time ON memory_revisions(memory_id,valid_until DESC);
-        CREATE UNIQUE INDEX IF NOT EXISTS memory_active_key
-          ON memories(ifnull(persona_id,0),fact_key)
-          WHERE fact_key<>'' AND retired_at IS NULL;
     """)
+    # Pre-project installations need the old uniqueness rule until project
+    # migration upgrades it. Never recreate the narrower rule on a project DB.
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(memories)")}
+    if "project_id" not in columns:
+        db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS memory_active_key
+          ON memories(ifnull(persona_id,0),fact_key)
+          WHERE fact_key<>'' AND retired_at IS NULL""")
 
 
 def snapshot_version(db, row, end, reason):
@@ -97,6 +101,8 @@ def timeline_lines(records, terms, budget=HISTORY_CHARS):
     lines = []
     for row in records:
         scope = "Общая" if row["persona_id"] is None else "Личная"
+        if row.get("project_id") is not None:
+            scope += " · проект"
         start = date_label(row["valid_from"], True)
         end = date_label(row["valid_until"], True) if row["valid_until"] is not None else "сейчас"
         key = (" · " + row["fact_key"][:80]) if row["fact_key"] else ""

@@ -14,8 +14,105 @@ async function api(path,method="GET",body) {
   if(!response.ok) throw new Error(data.error||"Ошибка сервера");
   return data;
 }
+let projects=[];
+const projectValue=id=>id==null?"none":String(id);
+const projectName=id=>id==null?"Без проекта":(projects.find(p=>p.id===id)?.name||("Проект #"+id));
+const projectId=value=>value==="none"||value==="all"||!value?null:Number(value);
+const selectedProject=()=>projectId($("project-filter").value);
+const activeProject=()=>current?current.project_id??null:selectedProject();
+const projectQuery=id=>"?project_id="+encodeURIComponent(projectValue(id));
+function projectOptions(select,{all=false,none=true,archived=true,newOption=false}={}){
+  const before=select.value;
+  select.replaceChildren();
+  if(newOption)select.add(new Option("Новый проект","new"));
+  if(all)select.add(new Option("Все проекты","all"));
+  if(none)select.add(new Option("Без проекта","none"));
+  for(const p of projects)if(archived||p.archived_at==null)
+    select.add(new Option(p.name+(p.archived_at!=null?" (архив)":""),String(p.id)));
+  if([...select.options].some(o=>o.value===before))select.value=before;
+}
+function syncProjectOptions(){
+  projectOptions($("project-filter"),{all:true});
+  $("project-filter").options[0].textContent="Все чаты (новый без проекта)";
+  projectOptions($("memory-project"),{all:true});
+}
+function alignProjectFilter(){
+  if(current&&$("project-filter").value!=="all"&&$("project-filter").value!==projectValue(current.project_id))$("project-filter").value=projectValue(current.project_id);
+}
+function drawActiveProject(){
+  const p=projects.find(item=>item.id===activeProject());
+  $("active-project").textContent=(current?"Текущий чат: ":"Новый чат: ")+projectName(activeProject())+(p?.archived_at!=null?" (архив)":"");
+}
+function editProject(id){
+  const p=projects.find(item=>String(item.id)===id);
+  $("project-name").value=p?.name||"";
+  $("project-description").value=p?.description||"";
+  $("project-instructions").value=p?.instructions||"";
+  $("project-counts").textContent=p?("Чатов: "+p.chat_count+" · Фактов: "+p.fact_count+" · Открытых задач: "+p.open_tasks):"";
+  $("project-archive").disabled=!p;
+  $("project-archive").textContent=p?.archived_at!=null?"Восстановить":"В архив";
+  $("project-move").disabled=busy||!current||!p||p.archived_at!=null||current.project_id===p.id;
+  $("project-unassign").disabled=busy||!current||current.project_id==null;
+  $("project-current-chat").textContent=current?(current.title+" · "+projectName(current.project_id)):"Сначала открой чат.";
+}
+$("projects-open").onclick=async()=>{
+  try{
+    await syncChats();projectOptions($("project-editor"),{newOption:true,none:false});
+    $("project-editor").value=activeProject()!=null?String(activeProject()):"new";
+    editProject($("project-editor").value);$("projects-status").textContent="";$("projects-dialog").showModal();
+  }catch(e){notice(e.message);}
+};
+$("projects-close").onclick=()=>$("projects-dialog").close();
+$("project-editor").onchange=()=>editProject($("project-editor").value);
+$("project-save").onclick=async()=>{
+  const id=$("project-editor").value;
+  try{
+    const p=await api("/api/projects"+(id==="new"?"":"/"+id),id==="new"?"POST":"PATCH",{name:$("project-name").value,description:$("project-description").value,instructions:$("project-instructions").value});
+    await syncChats();projectOptions($("project-editor"),{newOption:true,none:false});$("project-editor").value=String(p.id);
+    if(id==="new")$("project-filter").value=String(p.id);
+    editProject(String(p.id));controls();$("projects-status").textContent="Проект сохранён.";
+  }catch(e){$("projects-status").textContent=e.message;}
+};
+$("project-archive").onclick=async()=>{
+  const p=projects.find(item=>String(item.id)===$("project-editor").value);if(!p)return;
+  const archive=p.archived_at==null;
+  if(!confirm(archive?"Архивировать проект? Старые чаты и память сохранятся, новые чаты и планы создавать нельзя.":"Восстановить проект?"))return;
+  try{
+    await api("/api/projects/"+p.id+"/"+(archive?"archive":"restore"),"POST",{confirm:true});
+    await syncChats();projectOptions($("project-editor"),{newOption:true,none:false});$("project-editor").value=String(p.id);editProject(String(p.id));controls();
+  }catch(e){$("projects-status").textContent=e.message;}
+};
+async function moveCurrentProject(id){
+  if(!current||busy)return;
+  if(!confirm("Перенести всю историю чата в «"+projectName(id)+"»? Сохранённые факты, планы и файлы останутся в прежних проектах."))return;
+  try{
+    current=await api("/api/chats/"+current.id+"/project","POST",{confirm:true,project_id:id});
+    $("project-filter").value=projectValue(id);await syncChats();renderMessages(current.messages);controls();editProject($("project-editor").value);
+    $("projects-status").textContent="Чат перенесён.";
+  }catch(e){$("projects-status").textContent=e.message;}
+}
+$("project-move").onclick=()=>moveCurrentProject(Number($("project-editor").value));
+$("project-unassign").onclick=()=>moveCurrentProject(null);
+$("project-filter").onchange=()=>{controls();searchHistory($("history-search").value);};
+function projectMoveControl(item,endpoint,status,refresh,warning){
+  const group=document.createElement("div");group.className="memory-actions";
+  const select=document.createElement("select");select.setAttribute("aria-label","Проект назначения");
+  projectOptions(select,{archived:false});select.value=projectValue(item.project_id);
+  if(!select.value)select.selectedIndex=0;
+  const btn=document.createElement("button");btn.type="button";btn.textContent="Перенести";
+  btn.onclick=async()=>{
+    const target=projectId(select.value);
+    if(target===(item.project_id??null))return;
+    if(!confirm(warning+" Перенести в «"+projectName(target)+"»?"))return;
+    try{await api(endpoint,"POST",{confirm:true,project_id:target});await refresh();}catch(e){status(e.message);}
+  };
+  group.append(select,btn);return group;
+}
 function controls(){
-  $("new").disabled=busy;
+  $("project-filter").disabled=busy;
+  $("new").disabled=busy||projects.some(p=>p.id===selectedProject()&&p.archived_at!=null);
+  $("projects-open").disabled=busy||!token;
+  drawActiveProject();
   $("attach").disabled=busy||!online||!models.length;
   $("voice-record").disabled=busy;
   $("settings").disabled=busy||!token;
@@ -34,10 +131,12 @@ function controls(){
 function renderChats(){
   $("chats").replaceChildren();
   for(const chat of chats){
+    const filter=$("project-filter").value;
+    if(filter!=="all"&&projectValue(chat.project_id)!==filter)continue;
     const row=document.createElement("div");
     row.className="chat-entry"+(current?.id===chat.id?" active":"");
     const link=document.createElement("button");
-    link.className="chat-link"; link.textContent=chat.title; link.title=chat.title;
+    link.className="chat-link"; link.textContent=chat.title; link.title=chat.title+" · "+projectName(chat.project_id);
     link.disabled=busy;
     link.onclick=()=>loadChat(chat.id);
     const del=document.createElement("button");
@@ -166,7 +265,7 @@ function renderMessages(messages){
   scrollDown();
 }
 async function syncChats(){
-  const data=await api("/api/bootstrap"); chats=data.chats; renderChats();
+  const data=await api("/api/bootstrap"); chats=data.chats; projects=data.projects||[];syncProjectOptions();renderChats();drawActiveProject();
 }
 function populateModels(){
   const preferred=current?.model||(models.includes("huihui_ai/qwen3-abliterated:8b")?"huihui_ai/qwen3-abliterated:8b":$("models").value);
@@ -194,7 +293,7 @@ async function refreshModels(){
 async function loadChat(id){
   if(busy)return;
   try {
-    current=await api("/api/chats/"+id); notice(); populateModels();
+    current=await api("/api/chats/"+id); alignProjectFilter();notice(); populateModels();
     renderMessages(current.messages); controls(); $("sidebar").classList.remove("open");
     $("metrics").textContent=hint;
   } catch(e){notice(e.message);}
@@ -210,7 +309,7 @@ async function newChat(profile=selectedNewCharacter()){
   if(busy)return;
   try {
     const preferred=characterModel(profile,models.includes("huihui_ai/qwen3-abliterated:8b")?"huihui_ai/qwen3-abliterated:8b":$("models").value);
-    current=await api("/api/chats","POST",{model:preferred,...(profile?{persona_profile_id:profile.id}:{})});
+    current=await api("/api/chats","POST",{model:preferred,project_id:selectedProject(),...(profile?{persona_profile_id:profile.id}:{})});
     populateModels();await syncChats(); renderMessages([]); notice(); controls();
     $("sidebar").classList.remove("open"); $("prompt").focus(); $("metrics").textContent=hint;
   } catch(e){notice(e.message);}
@@ -230,7 +329,7 @@ async function send(){
   busy=true; controls();
   if(!current){
     try{
-      current=await api("/api/chats","POST",{model,...(newProfile?{persona_profile_id:newProfile.id}:{})});
+      current=await api("/api/chats","POST",{model,project_id:selectedProject(),...(newProfile?{persona_profile_id:newProfile.id}:{})});
       populateModels();await syncChats(); renderMessages([]);
     } catch(e){busy=false; controls(); notice(e.message); return;}
   }
@@ -294,7 +393,7 @@ async function searchHistory(query){
   const q=query.trim();
   if(!q){$("search-results").hidden=true;$("chats").hidden=false;$("search-results").replaceChildren();return;}
   try{
-    const response=await fetch("/api/search?q="+encodeURIComponent(q),{headers:{"X-Eidrum-Token":token}});
+    const response=await fetch("/api/search?q="+encodeURIComponent(q)+($("project-filter").value==="all"?"":"&project_id="+encodeURIComponent($("project-filter").value)),{headers:{"X-Eidrum-Token":token}});
     const data=await response.json();
     if(!response.ok)throw new Error(data.error||"Ошибка поиска");
     const box=$("search-results");box.replaceChildren();$("chats").hidden=true;box.hidden=false;
@@ -340,8 +439,9 @@ async function renderMemory(preferredScope=null){
   select.add(new Option("Все области (обзор)","all"));
   select.value=[...select.options].some(o=>o.value===previous)?previous:"shared";
   const scope=select.value;
-  $("memory-add").disabled=scope==="all";
-  const matches=item=>scope==="all"||(scope==="shared"?item.persona_id==null:String(item.persona_id)===scope);
+  const project=$("memory-project").value;
+  $("memory-add").disabled=scope==="all"||project==="all";
+  const matches=item=>(project==="all"||projectValue(item.project_id)===project)&&(scope==="all"||(scope==="shared"?item.persona_id==null:String(item.persona_id)===scope));
   const scopeName=item=>item.persona_id==null?"Общая":(names.get(item.persona_id)||item.persona_name||("Персонаж #"+item.persona_id));
   const state=$("memory-state").value;
   const pending=(data.suggestions||[]).filter(matches),memories=(data.memories||[]).filter(matches)
@@ -354,7 +454,7 @@ async function renderMemory(preferredScope=null){
   }else{
     for(const item of pending){
       const row=document.createElement("div");row.className="memory-item memory-suggestion";
-      const category=document.createElement("span");category.className="memory-category";category.textContent=scopeName(item)+" · "+item.category+(item.fact_key?" · "+item.fact_key:"");
+      const category=document.createElement("span");category.className="memory-category";category.textContent=scopeName(item)+" · "+projectName(item.project_id)+" · "+item.category+(item.fact_key?" · "+item.fact_key:"");
       const content=document.createElement("p");content.textContent=item.content;
       const previous=document.createElement("p");previous.className="memory-help";
       if(item.stale)previous.textContent="Предложение устарело: факт уже изменился.";
@@ -374,7 +474,7 @@ async function renderMemory(preferredScope=null){
   for(const item of memories){
     const row=document.createElement("div");row.className="memory-item";
     const category=document.createElement("span");category.className="memory-category";
-    category.textContent=scopeName(item)+" · "+item.category+(item.fact_key?" · "+item.fact_key:"");
+    category.textContent=scopeName(item)+" · "+projectName(item.project_id)+" · "+item.category+(item.fact_key?" · "+item.fact_key:"");
     const content=document.createElement("p");content.textContent=item.content;
     const period=document.createElement("p");period.className="memory-help";
     period.textContent=(item.retired_at!=null?"Архив · ":"Актуально · ")+"с "+date(item.valid_from)+(item.retired_at!=null?" до "+date(item.retired_at):"");
@@ -411,7 +511,7 @@ async function renderMemory(preferredScope=null){
     };
     const remove=document.createElement("button");remove.type="button";remove.className="memory-remove";remove.textContent="Удалить";
     remove.onclick=async()=>{if(!confirm("Удалить факт и все его версии? Исходная переписка при этом останется."))return;try{await api("/api/memory/"+item.id,"DELETE",{});await renderMemory();}catch(e){memoryStatus(e.message);}};
-    actions.append(edit,history,retire,remove);row.append(category,content,period,actions,versions);list.append(row);
+    actions.append(edit,history,retire,remove);row.append(category,content,period,actions,projectMoveControl(item,"/api/memory/"+item.id+"/project",memoryStatus,renderMemory,"Вся история версий также переместится."),versions);list.append(row);
   }
 }
 
@@ -517,7 +617,8 @@ async function refreshAgentTasks(){
   critic.value=[...critic.options].some(option=>option.value===selected)?selected:"";
   const list=$("agent-tasks-list");list.replaceChildren();
   try{
-    const data=await api("/api/agent/tasks");
+    const data=await api("/api/agent/tasks"+projectQuery(activeProject()));
+    $("agent-tasks-heading").textContent="Задачи · "+projectName(activeProject());
     const runner=await api("/api/agent/runner");
     $("agent-tasks-status").textContent=runner.running
       ? "Задача #"+runner.task_id+" · "+(runner.current_agent||"Исполнитель")+" · "+(runner.current_agent_model||runner.model)+(runner.pause_requested?" · пауза запрошена":"")
@@ -534,6 +635,7 @@ async function refreshAgentTasks(){
       status.disabled=executing;
       status.onchange=async()=>{try{await api("/api/agent/tasks/"+task.id,"PATCH",{status:status.value});await refreshAgentTasks();}catch(e){$("agent-tasks-status").textContent=e.message;}};
       head.append(title,status);card.append(head);
+      if(!executing)card.append(projectMoveControl(task,"/api/agent/tasks/"+task.id+"/project",v=>$("agent-tasks-status").textContent=v,refreshAgentTasks,"Рабочие файлы автоматически не переносятся."));
       const objective=document.createElement("p");objective.className="agent-task-objective";objective.textContent=task.objective;card.append(objective);
       const steps=document.createElement("div");steps.className="agent-task-steps";
       task.steps.forEach((step,index)=>{
@@ -626,7 +728,7 @@ $("agent-task-create").onclick=async()=>{
   if(!title||!objective||!steps.length){$("agent-tasks-status").textContent="Заполни название, цель и хотя бы один этап.";return;}
   const button=$("agent-task-create");button.disabled=true;
   try{
-    await api("/api/agent/tasks","POST",{title,objective,steps});
+    await api("/api/agent/tasks","POST",{title,objective,steps,project_id:activeProject()});
     $("agent-task-title").value="";$("agent-task-objective").value="";$("agent-task-steps").value="";
     $("agent-tasks-status").textContent="План сохранён локально.";
     await refreshAgentTasks();
@@ -665,7 +767,9 @@ $("tools-close").onclick=()=>$("tools-dialog").close();
 async function refreshWorkspaceFiles(){
   const box=$("workspace-files");box.replaceChildren();
   try{
-    const data=await api("/api/workspace");
+    const project=activeProject();
+    $("workspace-heading").textContent="Материалы · "+projectName(project);
+    const data=await api("/api/workspace"+projectQuery(project));
     if(!data.files.length){const empty=document.createElement("span");empty.className="search-empty";empty.textContent="Пока нет сохранённых материалов.";box.append(empty);return;}
     for(const file of data.files){
       const row=document.createElement("div");row.className="tools-process";
@@ -673,7 +777,7 @@ async function refreshWorkspaceFiles(){
       const download=document.createElement("button");download.type="button";download.className="secondary";download.textContent="Скачать";
       download.onclick=async()=>{
         try{
-          const item=await api("/api/workspace/"+encodeURIComponent(file.name));
+          const item=await api("/api/workspace/"+encodeURIComponent(file.name)+projectQuery(project));
           const blob=new Blob([item.content],{type:"text/plain;charset=utf-8"}),url=URL.createObjectURL(blob),link=document.createElement("a");
           link.href=url;link.download=item.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
         }catch(e){$("tools-message").textContent=e.message;}
@@ -806,6 +910,7 @@ $("semantic-save").onclick=async()=>{
 $("memory-dialog").addEventListener("close",()=>{clearInterval(semanticTimer);semanticTimer=null;});
 $("memory-open").onclick=async()=>{
   try{
+    projectOptions($("memory-project"),{all:true});$("memory-project").value=projectValue(activeProject());
     await renderMemory(currentMemoryScope());
     $("memory-dialog").showModal();
     await loadSemantic(true);
@@ -813,7 +918,7 @@ $("memory-open").onclick=async()=>{
     if($("memory-dialog").open)semanticTimer=setInterval(()=>{if($("memory-dialog").open)loadSemantic();},3000);
   }catch(e){notice(e.message);}
 };
-$("memory-scope").onchange=$("memory-state").onchange=async()=>{try{await renderMemory();}catch(e){memoryStatus(e.message);}};
+$("memory-project").onchange=$("memory-scope").onchange=$("memory-state").onchange=async()=>{try{await renderMemory();}catch(e){memoryStatus(e.message);}};
 $("memory-close").onclick=()=>$("memory-dialog").close();
 $("recall-adopt").onclick=async()=>{
   if(!current?.legacy_recall_count)return;
@@ -836,12 +941,12 @@ $("recall-adopt-all").onclick=async()=>{
 $("memory-add").onclick=async()=>{
   const content=$("memory-content").value.trim(),category=$("memory-category").value.trim()||"Общее";
   const scope=$("memory-scope").value;
-  if(scope==="all"){memoryStatus("Выбери область памяти.");return;}
+  if(scope==="all"||$("memory-project").value==="all"){memoryStatus("Выбери область памяти и проект.");return;}
   if(!content){memoryStatus("Сначала напиши, что нужно запомнить.");return;}
   try{
     const fact_key=$("memory-key").value.trim();
     if(fact_key&&!confirm("Сохранить факт с ключом «"+fact_key+"»? Если он уже существует в выбранной области, предыдущая версия уйдёт в историю."))return;
-    await api("/api/memory","POST",{content,category,fact_key,persona_id:scope==="shared"?null:Number(scope)});
+    await api("/api/memory","POST",{content,category,fact_key,persona_id:scope==="shared"?null:Number(scope),project_id:projectId($("memory-project").value)});
     $("memory-key").value="";$("memory-state").value="active";
     $("memory-content").value="";await renderMemory();memoryStatus("Факт сохранён в выбранной области.");
   }catch(e){memoryStatus(e.message);}
@@ -1079,7 +1184,7 @@ $("persona-chat").onclick=async()=>{
 (async()=>{
   try{
     const data=await api("/api/bootstrap");
-    token=data.token; defaultPersona=data.default_persona; defaultPersonaId=data.default_persona_id; defaultPersonaName=data.default_persona_name; chats=data.chats;
+    token=data.token; defaultPersona=data.default_persona; defaultPersonaId=data.default_persona_id; defaultPersonaName=data.default_persona_name; chats=data.chats; projects=data.projects||[];syncProjectOptions();
     await refreshModels();await loadPersonaProfiles(defaultPersonaId,defaultPersonaId);renderMessages([]);
     if(chats.length)await loadChat(chats[0].id);
     controls();

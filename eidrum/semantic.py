@@ -351,8 +351,8 @@ class SemanticMemory:
                 return [], {}
             query = pack_vector(result[0])
             dim = len(query)//4
-            where = "m.chat_id<>? AND m.recall_scope IN (" + ",".join("?" for _ in scopes) + ")"
-            params = [chat["id"], *scopes]
+            where = "m.chat_id<>? AND m.recall_scope IN (" + ",".join("?" for _ in scopes) + ") AND m.chat_id IN (SELECT id FROM chats WHERE project_id IS ?)"
+            params = [chat["id"], *scopes, chat.get("project_id")]
             if before_id is not None:
                 where = "(" + where + ") OR (m.chat_id=? AND m.id<? AND m.recall_scope>=0)"
                 params += [chat["id"], before_id]
@@ -392,9 +392,13 @@ class SemanticMemory:
                 if personal:
                     conditions.append("m.persona_id IN (" + ",".join("?" for _ in personal) + ")")
                     fact_params.extend(personal)
+                project_filter = " AND m.project_id IS NULL"
+                if chat.get("project_id") is not None:
+                    project_filter = " AND (m.project_id IS NULL OR m.project_id=?)"
+                    fact_params.append(chat["project_id"])
                 fact_rank = self._top(db.execute("""SELECT c.source_id,c.offset,c.size,c.vector
                     FROM semantic_chunks c JOIN memories m ON m.id=c.source_id
-                    WHERE c.kind='fact' AND m.retired_at IS NULL AND c.dimensions=? AND (""" + " OR ".join(conditions) + ")", [dim,*fact_params]), query, 16)
+                    WHERE c.kind='fact' AND m.retired_at IS NULL AND c.dimensions=? AND (""" + " OR ".join(conditions) + ")" + project_filter, [dim,*fact_params]), query, 16)
                 facts = {mid: score for mid, (score, _, _) in fact_rank}
             self.error = ""
             return records, facts

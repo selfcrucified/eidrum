@@ -120,7 +120,7 @@ def _safe_calculate(expression):
     return visit(tree)
 
 
-def execute_agent_tool(name, arguments, project_root, workspace_root=None, store=None):
+def execute_agent_tool(name, arguments, project_root, workspace_root=None, store=None, chat=None):
     if not isinstance(arguments, dict):
         return {"error": "Аргументы инструмента должны быть объектом"}
     try:
@@ -194,9 +194,9 @@ def execute_agent_tool(name, arguments, project_root, workspace_root=None, store
                 steps = arguments.get("steps")
                 if not isinstance(title, str) or not isinstance(objective, str):
                     raise ValueError("Название и цель должны быть текстом")
-                return store.create_agent_task(title, objective, steps)
+                return store.create_agent_task(title, objective, steps, project_id=chat.get("project_id") if chat else None, recall_scope=store.recall_scope(chat) if chat else 0, origin_chat=chat.get("id") if chat else None)
             if name == "list_agent_tasks":
-                return {"tasks": store.list_agent_tasks()}
+                return {"tasks": store.list_agent_tasks(chat=chat)}
             task_id = arguments.get("task_id")
             if not isinstance(task_id, int) or isinstance(task_id, bool) or task_id < 1:
                 raise ValueError("Некорректный ID задачи")
@@ -212,7 +212,7 @@ def execute_agent_tool(name, arguments, project_root, workspace_root=None, store
                 raise ValueError("Некорректный статус шага")
             if note is not None and not isinstance(note, str):
                 raise ValueError("Заметка должна быть текстом")
-            return store.update_agent_task(task_id, status, step_index, step_status, note)
+            return store.update_agent_task(task_id, status, step_index, step_status, note, chat=chat)
         if name == "calculate":
             expression = arguments.get("expression")
             if not isinstance(expression, str) or len(expression) > 160:
