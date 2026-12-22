@@ -185,7 +185,9 @@ class Tests(unittest.TestCase):
             "steps": ["Подготовить конкретный результат"]
         })
         task_id = created["id"]
-        self.call("/api/agent/tasks/" + str(task_id) + "/run", "POST", {"model": "mock:8b"})
+        started = self.call("/api/agent/tasks/" + str(task_id) + "/run", "POST",
+                            {"model": "mock:8b", "critic_model": "mock-vl:8b"})
+        self.assertEqual(started["critic_model"], "mock-vl:8b")
         self.server.agent_runner.thread.join(timeout=5)
         task = self.server.store.get_agent_task(task_id)
         self.assertEqual(task["status"], "completed")
