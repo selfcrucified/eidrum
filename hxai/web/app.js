@@ -337,6 +337,64 @@ async function renderMemory(){
 
 
 
+const agentTaskStatuses={planned:"План",active:"В работе",paused:"На паузе",completed:"Завершена",failed:"Ошибка"};
+const agentStepStatuses={pending:"Ожидает",in_progress:"В работе",completed:"Готово",blocked:"Блокер"};
+async function refreshAgentTasks(){
+  const list=$("agent-tasks-list");list.replaceChildren();
+  try{
+    const data=await api("/api/agent/tasks");
+    if(!data.tasks.length){const empty=document.createElement("span");empty.className="search-empty";empty.textContent="Сохранённых задач пока нет.";list.append(empty);return;}
+    for(const task of data.tasks){
+      const card=document.createElement("article");card.className="agent-task-card";
+      const head=document.createElement("div");head.className="agent-task-head";
+      const title=document.createElement("strong");title.textContent="#"+task.id+" · "+task.title;
+      const status=document.createElement("select");status.className="agent-task-status";
+      for(const [value,label] of Object.entries(agentTaskStatuses)){const option=document.createElement("option");option.value=value;option.textContent=label;status.append(option);}
+      status.value=task.status;
+      status.onchange=async()=>{try{await api("/api/agent/tasks/"+task.id,"PATCH",{status:status.value});await refreshAgentTasks();}catch(e){$("agent-tasks-status").textContent=e.message;}};
+      head.append(title,status);card.append(head);
+      const objective=document.createElement("p");objective.className="agent-task-objective";objective.textContent=task.objective;card.append(objective);
+      const steps=document.createElement("div");steps.className="agent-task-steps";
+      task.steps.forEach((step,index)=>{
+        const row=document.createElement("div");row.className="agent-task-step";
+        const label=document.createElement("span");label.textContent=(index+1)+". "+step.title;
+        const button=document.createElement("button");button.type="button";button.className="agent-step-state state-"+step.status;
+        button.textContent=agentStepStatuses[step.status]||step.status;
+        button.onclick=async()=>{
+          const next=step.status==="completed"?"pending":"completed";
+          try{await api("/api/agent/tasks/"+task.id,"PATCH",{status:"active",step_index:index,step_status:next});await refreshAgentTasks();}
+          catch(e){$("agent-tasks-status").textContent=e.message;}
+        };
+        row.append(label,button);steps.append(row);
+        if(step.note){const note=document.createElement("p");note.className="agent-task-note";note.textContent=step.note;steps.append(note);}
+      });
+      card.append(steps);
+      if(task.notes){const note=document.createElement("p");note.className="agent-task-note";note.textContent=task.notes;card.append(note);}
+      const foot=document.createElement("div");foot.className="agent-task-foot";
+      const updated=document.createElement("span");updated.textContent="Обновлено: "+new Date(task.updated*1000).toLocaleString();
+      const remove=document.createElement("button");remove.type="button";remove.className="text-danger";remove.textContent="Удалить";
+      remove.onclick=async()=>{if(!confirm("Удалить сохранённый план #"+task.id+"?"))return;try{await api("/api/agent/tasks/"+task.id,"DELETE",{});await refreshAgentTasks();}catch(e){$("agent-tasks-status").textContent=e.message;}};
+      foot.append(updated,remove);card.append(foot);list.append(card);
+    }
+  }catch(e){const error=document.createElement("span");error.className="search-empty";error.textContent=e.message;list.append(error);}
+}
+$("agent-tasks-open").onclick=async()=>{$("agent-tasks-dialog").showModal();$("agent-tasks-status").textContent="";await refreshAgentTasks();};
+$("agent-tasks-close").onclick=()=>$("agent-tasks-dialog").close();
+$("agent-tasks-refresh").onclick=refreshAgentTasks;
+$("agent-task-create").onclick=async()=>{
+  const title=$("agent-task-title").value.trim(),objective=$("agent-task-objective").value.trim();
+  const steps=$("agent-task-steps").value.split("\\n").map(value=>value.trim()).filter(Boolean);
+  if(!title||!objective||!steps.length){$("agent-tasks-status").textContent="Заполни название, цель и хотя бы один этап.";return;}
+  const button=$("agent-task-create");button.disabled=true;
+  try{
+    await api("/api/agent/tasks","POST",{title,objective,steps});
+    $("agent-task-title").value="";$("agent-task-objective").value="";$("agent-task-steps").value="";
+    $("agent-tasks-status").textContent="План сохранён локально.";
+    await refreshAgentTasks();
+  }catch(e){$("agent-tasks-status").textContent=e.message;}
+  finally{button.disabled=false;}
+};
+
 function formatBytes(value){
   if(value<1024)return value+" B";
   const units=["КБ","МБ","ГБ","ТБ"];let n=value/1024,index=0;
