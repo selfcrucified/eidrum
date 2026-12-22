@@ -191,10 +191,23 @@
       <div id="image-result" class="image-result"></div>
     </form>
   </dialog>
+  <dialog id="documents-dialog">
+    <form method="dialog">
+      <header class="dialog-header"><h2>Память документов</h2><button id="documents-close" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
+      <p class="memory-help">Отправленные файлы сохраняются локально. Поиск ИИ ограничен проектом и областью памяти исходного сообщения. Здесь ты можешь просмотреть все документы и исключить отдельные файлы из межчатового поиска.</p>
+      <label for="document-project">Проект</label><select id="document-project"></select>
+      <label for="document-query">Поиск по названию и извлечённому тексту</label>
+      <input id="document-query" type="search" maxlength="200" placeholder="Например: конфигурация сервера">
+      <p id="documents-status" class="image-status" role="status"></p>
+      <div id="documents-list" class="memory-list"></div>
+      <button id="documents-more" type="button" class="secondary" hidden>Ещё документы</button>
+    </form>
+  </dialog>
   <dialog id="memory-dialog">
     <form id="memory-form" method="dialog">
       <header class="dialog-header"><h2>Память EIDRUM</h2><button id="memory-close" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
       <p class="memory-help">Эйдрум ищет подходящие фрагменты в разрешённой истории диалогов. Исходные сообщения хранятся целиком. Предложения фактов сохраняются после подтверждения; «Запомни:» сохраняет сразу.</p>
+      <button id="documents-open" type="button" class="secondary">Документы и вложения</button>
       <button id="recall-adopt" type="button" hidden>Подключить старую историю этого чата</button>
       <button id="recall-adopt-all" type="button" hidden>Подключить старую историю всех чатов</button>
       <section class="memory-section">

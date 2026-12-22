@@ -9,6 +9,8 @@ import struct
 import threading
 import time
 
+from .documents import DOCUMENT_JOIN, DOCUMENT_FIELDS, DOCUMENT_LIMIT, document_access, diversify
+
 CHUNK_SIZE = 520
 OVERLAP = 100
 BATCH_SIZE = 6
@@ -123,6 +125,7 @@ class SemanticMemory:
             if model != old:
                 db.execute("DELETE FROM semantic_chunks")
                 db.execute("DELETE FROM semantic_sources")
+                db.execute("DELETE FROM document_vectors")
                 db.execute("UPDATE semantic_settings SET model=?,model_key='' WHERE id=1", (model,))
         self.error = ""
         self.cooldown = 0
@@ -164,8 +167,12 @@ class SemanticMemory:
                  WHERE s.kind='message' AND s.complete=1 AND m.recall_scope>=0)
                 + (SELECT count(*) FROM semantic_sources s JOIN memories m ON m.id=s.source_id
                    WHERE s.kind='fact' AND s.complete=1 AND m.retired_at IS NULL)""").fetchone()[0]
-            chunks = db.execute("SELECT count(*) FROM semantic_chunks").fetchone()[0]
-        return {"model": config["model"], "total": total, "indexed": complete, "chunks": chunks,
+            eligible = "a.recall_enabled=1 AND m.recall_scope>=0"
+            document_total = db.execute("SELECT count(*) FROM "+DOCUMENT_JOIN+" WHERE "+eligible).fetchone()[0]
+            document_indexed = db.execute("SELECT count(*) FROM "+DOCUMENT_JOIN+" JOIN document_vectors v ON v.passage_id=p.id WHERE "+eligible).fetchone()[0]
+            chunks = db.execute("SELECT count(*) FROM semantic_chunks").fetchone()[0] + document_indexed
+        return {"model": config["model"], "total": total+document_total, "indexed": complete+document_indexed, "chunks": chunks,
+                "document_passages":document_total,"document_indexed":document_indexed,
                 "indexing": self.indexing, "error": self.error}
 
     def _identity(self, model):
@@ -184,6 +191,7 @@ class SemanticMemory:
             if row["model_key"] != key:
                 db.execute("DELETE FROM semantic_chunks")
                 db.execute("DELETE FROM semantic_sources")
+                db.execute("DELETE FROM document_vectors")
                 db.execute("UPDATE semantic_settings SET model_key=? WHERE id=1", (key,))
         return key
 
@@ -199,7 +207,11 @@ class SemanticMemory:
                 FROM messages m LEFT JOIN semantic_sources s ON s.kind='message' AND s.source_id=m.id
                 WHERE m.recall_scope>=0 AND length(trim(m.content))>0 AND coalesce(s.complete,0)=0
                 ORDER BY m.id DESC LIMIT ?""", (BATCH_SIZE-len(facts),)).fetchall()
-        return [dict(row) for row in [*facts, *messages]]
+            docs = db.execute("""SELECT 'document' AS kind,p.id,p.content,0 AS offset FROM """
+                + DOCUMENT_JOIN + """ LEFT JOIN document_vectors v ON v.passage_id=p.id
+                WHERE a.recall_enabled=1 AND m.recall_scope>=0 AND v.passage_id IS NULL
+                ORDER BY a.id DESC,p.offset LIMIT ?""",(BATCH_SIZE-len(facts)-len(messages),)).fetchall()
+        return [dict(row) for row in [*facts, *messages,*docs]]
 
     def index_batch(self):
         """One resumable bounded batch. Caller owns the inference lock."""
@@ -216,7 +228,7 @@ class SemanticMemory:
         texts, valid = [], []
         for item in items:
             offset, content = item["offset"], item["content"]
-            chunk = content[offset:offset+CHUNK_SIZE]
+            chunk = content if item["kind"]=="document" else content[offset:offset+CHUNK_SIZE]
             if chunk.strip():
                 texts.append(chunk)
                 valid.append(item)
@@ -234,12 +246,19 @@ class SemanticMemory:
             if config != key:
                 return 0
             dimensions = len(packed[0]) // 4 if packed else 0
-            existing = db.execute("SELECT dimensions FROM semantic_chunks LIMIT 1").fetchone()
+            existing = db.execute("SELECT dimensions FROM semantic_chunks UNION ALL SELECT dimensions FROM document_vectors LIMIT 1").fetchone()
             if existing and dimensions and existing[0] != dimensions:
                 raise ValueError("Размерность изменилась: переустанови модель поиска")
             saved = 0
             for item in items:
                 vector = by_source.get((item["kind"], item["id"]))
+                if item["kind"]=="document":
+                    row = db.execute("SELECT p.content FROM "+DOCUMENT_JOIN+
+                        " WHERE p.id=? AND a.recall_enabled=1 AND m.recall_scope>=0",(item["id"],)).fetchone()
+                    if row and row["content"]==item["content"] and vector is not None:
+                        db.execute("INSERT OR REPLACE INTO document_vectors VALUES(?,?,?)",(item["id"],dimensions,vector))
+                        saved += 1
+                    continue
                 table = "messages" if item["kind"] == "message" else "memories"
                 eligibility = " AND recall_scope>=0" if table == "messages" else " AND retired_at IS NULL"
                 row = db.execute(f"SELECT content FROM {table} WHERE id=?" + eligibility, (item["id"],)).fetchone()
@@ -329,26 +348,27 @@ class SemanticMemory:
                 best = dict(heapq.nlargest(limit * 2, best.items(), key=lambda entry: (entry[1][0], entry[0])))
         return heapq.nlargest(limit, best.items(), key=lambda entry: (entry[1][0], entry[0]))
 
-    def search(self, chat, prompt, before_id, limit=8):
+    def search(self, chat, prompt, before_id, limit=8, *, include_documents=False, exclude_document_ids=(), document_id=None):
         """Return semantic snippets and fact ranking, never block chat on failure."""
+        empty = ([],{},[]) if include_documents else ([],{})
         scopes = self._scopes(chat)
         if not scopes or not prompt.strip() or self.cooldown > time.monotonic():
-            return [], {}
+            return empty
         try:
             model = self.settings()["model"]
             if not model or ram_pressure():
-                return [], {}
+                return empty
             key = self._prepare_key(model)
             if not key:
-                return [], {}
+                return empty
             with self.store.connect() as db:
-                if not db.execute("SELECT 1 FROM semantic_chunks LIMIT 1").fetchone():
-                    return [], {}
+                if not db.execute("SELECT 1 FROM semantic_chunks UNION ALL SELECT 1 FROM document_vectors LIMIT 1").fetchone():
+                    return empty
             result = self.provider.embed(model, [prompt[:2000]])
             if self._identity(model) != key:
-                return [], {}
+                return empty
             if len(result) != 1:
-                return [], {}
+                return empty
             query = pack_vector(result[0])
             dim = len(query)//4
             where = "m.chat_id<>? AND m.recall_scope IN (" + ",".join("?" for _ in scopes) + ") AND m.chat_id IN (SELECT id FROM chats WHERE project_id IS ?)"
@@ -358,7 +378,7 @@ class SemanticMemory:
                 params += [chat["id"], before_id]
             with self.store.connect() as db:
                 if db.execute("SELECT model_key FROM semantic_settings WHERE id=1").fetchone()[0] != key:
-                    return [], {}
+                    return empty
                 ranked = self._top(db.execute("""SELECT c.source_id,c.offset,c.size,c.vector
                     FROM semantic_chunks c JOIN messages m ON m.id=c.source_id
                     WHERE c.kind='message' AND c.dimensions=? AND (""" + where + ")", [dim, *params]), query, limit)
@@ -400,9 +420,29 @@ class SemanticMemory:
                     FROM semantic_chunks c JOIN memories m ON m.id=c.source_id
                     WHERE c.kind='fact' AND m.retired_at IS NULL AND c.dimensions=? AND (""" + " OR ".join(conditions) + ")" + project_filter, [dim,*fact_params]), query, 16)
                 facts = {mid: score for mid, (score, _, _) in fact_rank}
+                documents = []
+                if include_documents:
+                    access, bindings = document_access(chat,exclude_document_ids)
+                    if document_id is not None:
+                        access += " AND a.id=?"
+                        bindings.append(document_id)
+                    # Broad queries rank one best passage per document, so one
+                    # repetitive large file cannot crowd out every other file.
+                    grouping = "p.id AS source_id" if document_id is not None else "a.id AS source_id"
+                    ranked_docs = self._top(db.execute(
+                        "SELECT "+grouping+",p.id AS offset,length(p.content) AS size,v.vector FROM "+DOCUMENT_JOIN+
+                        " JOIN document_vectors v ON v.passage_id=p.id WHERE v.dimensions=? AND "+access,
+                        [dim,*bindings]), query, DOCUMENT_LIMIT*3)
+                    for _,(_,passage_id,_) in ranked_docs:
+                        row = db.execute("SELECT "+DOCUMENT_FIELDS+" FROM "+DOCUMENT_JOIN+" WHERE p.id=? AND "+access,
+                                         [passage_id,*bindings]).fetchone()
+                        if row:
+                            documents.append(dict(row))
+                    documents = diversify(documents)
+
             self.error = ""
-            return records, facts
+            return (records,facts,documents) if include_documents else (records,facts)
         except Exception:
             self.error = "Семантическая модель недоступна; работает текстовый поиск."
             self.cooldown = time.monotonic() + 20
-            return [], {}
+            return empty

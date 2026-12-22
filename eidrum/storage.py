@@ -1,11 +1,13 @@
 """SQLite storage for local EIDRUM conversations."""
 import json
+import re
 import sqlite3
 import time
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 from .projects import UNSET, validate_project, readable_task_filter, migrate_project_schema
+from .documents import migrate_document_schema, link_attachment, index_attachment
 from .brand import PRODUCT_NAME, PRE_REBRAND_NAME, BUREAU_NAME, PRE_BUREAU_NAME
 
 LEGACY_DEFAULT_PERSONA = (
@@ -106,6 +108,7 @@ class Store:
             from .timeline import migrate_timeline_schema
             migrate_timeline_schema(db)
             migrate_project_schema(db)
+            migrate_document_schema(db)
             from .semantic import migrate_semantic_schema
             migrate_semantic_schema(db)
             self.rebase_attachments(db)
@@ -413,12 +416,15 @@ class Store:
             if not include_messages:
                 return result
             result["legacy_recall_count"] = db.execute("SELECT count(*) FROM messages WHERE chat_id=? AND recall_scope IS NULL", (chat_id,)).fetchone()[0]
+            filenames = {r["id"]:r["filename"] for r in db.execute("SELECT id,filename FROM attachments WHERE chat_id=?",(chat_id,))}
             ordered = []
             for message in db.execute(
-                "SELECT id,role,content,attachments,persona_name FROM messages WHERE chat_id=? ORDER BY id",
+                "SELECT id,role,content,attachments,persona_name,document_sources FROM messages WHERE chat_id=? ORDER BY id",
                 (chat_id,),
             ):
-                item = {**dict(message), "attachments": json.loads(message["attachments"] or "[]")}
+                item = {**dict(message), "attachments": json.loads(message["attachments"] or "[]"),
+                        "document_sources":json.loads(message["document_sources"] or "[]")}
+                item["attachment_names"] = [filenames[aid] for aid in item["attachments"] if type(aid) is int and aid in filenames]
                 ordered.append((message["id"], 0, item))
             for event in db.execute(
                 "SELECT id,message_id,name,arguments,result FROM tool_events WHERE chat_id=? ORDER BY message_id,id",
@@ -532,32 +538,87 @@ class Store:
                 raise KeyError("Задача агента не найдена")
         return self.get_agent_task(task_id)
 
-    def add_attachment(self, chat_id, filename, mime, path, extracted_text=""):
-        self.get(chat_id)
+    def add_attachment(self, chat_id, filename, mime, path, extracted_text="", extraction_warning=""):
+        self.get(chat_id, include_messages=False)
         now = time.time()
         with self.connect() as db:
             cursor = db.execute(
-                "INSERT INTO attachments(chat_id,filename,mime,path,extracted_text,created) VALUES(?,?,?,?,?,?)",
-                (chat_id, filename, mime, str(path), extracted_text, now),
+                "INSERT INTO attachments(chat_id,filename,mime,path,extracted_text,created,extraction_warning) VALUES(?,?,?,?,?,?,?)",
+                (chat_id, filename, mime, str(path), extracted_text, now, extraction_warning),
             )
             return {"id": cursor.lastrowid, "filename": filename, "mime": mime,
-                    "extracted_text": extracted_text}
+                    "extracted_text": extracted_text, "extraction_warning": extraction_warning}
 
-    def get_attachments(self, chat_id, ids):
+    def get_attachments(self, chat_id, ids, preview_chars=None):
         if not ids:
             return []
         with self.connect() as db:
+            content = "extracted_text" if preview_chars is None else "substr(extracted_text,1,?) AS extracted_text"
             rows = db.execute(
-                "SELECT id,filename,mime,path,extracted_text FROM attachments WHERE chat_id=? AND id IN (" +
+                "SELECT id,filename,mime,path,"+content+",extraction_warning FROM attachments WHERE chat_id=? AND id IN (" +
                 ",".join("?" for _ in ids) + ")",
-                [chat_id] + list(ids),
+                ([preview_chars] if preview_chars is not None else [])+[chat_id]+list(ids),
             ).fetchall()
             by_id = {row["id"]: dict(row) for row in rows}
             if len(by_id) != len(set(ids)):
                 raise ValueError("Вложение не найдено или принадлежит другому чату")
             return [by_id[item] for item in ids]
 
-    def append(self, chat_id, role, content, attachments=None):
+    def list_documents(self, project_id=UNSET, query="", before=None, limit=50):
+        """Owner-managed catalogue, distinct from automatic model retrieval."""
+        clauses, params = [], []
+        if project_id is not UNSET:
+            clauses.append("c.project_id IS ?")
+            params.append(project_id)
+        if before is not None:
+            clauses.append("a.id<?")
+            params.append(before)
+        query = query.strip()[:200].casefold()
+        if re.fullmatch(r"#[0-9]{1,19}",query):
+            clauses.append("a.id=?")
+            params.append(min(int(query[1:]),2**63-1))
+        elif query:
+            clauses.append("(instr(unicode_fold(a.filename),?)>0 OR instr(unicode_fold(a.extracted_text),?)>0)")
+            params += [query,query]
+        where = " WHERE "+" AND ".join(clauses) if clauses else ""
+        with self.connect() as db:
+            db.create_function("unicode_fold",1,lambda text:(text or "").casefold())
+            rows = db.execute("""SELECT a.id,a.chat_id,a.filename,a.mime,a.created,a.recall_enabled,a.extraction_warning,
+                  length(a.extracted_text) AS characters, m.recall_scope,c.project_id,
+                  (SELECT count(*) FROM document_passages p WHERE p.attachment_id=a.id) AS passages
+                  FROM document_origins o JOIN attachments a ON a.id=o.attachment_id
+                  JOIN messages m ON m.id=o.message_id AND m.chat_id=a.chat_id JOIN chats c ON c.id=a.chat_id"""
+                  +where+" ORDER BY a.id DESC LIMIT ?", [*params,limit+1]).fetchall()
+        items = [dict(row) for row in rows[:limit]]
+        return {"documents":items,"next_before":items[-1]["id"] if len(rows)>limit else None}
+
+    def get_document(self, document_id):
+        with self.connect() as db:
+            row = db.execute("""SELECT a.*,m.recall_scope,c.project_id FROM document_origins o
+                JOIN attachments a ON a.id=o.attachment_id JOIN messages m ON m.id=o.message_id AND m.chat_id=a.chat_id
+                JOIN chats c ON c.id=a.chat_id WHERE a.id=?""",(document_id,)).fetchone()
+            if row is None:
+                raise KeyError("Документ не найден")
+            return dict(row)
+
+    def set_document_recall(self, document_id, enabled):
+        if type(enabled) is not bool:
+            raise ValueError("Некорректный режим памяти документа")
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("""UPDATE attachments SET recall_enabled=? WHERE id=?
+                            AND id IN (SELECT attachment_id FROM document_origins)""",(int(enabled),document_id)).rowcount:
+                raise KeyError("Документ не найден")
+
+    def refresh_document_text(self, document_id, text, warning):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("""UPDATE attachments SET extracted_text=?,extraction_warning=? WHERE id=?
+                            AND id IN (SELECT attachment_id FROM document_origins)""",(text,warning,document_id)).rowcount:
+                raise KeyError("Документ не найден")
+            index_attachment(db,document_id)
+
+    def append(self, chat_id, role, content, attachments=None, document_sources=None):
         now = time.time()
         with self.connect() as db:
             row = db.execute("SELECT * FROM chats WHERE id=?", (chat_id,)).fetchone()
@@ -577,11 +638,13 @@ class Store:
                 if incompatible:
                     scope = -1
             cursor = db.execute(
-                "INSERT INTO messages(chat_id,role,content,created,attachments,persona_name,recall_scope) VALUES(?,?,?,?,?,?,?)",
-                (chat_id, role, content, now, json.dumps(attachments or []), persona_name, scope),
+                "INSERT INTO messages(chat_id,role,content,created,attachments,persona_name,recall_scope,document_sources) VALUES(?,?,?,?,?,?,?,?)",
+                (chat_id,role,content,now,json.dumps(attachments or []),persona_name,scope,json.dumps((document_sources or [])[:6],ensure_ascii=False)),
             )
             message_id = cursor.lastrowid
             if role == "user":
+                for attachment_id in attachments or []:
+                    link_attachment(db, chat_id, message_id, attachment_id)
                 db.execute(
                     "UPDATE chats SET title=CASE WHEN title='Новый чат' THEN ? ELSE title END,updated=? WHERE id=?",
                     (" ".join(content.split())[:55], now, chat_id),
@@ -1148,6 +1211,7 @@ class Store:
             paths = [row["path"] for row in db.execute(
                 "SELECT path FROM attachments WHERE chat_id=?", (chat_id,)
             )]
+            db.execute("DELETE FROM attachments WHERE chat_id=?", (chat_id,))
             if not db.execute("DELETE FROM chats WHERE id=?", (chat_id,)).rowcount:
                 raise KeyError("Чат не найден")
         for path in paths:

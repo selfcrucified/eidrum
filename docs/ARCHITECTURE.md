@@ -162,8 +162,8 @@ For inference, EIDRUM loads up to 16 latest textual messages (6,000 characters),
 selects saved facts by relevance and recency (2,400 characters) and retrieves up
 to eight relevant excerpts (3,200 characters). Longer current prompts and
 character instructions proportionally shrink historical budgets. Recent older
-attachment text is sampled and historical images are limited; current attachments
-retain their original existing handling. These are approximate character budgets,
+attachment text contributes bounded previews and historical images are limited;
+current file text uses a separate bounded selection of source passages. These are approximate character budgets,
 not token guarantees for every local model. Original archival messages and files
 are not shortened or deleted. Generation no longer loads or serializes every
 message of a long chat. The conversation viewer still loads the full history.
@@ -179,7 +179,7 @@ embedding-only model families and names are excluded from the chat-model list.
 No automatic model download or cloud endpoint is used.
 
 A background worker takes the existing inference lock only when free and
-indexes up to six overlapping 520-character chunks per batch. It persists each
+indexes up to six overlapping 520-character episode/fact chunks or 840-character document passages per batch. It persists each
 source's next offset and completion state in SQLite, so long original messages
 remain intact and indexing resumes after restart. New saved facts and recent
 unindexed messages are prioritized. Low available RAM pauses semantic work.
@@ -188,7 +188,7 @@ and hardware performance must still be measured. Errors trigger a cooldown
 and leave lexical retrieval functioning.
 
 Vectors are normalized float32 blobs keyed to the selected model digest and
-index-format version. Searches filter message and saved-fact scopes before
+index-format version. Searches filter message, saved-fact and document scopes before
 scoring, use a streaming exact cosine scan (NumPy acceleration when installed,
 ordinary Python fallback), retain a bounded set of distinct sources, and include
 eligible neighboring turns. Reciprocal-rank fusion merges lexical and semantic
@@ -201,9 +201,8 @@ but omit derived vectors to prevent archive bloat; restoration restarts indexing
 Semantic recall quality and similarity thresholds still need evaluation with a
 real multilingual embedding model on the target hardware.
 
-Future improvements: hybrid rank/recency evaluation, project
-and document indexing, durable hierarchical summaries with source references,
-and paginated history. These should preserve the original archive; summaries
+Future improvements: hybrid rank/recency evaluation, OCR, durable hierarchical
+summaries with source references, and paginated history. These should preserve the original archive; summaries
 are navigational aids rather than replacements for original messages.
 
 ## Chronological fact memory
@@ -248,3 +247,53 @@ The `projects` table defines a local stable ID, normalized unique name, descript
 Project rules and task state contribute at most 1,400 characters to the system context (the description and rules are each capped to 420); the existing history budget is reduced accordingly. Only accessible task titles, next steps and completed checkpoint excerpts enter the prompt. Tasks created in agent chats snapshot the write scope; memory-off tasks are accessible via explicit agent tools only in their origin chat, not automatically recalled. Background tasks receive project settings and write files in the same project directory. Explicit task tools enforce project and persona filters, while the local owner can inspect or move records. Workspace paths are `agent_workspace/project-{id}` for assigned projects and the original workspace for unassigned chats. Materials are shared within a project regardless of NPC. Source-code tools still read the allowed EIDRUM source tree; project spaces are not OS sandbox boundaries or access control for multiple users.
 
 Explicit moves reclassify the entire chat archive, fact version history, or plan separately; moving a plan does not move previously produced files. Pending proposals retain their original scope. Archived projects cannot receive new chats, plans or moved records, but existing chats, tasks and saved facts remain available. Database migration and recursive workspace backups preserve these namespaces, while derived embeddings stay rebuildable.
+
+
+## Document memory
+
+The original 8 MB attachment stays in the managed local attachments directory.
+Extracted text (up to 1 million characters, PDF first 80 pages, DOCX main XML
+up to 16 MB) is stored in the existing attachment row. The UI shows incomplete
+extraction warnings; scanned PDFs/images do not undergo OCR. Plain-text formats
+accept UTF-8/UTF-16 BOMs, with a labeled Windows-1251 heuristic for Russian text.
+Legacy capped extraction can be refreshed explicitly from its original file.
+
+A document enters the catalogue only when the user actually sends its attachment.
+`document_origins` links the attachment to its first user message, transactionally.
+Older archives recover this link from stored attachment lists without guessing
+unknown persona scopes. Cross-chat selection requires both the originating chat's
+current project and an eligible immutable original message scope; disabled,
+unknown and manually excluded documents do not enter cross-chat recall. Same-chat
+text remains accessible even when long-term memory is disabled. Switching a
+character or reusing an existing attachment does not reclassify the origin.
+Moving an entire chat explicitly moves its documents' project membership.
+The owner catalogue can inspect all scopes and manage exclusion, which does not
+rewrite earlier replies or hide the original in its own chat.
+
+`document_passages` stores overlapping 840-character source regions with 140
+characters of overlap and stable passage IDs/offsets. An external-content FTS5
+index searches names and passage text; installations without FTS5 use a Unicode
+scan. Lexical retrieval selects scoped matches and limits redundant passages.
+Explicit document IDs and latest-accessible-text-file requests narrow selection.
+The existing semantic worker adds `document_vectors` in the same bounded batch
+size and inference lock; it is idle whenever semantic memory is disabled.
+Document vectors share the selected model identity and query embedding. Semantic
+ranking prefers distinct files for a broad query and individual passages for a
+specific ID. Fusion retains lexical matches. No additional generation or
+embedding model is loaded. Semantic search quality and performance on the target
+hardware remain to be evaluated.
+
+Current attachments share 5,600 characters; a large document contributes labeled
+relevant excerpts instead of exhausting the model context. Historical document
+excerpts take up to 2,400 characters from the existing episodic budget and
+include source filename, date, ID and passage range. Recent attachment previews
+fetch at most 1,600 characters per file from SQLite. Source metadata persists
+with the generated message; passages are untrusted evidence, not instructions.
+The catalogue offers paginated metadata/text, controlled original download and
+explicit re-extraction with validation of managed paths. Re-extraction, deletion,
+exclusion and model changes invalidate relevant vectors; backups preserve the
+originals, passages and ownership while discarding rebuildable vectors. Storage
+and CPU retrieval cost increase with the amount of extracted text, not with the
+amount actually injected into the model. Arbitrary disk files and agent workspace
+artifacts require explicit attachment; image/OCR and full multi-document
+summarization are separate future work.

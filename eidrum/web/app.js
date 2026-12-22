@@ -261,7 +261,20 @@ function renderMessages(messages){
   $("messages").replaceChildren();
   $("empty").hidden=messages.length>0;
   $("empty").querySelector("p").textContent=online&&models.length?"Выбери локальную модель и начни диалог.":"Запусти Ollama и установи модель, затем обнови список.";
-  for(const m of messages)message(m.role,m.content,m.persona_name);
+  for(const m of messages){
+    const labels=m.attachment_names?.length?"\n\nВложения: "+m.attachment_names.join(", "):"";
+    const content=message(m.role,m.content+labels,m.persona_name);
+    if(m.document_sources?.length){
+      const refs=document.createElement("div");refs.className="document-references";
+      for(const source of m.document_sources){
+        const button=document.createElement("button");button.type="button";button.className="secondary";
+        button.textContent="Документ #"+source.id+" · "+source.filename;
+        button.onclick=()=>openDocuments("#"+source.id,true);
+        refs.append(button);
+      }
+      content.parentElement.append(refs);
+    }
+  }
   scrollDown();
 }
 async function syncChats(){
@@ -373,7 +386,7 @@ async function send(){
         else if(frame.type==="done"){
           finished=true;
           $("metrics").classList.remove("generating");
-          $("metrics").textContent=(frame.tokens_per_second!==null?frame.tokens_per_second+" токенов/с":hint)+(frame.recalled?" · из архива: "+frame.recalled:"");
+          $("metrics").textContent=(frame.tokens_per_second!==null?frame.tokens_per_second+" токенов/с":hint)+(frame.recalled?" · из архива: "+frame.recalled:"")+(frame.documents?.length?" · документов: "+frame.documents.length:"");
         }
       }
     }
@@ -876,12 +889,105 @@ $("image-generate").onclick=async()=>{
   }catch(e){$("image-status").textContent=e.message;}
   finally{button.disabled=false;button.textContent="Создать";}
 };
+let documentCursor=null,documentRequest=0,documentTimer=null;
+async function openDocuments(query="",all=false){
+  if(busy)return;
+  if($("memory-dialog").open)$("memory-dialog").close();
+  projectOptions($("document-project"),{all:true});
+  $("document-project").value=all?"all":projectValue(activeProject());
+  $("document-query").value=query;
+  if(!$("documents-dialog").open)$("documents-dialog").showModal();
+  await loadDocuments();
+}
+$("documents-open").onclick=()=>openDocuments();
+$("documents-close").onclick=()=>$("documents-dialog").close();
+$("document-project").onchange=()=>loadDocuments();
+$("document-query").oninput=()=>{clearTimeout(documentTimer);documentTimer=setTimeout(()=>loadDocuments(),220);};
+$("documents-dialog").querySelector("form").onsubmit=e=>{e.preventDefault();clearTimeout(documentTimer);loadDocuments();};
+$("documents-more").onclick=()=>loadDocuments(true);
+function documentScope(item){
+  if(item.recall_scope==null)return "Старая история: область не подтверждена";
+  if(item.recall_scope<0)return "Только исходный чат";
+  if(item.recall_scope===0)return "Общая";
+  return "Личная · "+(personaProfiles.find(p=>p.id===item.recall_scope)?.name||("NPC #"+item.recall_scope));
+}
+async function loadDocuments(append=false){
+  const request=++documentRequest;
+  const list=$("documents-list"),selected=$("document-project").value;
+  if(!append){documentCursor=null;list.replaceChildren();}
+  $("documents-more").disabled=true;
+  try{
+    const params=new URLSearchParams({q:$("document-query").value.trim()});
+    if(selected!=="all")params.set("project_id",selected);
+    if(append&&documentCursor)params.set("before",String(documentCursor));
+    const data=await api("/api/documents?"+params.toString());
+    if(request!==documentRequest)return;
+    for(const item of data.documents)list.append(documentCard(item));
+    documentCursor=data.next_before;
+    $("documents-more").hidden=!documentCursor;
+    $("documents-status").textContent=list.children.length?("Показано документов: "+list.children.length):"Документы не найдены.";
+  }catch(e){if(request===documentRequest)$("documents-status").textContent=e.message;}
+  finally{if(request===documentRequest)$("documents-more").disabled=false;}
+}
+function documentCard(item){
+  const card=document.createElement("article");card.className="memory-item";
+  const name=document.createElement("strong");name.textContent="#"+item.id+" · "+item.filename;
+  const meta=document.createElement("p");meta.className="memory-help";
+  meta.textContent=projectName(item.project_id)+" · "+documentScope(item)+" · "+new Date(item.created*1000).toLocaleDateString("ru-RU")+
+    " · "+(item.characters||0).toLocaleString("ru-RU")+" символов · "+item.passages+" фрагм."+
+    (!item.recall_enabled?" · межчатовый поиск выключен":"");
+  const warning=document.createElement("p");warning.className="memory-help";warning.textContent=item.extraction_warning||"";warning.hidden=!warning.textContent;
+  const actions=document.createElement("div");actions.className="memory-actions";
+  const preview=document.createElement("button");preview.type="button";preview.textContent="Текст";preview.disabled=!item.characters;
+  const pane=document.createElement("div");pane.className="document-preview";pane.hidden=true;
+  const text=document.createElement("pre");const progress=document.createElement("p");progress.className="memory-help";
+  const next=document.createElement("button");next.type="button";next.textContent="Следующие 16 000 символов";
+  const first=document.createElement("button");first.type="button";first.textContent="В начало";
+  pane.append(progress,text,first,next);let offset=0;
+  async function loadText(start){
+    try{
+      const data=await api("/api/documents/"+item.id+"/text?offset="+start);
+      text.textContent=data.content;progress.textContent="Символы "+(data.offset+1)+"–"+(data.offset+data.content.length)+" из "+data.total;
+      offset=data.next_offset;next.hidden=offset==null;first.hidden=start===0;pane.hidden=false;
+    }catch(e){$("documents-status").textContent=e.message;}
+  }
+  preview.onclick=()=>{if(!pane.hidden)pane.hidden=true;else loadText(0);};
+  next.onclick=()=>loadText(offset??0);first.onclick=()=>loadText(0);
+  const download=document.createElement("button");download.type="button";download.textContent="Оригинал";
+  download.onclick=async()=>{
+    try{
+      const response=await fetch("/api/documents/"+item.id+"/original",{headers:{"X-Eidrum-Token":token}});
+      if(!response.ok)throw new Error((await response.json()).error||"Файл недоступен");
+      const url=URL.createObjectURL(await response.blob()),link=document.createElement("a");
+      link.href=url;link.download=item.filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch(e){$("documents-status").textContent=e.message;}
+  };
+  const chat=document.createElement("button");chat.type="button";chat.textContent="Исходный чат";
+  chat.onclick=()=>{$("documents-dialog").close();loadChat(item.chat_id);};
+  const toggle=document.createElement("button");toggle.type="button";toggle.textContent=item.recall_enabled?"Исключить из межчатовой памяти":"Вернуть в межчатовую память";
+  toggle.disabled=!item.characters;
+  toggle.onclick=async()=>{
+    const enabled=!item.recall_enabled;
+    if(!confirm(enabled?"Разрешить поиск по файлу из совместимых чатов? Исходная область памяти сообщения не изменится.":"Исключить файл из межчатового поиска? Оригинал и история сохранятся, ранее полученные ответы не изменятся."))return;
+    toggle.disabled=true;
+    try{await api("/api/documents/"+item.id+"/recall","POST",{confirm:true,enabled});await loadDocuments();}
+    catch(e){$("documents-status").textContent=e.message;toggle.disabled=false;}
+  };
+  const extract=document.createElement("button");extract.type="button";extract.textContent="Переизвлечь текст";extract.disabled=item.mime?.startsWith("image/");
+  extract.onclick=async()=>{
+    if(!confirm("Заново извлечь текст из оригинала? Векторный индекс этого документа перестроится; файл останется неизменным."))return;
+    extract.disabled=true;
+    try{await api("/api/documents/"+item.id+"/reextract","POST",{confirm:true});await loadDocuments();}
+    catch(e){$("documents-status").textContent=e.message;extract.disabled=false;}
+  };
+  actions.append(preview,download,chat,toggle,extract);card.append(name,meta,warning,actions,pane);return card;
+}
 let semanticTimer=null;
 function renderSemanticStatus(data){
   $("semantic-status").textContent=data.model
-    ? ("Проиндексировано "+data.indexed+" из "+data.total+" · фрагментов "+data.chunks+
+    ? ("Проиндексировано "+data.indexed+" из "+data.total+" · векторов "+data.chunks+" · фрагменты документов "+(data.document_indexed||0)+"/"+(data.document_passages||0)+
        (data.error?" · "+data.error:data.indexing?" · индексация…":""))
-    : "Выключен. Используется обычный поиск по истории.";
+    : "Выключен. Используется текстовый поиск по истории и документам.";
 }
 async function loadSemantic(models=false){
   try{

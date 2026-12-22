@@ -270,3 +270,13 @@ dialog textarea { width:100%; resize:vertical; max-height:50vh; background:var(-
 #projects-dialog input {font:inherit;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;}
 #projects-dialog select,#memory-project {width:100%;min-width:0;max-width:none;}
 #projects-dialog .memory-actions select,.memory-item .memory-actions select,.agent-task-card .memory-actions select {max-width:100%;min-width:0;flex:1;}
+
+#documents-dialog form {display:flex;flex-direction:column;gap:8px;}
+#documents-dialog form label {margin:3px 0 0;}
+#documents-dialog input {font:inherit;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;}
+#documents-dialog select {width:100%;min-width:0;max-width:none;}
+#documents-dialog .memory-item strong {overflow-wrap:anywhere;}
+.document-preview {max-width:100%;border-top:1px solid var(--line);padding-top:8px;}
+.document-preview pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;background:var(--bg);padding:10px;border-radius:8px;font:12px/1.5 Consolas,monospace;}
+.document-references {display:flex;flex-wrap:wrap;gap:5px;margin-top:3px;}
+.document-references button {font-size:11px;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
