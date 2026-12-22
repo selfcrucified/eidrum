@@ -48,6 +48,7 @@ Excluded paths include Git metadata, virtual environments, dependency trees, loc
 - Automatic backups run daily while the desktop app is open and retain the latest seven copies.
 - Authenticated endpoints list and download automatic and pre-restore ZIP snapshots.
 - The local tools dialog lists and downloads workspace artifacts through authenticated endpoints.
+- The agent can list and read its own workspace artifacts without access to arbitrary local data.
 - Restore validates archive paths, file count, expansion size, compression ratio and database integrity.
 - Older database schemas are migrated during restore.
 - A pre-restore snapshot is written before data replacement.
