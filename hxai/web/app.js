@@ -340,6 +340,11 @@ async function renderMemory(){
 const agentTaskStatuses={planned:"План",active:"В работе",paused:"На паузе",completed:"Завершена",failed:"Ошибка"};
 const agentStepStatuses={pending:"Ожидает",in_progress:"В работе",completed:"Готово",blocked:"Блокер"};
 async function refreshAgentTasks(){
+  const critic=$("agent-critic-model");
+  const selected=critic.value;
+  critic.replaceChildren(new Option("Та же модель, что исполнитель",""));
+  for(const option of $("models").options){if(option.value)critic.add(new Option(option.textContent,option.value));}
+  critic.value=[...critic.options].some(option=>option.value===selected)?selected:"";
   const list=$("agent-tasks-list");list.replaceChildren();
   try{
     const data=await api("/api/agent/tasks");
@@ -385,7 +390,7 @@ async function refreshAgentTasks(){
           run.disabled=true;
           try{
             if(active) await api("/api/agent/tasks/"+task.id+"/pause","POST",{});
-            else await api("/api/agent/tasks/"+task.id+"/run","POST",{model:$("models").value});
+            else await api("/api/agent/tasks/"+task.id+"/run","POST",{model:$("models").value,critic_model:$("agent-critic-model").value});
             await refreshAgentTasks();
           }catch(e){$("agent-tasks-status").textContent=e.message;}
           finally{run.disabled=false;}
