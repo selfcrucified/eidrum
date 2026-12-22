@@ -6,7 +6,7 @@ import time
 MAX_MESSAGES = 48
 MAX_INPUT_CHARS = 18000
 MIN_CONFIDENCE = 0.72
-DURABLE_SIGNAL = re.compile(r"(?i)(?:\b(?:i|my|me|mine|i'm|i am|i prefer|i like|i love|i dislike|i hate|i need|i want|i work|i use|i chose|i choose|i decided|i plan|important to me|for me|we chose|we decided|we will use|the project|project name|official name|renamed|rebranded|default|always|never|going forward|by default)\b|(?<![\u0430-\u044f\u0451])(?:\u044f|\u043c\u043d\u0435|\u043c\u0435\u043d\u044f|\u043c\u043e\u0439|\u043c\u043e\u044f|\u043c\u043e\u0451|\u043c\u043e\u0438|\u0443 \u043c\u0435\u043d\u044f|\u043f\u0440\u0435\u0434\u043f\u043e\u0447\u0438\u0442\u0430\u044e|\u043b\u044e\u0431\u043b\u044e|\u043d\u0435 \u043b\u044e\u0431\u043b\u044e|\u043d\u0440\u0430\u0432\u0438\u0442\u0441\u044f|\u043d\u0435 \u043d\u0440\u0430\u0432\u0438\u0442\u0441\u044f|\u0432\u0430\u0436\u043d\u043e|\u0440\u0430\u0431\u043e\u0442\u0430\u044e|\u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u044e|\u0432\u044b\u0431\u0438\u0440\u0430\u044e|\u0440\u0435\u0448\u0438\u043b|\u0445\u043e\u0447\u0443|\u043f\u043b\u0430\u043d\u0438\u0440\u0443\u044e|\u043f\u0440\u043e\u0435\u043a\u0442|\u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435|\u043f\u0435\u0440\u0435\u0438\u043c\u0435\u043d\w*|\u0440\u0435\u0431\u0440\u0435\u043d\u0434\w*|\u0432\u044b\u0431\u0440\u0430\u043b\u0438|\u0443\u0442\u0432\u0435\u0440\u0434\w*|\u043e\u0441\u0442\u0430\u0432\u043b\u044f\u0435\u043c|\u043f\u043e \u0443\u043c\u043e\u043b\u0447\u0430\u043d\u0438\u044e|\u0432 \u0434\u0430\u043b\u044c\u043d\u0435\u0439\u0448\u0435\u043c|\u0432\u0441\u0435\u0433\u0434\u0430|\u043d\u0438\u043a\u043e\u0433\u0434\u0430|\u043d\u0435 \u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0439|\u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0439 \u0432\u0441\u0435\u0433\u0434\u0430)(?![\u0430-\u044f\u0451]))")
+DURABLE_SIGNAL = None  # strict expression assigned below
 CATEGORIES = {
     "profile": "\u041f\u0440\u043e\u0444\u0438\u043b\u044c",
     "preference": "\u041f\u0440\u0435\u0434\u043f\u043e\u0447\u0442\u0435\u043d\u0438\u0435",
@@ -15,7 +15,23 @@ CATEGORIES = {
     "constraint": "\u041e\u0433\u0440\u0430\u043d\u0438\u0447\u0435\u043d\u0438\u0435",
     "workflow": "\u0420\u0430\u0431\u043e\u0447\u0438\u0439 \u043f\u0440\u043e\u0446\u0435\u0441\u0441",
 }
-DIRECT_SIGNAL = re.compile(r"(?i)(?:\b(?:i prefer|i like|i love|i dislike|i hate|i need|i want|i work|i use|i chose|i choose|i decided|i plan|important to me|we chose|we decided|we will use|the project is|project name is|official name is|always|never|going forward|by default)\b|(?<![\u0430-\u044f\u0451])(?:\u044f \u043f\u0440\u0435\u0434\u043f\u043e\u0447\u0438\u0442\u0430\u044e|\u044f \u043b\u044e\u0431\u043b\u044e|\u044f \u043d\u0435 \u043b\u044e\u0431\u043b\u044e|\u043c\u043d\u0435 \u043d\u0440\u0430\u0432\u0438\u0442\u0441\u044f|\u043c\u043d\u0435 \u043d\u0435 \u043d\u0440\u0430\u0432\u0438\u0442\u0441\u044f|\u043c\u043d\u0435 \u0432\u0430\u0436\u043d\u043e|\u044f \u0440\u0430\u0431\u043e\u0442\u0430\u044e|\u044f \u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u044e|\u044f \u0432\u044b\u0431\u0438\u0440\u0430\u044e|\u044f \u0440\u0435\u0448\u0438\u043b|\u044f \u0445\u043e\u0447\u0443|\u044f \u043f\u043b\u0430\u043d\u0438\u0440\u0443\u044e|\u0443 \u043c\u0435\u043d\u044f \u0435\u0441\u0442\u044c|\u043f\u0440\u043e\u0435\u043a\u0442 \u043f\u0435\u0440\u0435\u0438\u043c\u0435\u043d\u043e\u0432\u044b\u0432\u0430\u0435\u043c|\u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435 \u043f\u0440\u043e\u0435\u043a\u0442\u0430|\u043e\u0444\u0438\u0446\u0438\u0430\u043b\u044c\u043d\u043e\u0435 \u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435|\u043f\u043e \u0443\u043c\u043e\u043b\u0447\u0430\u043d\u0438\u044e|\u0432\u0441\u0435\u0433\u0434\u0430|\u043d\u0438\u043a\u043e\u0433\u0434\u0430|\u043d\u0435 \u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0439|\u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0439 \u0432\u0441\u0435\u0433\u0434\u0430)(?![\u0430-\u044f\u0451]))")
+DIRECT_SIGNAL = re.compile(
+    r"(?i)(?:\b(?:i prefer|i like|i love|i dislike|i hate|i work|i use|i chose|i choose|i decided|i plan|important to me|we chose|we decided|we will use|the project is|project name is|official name is|always|never|going forward|by default)\b"
+    r"|(?<![\u0430-\u044f\u0451])(?:"
+    r"\u044f \u043f\u0440\u0435\u0434\u043f\u043e\u0447\u0438\u0442\u0430\u044e|\u044f \u043b\u044e\u0431\u043b\u044e|\u044f \u043d\u0435 \u043b\u044e\u0431\u043b\u044e|"
+    r"\u043c\u043d\u0435 \u043d\u0440\u0430\u0432\u0438\u0442\u0441\u044f|\u043c\u043d\u0435 \u043d\u0435 \u043d\u0440\u0430\u0432\u0438\u0442\u0441\u044f|\u043c\u043d\u0435 \u0432\u0430\u0436\u043d\u043e|"
+    r"\u044f \u0440\u0430\u0431\u043e\u0442\u0430\u044e|\u044f \u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u044e|\u044f \u0432\u044b\u0431\u0440\u0430\u043b|\u043c\u044b \u0432\u044b\u0431\u0440\u0430\u043b\u0438|"
+    r"\u044f \u0440\u0435\u0448\u0438\u043b|\u043c\u044b \u0440\u0435\u0448\u0438\u043b\u0438|\u044f \u043f\u043b\u0430\u043d\u0438\u0440\u0443\u044e|"
+    r"\u043f\u0440\u043e\u0435\u043a\u0442 \u043f\u0435\u0440\u0435\u0438\u043c\u0435\u043d\u043e\u0432\u044b\u0432\u0430\u0435\u043c|\u043f\u0440\u043e\u0435\u043a\u0442 \u043d\u0430\u0437\u044b\u0432\u0430\u0435\u0442\u0441\u044f|"
+    r"\u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435 \u043f\u0440\u043e\u0435\u043a\u0442\u0430 \u0431\u0443\u0434\u0435\u0442|\u043e\u0444\u0438\u0446\u0438\u0430\u043b\u044c\u043d\u043e\u0435 \u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435 \u0431\u0443\u0434\u0435\u0442|"
+    r"\u043f\u043e \u0443\u043c\u043e\u043b\u0447\u0430\u043d\u0438\u044e|\u0432\u0441\u0435\u0433\u0434\u0430|\u043d\u0438\u043a\u043e\u0433\u0434\u0430|\u043d\u0435 \u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0439|\u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0439 \u0432\u0441\u0435\u0433\u0434\u0430"
+    r")(?![\u0430-\u044f\u0451]))"
+)
+DURABLE_SIGNAL = DIRECT_SIGNAL
+TRANSIENT_SIGNAL = re.compile(
+    r"(?i)(?:\b(?:right now|today|currently|for now|this joke|that joke|this answer|that answer|this response|this example|this phrase)\b"
+    r"|(?<![\u0430-\u044f\u0451])(?:\u0441\u0435\u0439\u0447\u0430\u0441|\u0441\u0435\u0433\u043e\u0434\u043d\u044f|\u043f\u043e\u043a\u0430|\u044d\u0442\u0430 \u0448\u0443\u0442\u043a\u0430|\u044d\u0442\u043e\u0442 \u0430\u043d\u0435\u043a\u0434\u043e\u0442|\u044d\u0442\u043e\u0442 \u043e\u0442\u0432\u0435\u0442|\u044d\u0442\u0430 \u0444\u0440\u0430\u0437\u0430)(?![\u0430-\u044f\u0451]))"
+)
 
 SENSITIVE = re.compile(
     r"(?i)(password|passwd|secret|api[ _-]?key|access token|refresh token|private key|\b\d{3}-\d{2}-\d{4}\b|"
@@ -103,7 +119,7 @@ def validate_candidates(raw, sources):
             continue
         if _normalized(quote) not in _normalized(sources[mid]):
             continue
-        if not DURABLE_SIGNAL.search(quote):
+        if not DURABLE_SIGNAL.search(quote) or TRANSIENT_SIGNAL.search(quote):
             continue
         if not isinstance(content, str) or not 8 <= len(content.strip()) <= 500:
             continue
@@ -155,26 +171,33 @@ def curate(provider, model, messages):
     if not source_text or not sources:
         return []
     prompt = "Analyze this conversation excerpt. Message IDs and roles are part of the evidence.\n\n" + source_text
-    stream = provider.stream(model, [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": prompt},
-    ])
-    chunks = []
-    try:
-        for chunk in stream:
-            message = chunk.get("message", {})
-            if message.get("content"):
-                chunks.append(message["content"])
-            if chunk.get("done"):
-                break
-    finally:
-        stream.close()
-    try:
-        model_candidates=validate_candidates(_json_payload("".join(chunks)),sources)
-    except (ValueError,json.JSONDecodeError):
-        model_candidates=[]
-    seen_ids={item["source_message_id"] for item in model_candidates}
-    fallback=[item for item in _deterministic_candidates(sources) if item["source_message_id"] not in seen_ids]
+    model_candidates=[]
+    if provider is not None and model:
+        stream=None
+        try:
+            stream=provider.stream(model,[
+                {"role":"system","content":SYSTEM_PROMPT},
+                {"role":"user","content":prompt},
+            ])
+            chunks=[]
+            for chunk in stream:
+                message=chunk.get("message",{})
+                if message.get("content"): chunks.append(message["content"])
+                if chunk.get("done"): break
+            model_candidates=validate_candidates(_json_payload("".join(chunks)),sources)
+        except Exception:
+            # Local inference failures must not block exact, user-authored facts.
+            model_candidates=[]
+        finally:
+            if stream is not None:
+                close=getattr(stream,"close",None)
+                if close:
+                    try: close()
+                    except Exception: pass
+    seen_quotes=[_normalized(item["evidence_quote"]) for item in model_candidates]
+    fallback=[item for item in _deterministic_candidates(sources)
+              if not any(q in _normalized(item["evidence_quote"]) or _normalized(item["evidence_quote"]) in q
+                         for q in seen_quotes)]
     return (model_candidates+fallback)[:8]
 
 
@@ -207,19 +230,23 @@ class MemoryCurator:
 
     def _pending_chat(self):
         with self.store.connect() as db:
-            return db.execute("""SELECT c.id,c.model,coalesce(s.last_message_id,0) AS last_id,
+            return db.execute("""SELECT c.id,c.model,c.created,coalesce(s.last_message_id,0) AS last_id,
                 max(m.id) AS newest FROM chats c JOIN messages m ON m.chat_id=c.id AND m.role='user'
                 LEFT JOIN curator_state s ON s.chat_id=c.id
-                GROUP BY c.id HAVING newest>last_id ORDER BY newest DESC LIMIT 1""").fetchone()
+                GROUP BY c.id HAVING newest>last_id
+                ORDER BY coalesce(s.processed,0) ASC,c.created ASC,c.id ASC LIMIT 1""").fetchone()
 
     def select_model(self,preferred=""):
-        models=self.provider.models()
-        if not models: raise RuntimeError("\u041d\u0435\u0442 \u043b\u043e\u043a\u0430\u043b\u044c\u043d\u043e\u0439 \u043c\u043e\u0434\u0435\u043b\u0438 \u0434\u043b\u044f \u0430\u043d\u0430\u043b\u0438\u0437\u0430 \u043f\u0430\u043c\u044f\u0442\u0438")
+        try:
+            models=self.provider.models()
+        except Exception:
+            return None
+        if not models: return None
         def general(model):
             name=model.casefold()
             return not any(tag in name for tag in ("embed","vision","vl","llava","minicpm-v","moondream"))
         if preferred in models and general(preferred): return preferred
-        return next((model for model in models if general(model)),models[0])
+        return next((model for model in models if general(model)),None)
 
     def process_one(self):
         row=self._pending_chat()
@@ -241,7 +268,7 @@ class MemoryCurator:
         newest=max(user_ids,default=row["last_id"])
         if newest<=row["last_id"]: return False
         model=self.select_model(row["model"])
-        candidates=curate(self.provider,model,messages)
+        candidates=curate(self.provider if model else None,model,messages)
         added=0
         for item in candidates:
             if item["source_message_id"]<=row["last_id"]: continue

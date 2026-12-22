@@ -82,6 +82,62 @@ class CuratorTests(unittest.TestCase):
         self.assertEqual([item["category"] for item in result],["\u041f\u0440\u0435\u0434\u043f\u043e\u0447\u0442\u0435\u043d\u0438\u0435","\u041f\u0440\u043e\u0435\u043a\u0442"])
         self.assertEqual([item["source_message_id"] for item in result],[1,2])
 
+    def test_validation_rejects_transient_praise_of_single_reply(self):
+        sources={1:"I like this joke.",2:"\u041c\u043d\u0435 \u043d\u0440\u0430\u0432\u0438\u0442\u0441\u044f \u044d\u0442\u0430 \u0448\u0443\u0442\u043a\u0430."}
+        raw=[{"content":"A lasting preference","category":"preference","key":"",
+              "source_message_id":mid,"evidence_quote":quote,"confidence":.99}
+             for mid,quote in sources.items()]
+        self.assertEqual(validate_candidates(raw,sources),[])
+
+    def test_validation_rejects_broad_first_person_and_one_off_wants(self):
+        sources={1:"I want a joke.",2:"\u042f \u0445\u043e\u0447\u0443 \u0430\u043d\u0435\u043a\u0434\u043e\u0442.",3:"\u041c\u043d\u0435 \u043e\u0431\u044a\u044f\u0441\u043d\u0438 \u044d\u0442\u043e."}
+        raw=[{"content":"A durable preference","category":"preference","key":"",
+              "source_message_id":mid,"evidence_quote":quote,"confidence":.99}
+             for mid,quote in sources.items()]
+        self.assertEqual(validate_candidates(raw,sources),[])
+
+    def test_fallback_preserves_multiple_facts_from_one_message(self):
+        class EmptyProvider(CuratorProvider):
+            def stream(self,model,messages,tools=None):
+                self.last_messages=list(messages)
+                yield {"message":{"content":'{"memories":[]}'},"done":True}
+        source="I prefer concise answers. The project is named EIDRUM."
+        result=curate(EmptyProvider(),"mock:8b",[{"id":1,"role":"user","content":source}])
+        self.assertEqual(len(result),2)
+        self.assertEqual([x["category"] for x in result],["Предпочтение","Проект"])
+
+    def test_fallback_runs_without_a_general_model(self):
+        class EmbeddingOnly(CuratorProvider):
+            def models(self): return ["embeddinggemma:latest","qwen2.5vl:3b"]
+        from eidrum.storage import Store
+        temp=tempfile.TemporaryDirectory(); store=Store(Path(temp.name)/"memory.sqlite")
+        with store.connect() as db: migrate_curator_schema(db)
+        worker=MemoryCurator(store,EmbeddingOnly(),threading.Lock(),set(),autostart=False)
+        try:
+            self.assertIsNone(worker.select_model("qwen2.5vl:3b"))
+        finally:
+            worker.close(); temp.cleanup()
+        result=curate(None,None,[{"id":1,"role":"user","content":"I prefer concise answers."}])
+        self.assertEqual(len(result),1)
+
+    def test_background_curator_rotates_between_chats(self):
+        from eidrum.storage import Store
+        temp=tempfile.TemporaryDirectory(); store=Store(Path(temp.name)/"memory.sqlite")
+        with store.connect() as db: migrate_curator_schema(db)
+        first=store.create(model="mock:8b"); second=store.create(model="mock:8b")
+        store.append(first["id"],"user","I prefer concise answers.")
+        store.append(second["id"],"user","I prefer dark interfaces.")
+        worker=MemoryCurator(store,CuratorProvider(),threading.Lock(),set(),autostart=False)
+        try:
+            first_row=worker._pending_chat()
+            with store.connect() as db:
+                db.execute("INSERT INTO curator_state(chat_id,last_message_id,processed) VALUES(?,?,?)",
+                           (first_row["id"],first_row["newest"],100.0))
+            next_row=worker._pending_chat()
+            self.assertNotEqual(first_row["id"],next_row["id"])
+        finally:
+            worker.close(); temp.cleanup()
+
     def test_curate_calls_local_provider_and_closes_stream(self):
         class ClosingStream:
             def __init__(self, candidate):
