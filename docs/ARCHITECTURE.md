@@ -35,6 +35,13 @@
 - Before a step is checkpointed, a separately selectable local critic model performs a second-pass review against the objective and step. If no critic is selected, the executor model is reused.
 - A retry verdict permits one repair attempt by the executor; the same critic verifies the repaired result. A second failed or malformed review pauses the task instead of marking it complete.
 
+## Multi-agent coordination
+
+- A lightweight specialist registry defines coordinator, researcher, developer, auditor and archivist roles.
+- Task steps are routed deterministically by their titles and receive role-specific instructions.
+- Specialists currently hand off sequentially inside one task worker. They share the same local inference slot and can use a separately selected critic model for quality review.
+- This is role-based multi-agent orchestration, not concurrent model loading or independent long-running agent processes. Sequential scheduling avoids competing for the 8 GB GPU memory budget.
+
 ## Agent sandbox
 
 The tool set is read-only except for one narrowly scoped create-only workspace operation:
