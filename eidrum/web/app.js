@@ -309,6 +309,17 @@ function renderMessages(messages){
       }
       content.parentElement.append(refs);
     }
+    if(m.episode_sources?.length){
+      const refs=document.createElement("div");refs.className="document-references";
+      const kinds={decision:"Решение",action:"Действие",failure:"Сбой",outcome:"Результат"};
+      for(const source of m.episode_sources){
+        const button=document.createElement("button");button.type="button";button.className="secondary";
+        button.textContent=(kinds[source.kind]||"Эпизод")+" · #"+source.message_id+(source.related_decision_id?" (возможно, после #"+source.related_decision_id+")":"");
+        button.onclick=()=>openSummarySource(source.chat_id,source.message_id);
+        refs.append(button);
+      }
+      content.parentElement.append(refs);
+    }
     if(m.summary_sources?.length){
       const refs=document.createElement("div");refs.className="document-references";
       for(const source of m.summary_sources){
@@ -441,7 +452,7 @@ async function send(){
         else if(frame.type==="done"){
           finished=true;
           $("metrics").classList.remove("generating");
-          $("metrics").textContent=(frame.tokens_per_second!==null?frame.tokens_per_second+" токенов/с":hint)+(frame.recalled?" · из архива: "+frame.recalled:"")+(frame.documents?.length?" · документов: "+frame.documents.length:"")+(frame.summary_sources?.length?" · из конспекта: "+frame.summary_sources.length:"")+(frame.recall_links?.length?" · связей: "+frame.recall_links.length:"")+(frame.memory_conflicts?.length?" · устаревших упоминаний: "+frame.memory_conflicts.length:"")+(frame.memory_correction_pending?" · поправка ожидает подтверждения":"");
+          $("metrics").textContent=(frame.tokens_per_second!==null?frame.tokens_per_second+" токенов/с":hint)+(frame.recalled?" · из архива: "+frame.recalled:"")+(frame.documents?.length?" · документов: "+frame.documents.length:"")+(frame.summary_sources?.length?" · из конспекта: "+frame.summary_sources.length:"")+(frame.recall_links?.length?" · связей: "+frame.recall_links.length:"")+(frame.episode_sources?.length?" · эпизодов: "+frame.episode_sources.length:"")+(frame.memory_conflicts?.length?" · устаревших упоминаний: "+frame.memory_conflicts.length:"")+(frame.memory_correction_pending?" · поправка ожидает подтверждения":"");
         }
       }
     }

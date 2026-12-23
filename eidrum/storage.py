@@ -10,6 +10,7 @@ from .projects import UNSET, validate_project, readable_task_filter, migrate_pro
 from .documents import migrate_document_schema, link_attachment, index_attachment
 from .summaries import migrate_summary_schema
 from .links import migrate_link_schema
+from .episodes import migrate_episode_schema, EPISODE_LIMIT
 from .conflicts import migrate_conflict_schema
 from .brand import PRODUCT_NAME, PRE_REBRAND_NAME, BUREAU_NAME, PRE_BUREAU_NAME
 
@@ -120,6 +121,7 @@ class Store:
             migrate_document_schema(db)
             migrate_summary_schema(db)
             migrate_link_schema(db)
+            migrate_episode_schema(db)
             migrate_conflict_schema(db)
             from .semantic import migrate_semantic_schema
             migrate_semantic_schema(db)
@@ -294,7 +296,7 @@ class Store:
                                 WHERE chat_id=? ORDER BY id DESC LIMIT ?""", (chat_id, limit)).fetchall()
             return [{**dict(row), "attachments": json.loads(row["attachments"] or "[]")} for row in rows]
 
-    def recall_messages(self, chat, terms, before_id=None, limit=8, recent_fallback=False):
+    def recall_messages(self, chat, terms, before_id=None, limit=8, recent_fallback=False, *, as_of=None):
         """Search current older turns plus scope-compatible other conversations."""
         from .recall import fts_query, relevance, archive_access
         if not terms and not recent_fallback:
@@ -302,6 +304,9 @@ class Store:
         where,params=archive_access(chat,before_id)
         if where=="0":
             return []
+        if as_of is not None:
+            where += " AND m.created<=?"
+            params.append(as_of)
         mode=chat.get("memory_mode","shared")
         has_cross_chat=mode=="shared" or (mode in ("personal","mixed") and chat.get("persona_profile_id") is not None)
         fields = "m.id,m.chat_id,m.role,m.content,m.created,m.persona_name"
@@ -431,14 +436,15 @@ class Store:
             filenames = {r["id"]:r["filename"] for r in db.execute("SELECT id,filename FROM attachments WHERE chat_id=?",(chat_id,))}
             ordered = []
             for message in db.execute(
-                "SELECT id,role,content,attachments,persona_name,document_sources,summary_sources,recall_links,memory_conflicts FROM messages WHERE chat_id=? ORDER BY id",
+                "SELECT id,role,content,attachments,persona_name,document_sources,summary_sources,recall_links,memory_conflicts,episode_sources FROM messages WHERE chat_id=? ORDER BY id",
                 (chat_id,),
             ):
                 item = {**dict(message), "attachments": json.loads(message["attachments"] or "[]"),
                         "document_sources":json.loads(message["document_sources"] or "[]"),
                         "summary_sources":json.loads(message["summary_sources"] or "[]"),
                         "recall_links":json.loads(message["recall_links"] or "[]"),
-                        "memory_conflicts":json.loads(message["memory_conflicts"] or "[]")}
+                        "memory_conflicts":json.loads(message["memory_conflicts"] or "[]"),
+                        "episode_sources":json.loads(message["episode_sources"] or "[]")}
                 item["attachment_names"] = [filenames[aid] for aid in item["attachments"] if type(aid) is int and aid in filenames]
                 ordered.append((message["id"], 0, item))
             for event in db.execute(
@@ -633,7 +639,7 @@ class Store:
                 raise KeyError("Документ не найден")
             index_attachment(db,document_id)
 
-    def append(self, chat_id, role, content, attachments=None, document_sources=None, summary_sources=None, recall_links=None, memory_conflicts=None):
+    def append(self, chat_id, role, content, attachments=None, document_sources=None, summary_sources=None, recall_links=None, memory_conflicts=None, episode_sources=None):
         now = time.time()
         with self.connect() as db:
             row = db.execute("SELECT * FROM chats WHERE id=?", (chat_id,)).fetchone()
@@ -653,11 +659,12 @@ class Store:
                 if incompatible:
                     scope = -1
             cursor = db.execute(
-                "INSERT INTO messages(chat_id,role,content,created,attachments,persona_name,recall_scope,document_sources,summary_sources,recall_links,memory_conflicts) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO messages(chat_id,role,content,created,attachments,persona_name,recall_scope,document_sources,summary_sources,recall_links,memory_conflicts,episode_sources) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                 (chat_id,role,content,now,json.dumps(attachments or []),persona_name,scope,json.dumps((document_sources or [])[:6],ensure_ascii=False),
                  json.dumps((summary_sources or [])[:12],ensure_ascii=False),
                  json.dumps((recall_links or [])[:2],ensure_ascii=False),
-                 json.dumps((memory_conflicts or [])[:3],ensure_ascii=False)),
+                 json.dumps((memory_conflicts or [])[:3],ensure_ascii=False),
+                 json.dumps((episode_sources or [])[:EPISODE_LIMIT],ensure_ascii=False)),
             )
             message_id = cursor.lastrowid
             if role == "user":

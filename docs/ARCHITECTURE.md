@@ -266,6 +266,40 @@ Real multilingual/model answer quality still needs evaluation. This
 heuristic does not generally resolve aliases, arbitrary pronouns or names
 written differently.
 
+## Event chronology and decision–result candidates
+
+Explicit chronology, outcome and continuation questions can trigger an additional
+CPU-only episode retrieval block before associative and summary expansions.
+The ordinary archive still handles general questions. The episode query removes
+generic intent words, reuses lexical retrieval (including the Unicode fallback),
+then examines at most four verified topical seeds and eight preceding/following
+eligible messages per seed. With no topic, continuation in a new chat inspects
+only the latest accessible source chat; in an existing chat it stays in that chat.
+Source messages are rechecked with the same project, immutable recall scope and
+recent-window cutoff as ordinary archive retrieval; disabled memory skips this
+block. An explicit supported historical date restricts episode seeds and neighbors.
+
+Simple multilingual text patterns label reported decisions, actions, failures
+and outcomes, skipping obvious questions and conditional statements. The
+classification is provisional, takes at most one label per message and examines
+a bounded 6,000-character prefix. A preceding decision in the same source chat,
+scope and small source window can be associated with an outcome or failure;
+untagged outcomes in a topical query must be particularly close to a matching
+decision. Different chats are never directly linked by this heuristic. These
+are candidates for chronology, not verified event dates, causes or facts.
+
+The block uses at most five dated, attributed excerpts and up to 1,050 characters
+including its header, taken from the existing episodic recall budget, not an
+additional allocation. When there are raw matches, the block preserves 1,800
+characters for ordinary recall whenever the allowance permits. Only references
+actually included in the prompt are persisted on the response; a candidate link
+is recorded only if the corresponding decision was also included. The local
+interface links to original messages; backup/restore preserves the metadata and
+legacy databases get an empty default. Source deletion removes subsequent recall
+but does not rewrite preceding generated answers. No extra inference model or
+embedding pass is required. Semantic outcome linking and real-model answer
+quality still require separate validation.
+
 ## Hierarchical conversation memory
 
 A durable per-chat queue processes complete blocks of 16 original messages.
