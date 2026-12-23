@@ -261,7 +261,11 @@ function message(role,content,personaName=null){
 }
 function scrollDown(){ $("conversation").scrollTop=$("conversation").scrollHeight; }
 function routeLabel(route){
-  const name=({fast:"Быстрый ответ",memory:"Поиск в памяти",review:"Углублённая проверка",tool:"Локальный инструмент",calculate:"Точный расчёт",reasoning:"Символьное решение",unavailable:"Нет актуального источника",agent:"Агент"})[route?.kind]||"";
+  const name=({fast:"Быстрый ответ",memory:"Поиск в памяти",review:"Углублённая проверка",tool:"Локальный инструмент",calculate:"Точный расчёт",reasoning:"Символьное решение",formalize:"Формализация задачи",unavailable:"Нет актуального источника",agent:"Агент"})[route?.kind]||"";
+  if(route?.kind==="formalize"){
+    if(route.plan_status==="fallback")return "План отклонён · обычный ответ";
+    if(route.plan_status==="calculated")return "Расчёт по плану модели";
+  }
   return name+(route?.tool_status==="error"?" · ошибка инструмента":"");
 }
 function reviewLabel(review){
@@ -270,16 +274,16 @@ function reviewLabel(review){
 const groundingKinds={user:"Сообщено пользователем",assistant:"Архив ответа ИИ · не подтверждён",archive:"Архивная цитата · не подтверждена",fact:"Сохранённая запись",historical:"Историческая версия",retired:"Отменённая запись",document:"Фрагмент документа",attachment:"Переданные вложения",relationship:"Связь · не доказательство",task:"Состояние задачи",tool:"Вызов инструмента",tool_error:"Ошибка инструмента"};
 const groundingActions={tests:"Запуск тестов",web:"Проверка интернета",git:"Публикация в репозитории",system:"Проверка компьютера",file_read:"Чтение файла",file_write:"Запись файла"};
 function groundingLabel(value){
-  return ({warning:"Есть неподтверждённые ссылки или действия",references_present:"Источники ответа",uncited:"Ответ не сослался на доступные источники",no_sources:"Источников нет",incomplete:"Проверка ссылок не завершена",deterministic:"Локальный результат",source_unavailable:"Нет актуального источника"})[value?.status]||"";
+  return ({warning:"Есть неподтверждённые ссылки или действия",references_present:"Источники ответа",uncited:"Ответ не сослался на доступные источники",no_sources:"Источников нет",incomplete:"Проверка ссылок не завершена",deterministic:"Локальный результат",conditional_result:"Арифметика проверена · интерпретация не подтверждена",formalization_unverified:"Автоматический расчёт не подтверждён",source_unavailable:"Нет актуального источника"})[value?.status]||"";
 }
 function appendGrounding(parent,value){
   if(!groundingLabel(value))return;
   const detail=document.createElement("details");detail.className="grounding-details";
-  detail.open=value.status==="warning"||value.status==="uncited"||value.status==="no_sources";
+  detail.open=["warning","uncited","no_sources","conditional_result","formalization_unverified"].includes(value.status);
   const title=document.createElement("summary");title.textContent=groundingLabel(value)+(value.sources?.length?" · "+value.sources.length:"");
   detail.append(title);
   const note=document.createElement("p");note.className="memory-help";
-  note.textContent="Метки указывают на реально переданные фрагменты, но не гарантируют истинность вывода.";
+  note.textContent=value.status==="conditional_result"?"Исходные числа и операции проверены вычислителем. Выбор операций сделан моделью и может не соответствовать задаче.":value.status==="formalization_unverified"?"План вычислений не прошёл проверку; показан обычный ответ модели без автоматического подтверждения.":"Метки указывают на реально переданные фрагменты, но не гарантируют истинность вывода.";
   detail.append(note);
   if(value.invalid?.length){
     const p=document.createElement("p");p.className="memory-help";p.textContent="Невыданные метки: "+value.invalid.join(", ");detail.append(p);

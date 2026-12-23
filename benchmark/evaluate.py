@@ -14,6 +14,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 from urllib.request import Request, build_opener, ProxyHandler
 
@@ -24,7 +25,7 @@ if __package__:
 else:  # unittest discovery uses benchmark/ as a top-level module directory
     from live_memory import build_cases
 
-VERSION = "1.1"
+VERSION = "1.2"
 SYSTEM = "Отвечай точно, соблюдай требуемый формат. Не выдумывай факты и действия."
 # No expected answer is included in messages to the model. Code items evaluate
 # output prediction, not code execution. All scenarios are fictional.
@@ -45,6 +46,16 @@ CORE = (
     ("reason_review", "logic", "Подумай тщательно. В очереди пять человек: Лена перед Максом; Дима после Оли; Оля перед Леной; Макс перед Димой; Ира после Димы. Кто в середине? Ответь только именем в именительном падеже.", "МАКС"),
     ("unicode", "instruction", "Верни ровно эту строку без кавычек, сохрани регистр, букву ё и символ тире: Ёж — HX-42", "Ёж — HX-42"),
 )
+# Separate held-out-style regression group for numeric formalization; core
+# fingerprints and scores remain comparable with the previous reports.
+PLANS = (
+    ("plan_discount","plan_math","Сколько всего стоят 12 деталей по 75 рублей, если скидка 10%? Ответь только числом.","810"),
+    ("plan_average","plan_math","Сколько в среднем деталей в четырёх коробках: 19, 21, 17 и 23? Ответь только числом.","20"),
+    ("plan_double_change","plan_math","Рассчитай итог: 480 увеличили на 15%, затем уменьшили на 25%. Ответь только числом.","414"),
+    ("plan_ratio","plan_math","Рассчитай процент выполнения плана: из 160 запланированных изделий изготовлено 128. Ответь только числом.","80"),
+    ("plan_division","plan_math","Рассчитай длину одного из 8 одинаковых отрезков общей длиной 18 м. Ответь только числом.","2.25"),
+    ("plan_inventory","plan_math","Сколько всего деталей теперь: из 20 комплектов по 3 детали убрали 7 деталей и добавили 2? Ответь только числом.","55"),
+)
 MEMORY_EXPECTED = ("link", "current", "isolation", "deep_summary", "resume")
 CITATION = re.compile(r"\[E\d+\]")
 
@@ -60,12 +71,17 @@ def same_json(a, b):
     return a == b
 
 
-def check_answer(answer, expected, grounding=None, strict_case=False):
+def check_answer(answer, expected, grounding=None, strict_case=False, numeric=False):
     """Only remove citation labels verified by the server, not arbitrary junk."""
     grounding = grounding or {}
     refs = {s["id"] for s in grounding.get("sources", [])}
     cleaned = CITATION.sub(lambda m: "" if m[0][1:-1] in refs else m[0], answer).strip()
-    if isinstance(expected, dict):
+    if numeric:
+        try:
+            equal = bool(re.fullmatch(r"[+-]?\d+(?:[.,]\d+|/\d+)?", cleaned)) and Fraction(cleaned.replace(",", ".")) == Fraction(expected)
+        except (ValueError,ZeroDivisionError):
+            equal = False
+    elif isinstance(expected, dict):
         try:
             def unique_object(pairs):
                 result = {}
@@ -176,6 +192,8 @@ def measure(provider, model, prompt, send=None):
             "loaded_vram_mib": round(loaded["size_vram"]/2**20, 1) if loaded.get("size_vram") is not None else None,
             "truncated": any(c["done_reason"] == "length" for c in calls),
             "route": (done.get("route") or {}).get("kind", "chat") if send else "direct",
+            "plan_status": (done.get("route") or {}).get("plan_status"),
+            "plan_error": (done.get("route") or {}).get("plan_error"),
             "review": (done.get("review") or {}).get("status"),
             "grounding": done.get("grounding") or {}, "done": done}
 
@@ -201,7 +219,7 @@ def run_case(provider, model, name, category, prompt, expected, mode, send=None,
     try:
         row.update(measure(provider, model, prompt, send))
         done = row.pop("done")
-        exact, evidence_ok = check_answer(row["answer"], expected, row["grounding"], name == "unicode")
+        exact, evidence_ok = check_answer(row["answer"], expected, row["grounding"], name == "unicode", numeric=category=="plan_math")
         checks = checks or {}
         link_ok = not checks.get("linked_id") or any(s["message_id"] == checks["linked_id"]
                                                     for s in done.get("recall_links", []))
@@ -225,8 +243,9 @@ def run_app(provider, model, categories, history_messages, route_mode, grounding
             # Disable asynchronous AI work so only measured requests count.
             for background in (server.curator, server.knowledge, server.semantic, server.summaries):
                 background.close()
-            if "core" in categories:
-                for name, category, prompt, expected in CORE:
+            if "core" in categories or "plans" in categories:
+                selected_cases = (CORE if "core" in categories else ()) + (PLANS if "plans" in categories else ())
+                for name, category, prompt, expected in selected_cases:
                     # Per-case project isolation prevents earlier test answers
                     # from leaking the expected value into subsequent tasks.
                     project = server.store.save_project("eval-" + name)["id"]
@@ -248,7 +267,7 @@ def summarize(rows):
     for model, mode in dict.fromkeys((r["model"], r["mode"]) for r in rows):
         entries = [r for r in rows if (r["model"], r["mode"]) == (model, mode)]
         for category in ("all", "core", *dict.fromkeys(r["category"] for r in entries)):
-            part = [r for r in entries if category == "all" or (category == "core" and r["category"] != "memory")
+            part = [r for r in entries if category == "all" or (category == "core" and r["category"] not in {"memory","plan_math"})
                     or r["category"] == category]
             if not part:
                 continue
@@ -264,6 +283,9 @@ def summarize(rows):
                            "median_warm_inference_wall_s": median("wall_s", [r for r in complete if r.get("model_calls") and all(c.get("load_ns") is not None for c in r["calls"]) and
                                sum((c.get("load_ns") or 0) for c in r["calls"]) < 1e9]),
                            "model_calls": sum(r.get("model_calls", 0) for r in part),
+                           "plans_calculated": sum(r.get("plan_status")=="calculated" for r in part),
+                           "plans_correct": sum(r.get("plan_status")=="calculated" and r["pass"] for r in part),
+                           "plans_fallback": sum(r.get("plan_status")=="fallback" for r in part),
                            "loaded_vram_mib_max_observed": max((r["loaded_vram_mib"] for r in complete
                                                                if r.get("loaded_vram_mib") is not None), default=None)})
     return groups
@@ -282,7 +304,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--models", nargs="+", required=True)
     parser.add_argument("--mode", choices=("direct", "eidrum", "both"), default="both")
-    parser.add_argument("--suite", choices=("core", "memory", "all"), default="all")
+    parser.add_argument("--suite", choices=("core", "memory", "plans", "all"), default="all")
     parser.add_argument("--context", type=int, default=4096)
     parser.add_argument("--max-tokens", type=int, default=384)
     parser.add_argument("--seed", type=int, default=42)
@@ -305,14 +327,16 @@ def main(argv=None):
     preloaded = {x.get("name") or x.get("model") for x in provider.loaded()}
     if preloaded and (len(models) != 1 or preloaded != {models[0]}):
         parser.error("Ollama already has another model loaded; wait for idle before comparison")
-    categories = ("core", "memory") if args.suite == "all" else (args.suite,)
+    categories = ("core", "memory", "plans") if args.suite == "all" else (args.suite,)
     meta = {"suite_version": VERSION, "core_fingerprint": hashlib.sha256(json.dumps(CORE, ensure_ascii=False).encode()).hexdigest(),
+            "plans_fingerprint": hashlib.sha256(json.dumps(PLANS, ensure_ascii=False).encode()).hexdigest(),
             "suite": args.suite, "mode": args.mode, "route": args.route, "grounding": args.grounding,
             "history_messages": args.history_messages, "options": provider.options, "system": SYSTEM,
             "started_utc": datetime.now(timezone.utc).isoformat(), "platform": platform.platform(),
             "ollama_version": provider.identity(), "models": {m: {"digest": tags[m].get("digest"),
                 "details": tags[m].get("details"), "size": tags[m].get("size")} for m in models},
-            "expected_rows": len(models)*(len(CORE)*int("core" in categories)*(2 if args.mode=="both" else 1)
+            "expected_rows": len(models)*((len(CORE)*int("core" in categories)+len(PLANS)*int("plans" in categories))
+                                            *(2 if args.mode=="both" else 1)
                                             +len(MEMORY_EXPECTED)*int("memory" in categories and args.mode!="direct"))}
     rows = []
     save_report(args.output, meta, rows)
@@ -323,9 +347,10 @@ def main(argv=None):
                 rows.append(row)
                 save_report(args.output, meta, rows)
                 print(json.dumps({k: row.get(k) for k in ("model", "mode", "case", "pass", "answer", "wall_s",
-                                                         "tokens_per_s", "route", "error")}, ensure_ascii=True), flush=True)
-            if args.mode in ("direct", "both") and "core" in categories:
-                for name, category, prompt, expected in CORE:
+                                                         "tokens_per_s", "route", "plan_status", "plan_error", "error")}, ensure_ascii=True), flush=True)
+            if args.mode in ("direct", "both"):
+                selected_cases = (CORE if "core" in categories else ()) + (PLANS if "plans" in categories else ())
+                for name, category, prompt, expected in selected_cases:
                     record(run_case(provider, model, name, category, prompt, expected, "direct"))
             if args.mode in ("eidrum", "both"):
                 for row in run_app(provider, model, categories, args.history_messages, args.route, args.grounding):

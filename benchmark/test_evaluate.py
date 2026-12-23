@@ -35,8 +35,12 @@ class Handler(BaseHTTPRequestHandler):
         if not payload.get("stream"):
             self.send('{"done":true}')
             return
+        content = "НЕТ"
+        if payload["messages"][0]["content"].startswith("EIDRUM: формализация"):
+            content = json.dumps({"status":"solve","steps":[{"op":"mul","args":["N1","N2"]},
+                                 {"op":"percent_decrease","args":["S1","N3"]}]})
         frames = [
-            {"message": {"content": "НЕТ"}, "done": False},
+            {"message": {"content": content}, "done": False},
             {"message": {}, "done": True, "eval_count": 3, "prompt_eval_count": 10,
              "eval_duration": 1_000_000_000, "load_duration": 0, "done_reason": "stop"},
         ]
@@ -102,6 +106,24 @@ class EvaluationTests(unittest.TestCase):
         self.assertTrue(all(row["route"] in {"reasoning","calculate"} for row in rows))
         self.assertEqual(self.server.payloads,[])
         self.assertEqual(evaluate.summarize(rows)[0]["passed"],6)
+
+    def test_formalization_suite_counts_plan_and_core_separately(self):
+        provider=evaluate.EvaluationProvider()
+        with patch.object(evaluate,"PLANS",(evaluate.PLANS[0],)):
+            rows=list(evaluate.run_app(provider,"mock:8b",("plans",),64,"auto","auto"))
+        self.assertEqual(len(rows),1)
+        self.assertTrue(rows[0]["pass"],rows)
+        self.assertEqual(rows[0]["route"],"formalize")
+        self.assertEqual(rows[0]["plan_status"],"calculated")
+        self.assertEqual(rows[0]["model_calls"],1)
+        self.assertEqual(rows[0]["grounding"]["status"],"conditional_result")
+        groups=evaluate.summarize(rows)
+        self.assertEqual({g["category"] for g in groups},{"all","plan_math"})
+        self.assertEqual(groups[0]["plans_calculated"],1)
+        self.assertEqual(groups[0]["plans_correct"],1)
+        self.assertEqual(evaluate.check_answer("2,25","2.25",numeric=True),(True,True))
+        self.assertEqual(evaluate.check_answer("9/4","2.25",numeric=True),(True,True))
+        self.assertEqual(evaluate.check_answer("примерно 2.25","2.25",numeric=True),(False,True))
 
     def test_errors_and_memory_checks_count_as_failures(self):
         provider = evaluate.EvaluationProvider()

@@ -81,7 +81,7 @@ Close the previous application before updating or renaming its folder. Keep the 
 
 Run `python -m benchmark.evaluate --models MODEL1 MODEL2` from the repository
 root with installed Ollama models. The runner compares 15 deterministic core
-questions directly and through EIDRUM plus five isolated memory scenarios,
+questions directly and through EIDRUM, six arithmetic-plan cases and five isolated memory scenarios,
 records model digests, latency, throughput, provenance and failures, and supports
 routing/grounding ablations. See [benchmark documentation](benchmark/README.md).
 It does not read personal history, download models or execute generated code.
@@ -128,6 +128,26 @@ and unsupported code instead of silently inventing an interpretation.
 Explicit recall, attachments, manual routing and agent mode retain their
 normal paths. This is a narrow verified solver, not a general natural-language
 mathematical proof engine; other problems still depend on the language model.
+
+## Model-assisted arithmetic plans
+
+For self-contained quantitative questions beyond the closed solver, automatic
+routing can ask the existing chat model for a small JSON arithmetic plan.
+EIDRUM extracts and numbers literal values from the user's current text;
+the model can only select those references and previous step results in an
+allowlisted expression DAG. A validated plan is evaluated with exact
+rational arithmetic. No model-supplied constants, arbitrary Python,
+general agent tools, external fact lookups or dedicated unit conversion operators are provided.
+Invalid, incomplete, ungrounded or unsupported plans trigger one ordinary
+model response with a visible fallback status. Ordinary chat, memory,
+attachments, explicit review and manual/agent mode keep their existing paths.
+
+The numeric output is conditional: arithmetic and source references are
+checked, but the model's interpretation of the problem is not independently
+verified. Results include the source literals, each operation, intermediate
+values and the final number. A concise answer still carries the conditional
+status in the UI. See the six-case `--suite plans` benchmark for separate
+measurements of correct answers, accepted plans and fallbacks.
 
 ## Adaptive chat routing
 

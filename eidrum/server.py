@@ -39,6 +39,7 @@ from .episodes import EPISODE_CHARS, episode_intent, episode_terms, recall_episo
 from .continuation import TASK_CHARS, task_checkpoints, task_reference
 from .review import migrate_review_schema, reviewed_stream
 from .routing import AUTO_TOOL_NAMES, choose_route, context_limits, migrate_routing_schema
+from .formalization import PlanError, model_plan, render_answer as render_plan_answer, ONLY_NUMBER
 from .grounding import (EvidenceLedger, CitationFilter, INSTRUCTION as GROUNDING_INSTRUCTION,
                         wants_grounding, migrate_grounding_schema)
 from .conflicts import migrate_conflict_schema, revision_watch, correction_candidate, conflict_lines, CONFLICT_CHARS
@@ -1880,6 +1881,51 @@ class Handler(BaseHTTPRequestHandler):
                                                         chat_id=chat_id,message_id=user_message_id) if current_images else ""))
             if route.reason != "ordinary_chat":
                 emit({"type": "route", "route": routing_result})
+            if route.kind == "formalize":
+                # One model call with only the current self-contained question
+                # and server-issued numeric literals. No archive, role persona,
+                # tool definition or model-generated code reaches the planner.
+                release_comfyui_memory()
+                routing_result["planner_attempts"] = 1
+                try:
+                    calculation, _ = model_plan(self.server.provider, model, prompt, route.arguments["sources"])
+                except PlanError as exc:
+                    # Only the controlled error code/message enters fallback
+                    # context, never malformed or instruction-like model text.
+                    rejected = {"error": str(exc), "code": exc.code, "status": "fallback"}
+                    routing_result.update(tool="calculate_plan", tool_status="error",
+                                          plan_status="fallback", plan_error=exc.code)
+                    emit({"type": "tool", "name": "calculate_plan",
+                          "arguments": {"source_count": len(route.arguments["sources"])}, "result": rejected})
+                    emit({"type": "route", "route": routing_result})
+                    messages[0]["content"] += (
+                        "\n\nАвтоматический арифметический план не прошёл проверку или не был построен. "
+                        "Ответь обычным способом на исходный вопрос; не выдавай непроверенные вычисления за проверенные. "
+                        "Если не хватает данных, скажи об этом."
+                    )
+                    messages[-1]["content"] += "\n\n[Результат calculate_plan]\n"+json.dumps(rejected,ensure_ascii=False)
+                else:
+                    # Fallback retrieval may have prepared source markers, but
+                    # none of those fragments were sent to the formalizer.
+                    # Start a clean ledger for the evidence actually used.
+                    ledger = EvidenceLedger(grounding_mode, False)
+                    ledger.tag("user",prompt,"Текущее сообщение пользователя",chat_id=chat_id,message_id=user_message_id)
+                    routing_result.update(tool="calculate_plan", tool_status="ok", plan_status="calculated")
+                    emit({"type": "tool", "name": "calculate_plan",
+                          "arguments": {"source_count":len(route.arguments["sources"])}, "result":calculation})
+                    answer = render_plan_answer(prompt, calculation)
+                    chunks.append(answer)
+                    emit({"type": "delta", "text": answer})
+                    # A numerically exact result is CONDITIONAL on the
+                    # model-proposed interpretation, not a fully proven answer.
+                    grounding_result = ledger.result(answer, conditional=True)
+                    done = {"type":"done", "tokens_per_second":None, "route":routing_result,
+                            "grounding":grounding_result}
+                    emit(done)
+                    # Retrieval was prepared for possible fallback but never
+                    # sent to the formalizer or used for the successful answer.
+                    document_sources,summary_sources,recall_links,episode_refs,memory_conflicts = [],[],[],[],[]
+                    return
             if route.kind == "tool":
                 result = preflight()
                 if "error" in result:
@@ -1965,7 +2011,8 @@ class Handler(BaseHTTPRequestHandler):
                 messages[0]["content"] += GROUNDING_INSTRUCTION
             recorded_calls = 0
             citation_filter = CitationFilter(ledger)
-            release_comfyui_memory()
+            if route.kind != "formalize":
+                release_comfyui_memory()
             tool_rounds = 0
             should_review = route.review
             if should_review and agent_mode:
@@ -2027,7 +2074,12 @@ class Handler(BaseHTTPRequestHandler):
                         done["route"] = routing_result
                     if review_result:
                         done["review"] = review_result
-                    grounding_result = ledger.result("".join(chunks))
+                    plan_fallback = routing_result.get("plan_status") == "fallback"
+                    if plan_fallback and not ONLY_NUMBER.search(prompt):
+                        notice = "\n\nПроверка EIDRUM: автоматическая формализация не подтверждена; это обычный ответ модели."
+                        chunks.append(notice)
+                        emit({"type":"delta","text":notice})
+                    grounding_result = ledger.result("".join(chunks), plan_fallback=plan_fallback)
                     if grounding_result:
                         done["grounding"] = grounding_result
                         # Ensure copying plain answer text cannot silently drop

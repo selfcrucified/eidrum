@@ -9,6 +9,7 @@ import re
 
 from .review import wants_review
 from .reasoning import solve_prompt
+from .formalization import candidate as formalization_candidate
 
 FAST = re.compile(r"(?:привет(?:ик)?|здравствуй(?:те)?|доброе утро|добрый (?:день|вечер)|спасибо(?: большое)?|благодарю|hey|hello|hi|thanks|thank you)[!. ]*", re.I)
 MEMORY = re.compile(r"\b(?:помнишь|вспомни|из (?:прошлых|старых|предыдущих) (?:чатов|диалогов)|"
@@ -92,6 +93,13 @@ def choose_route(prompt, mode="auto", review_mode="auto", *, agent=False, attach
             return Route("tool", "explicit_read", review, memory, tool, args)
         if not review and FAST.fullmatch(text):
             return Route("fast", "social_turn", False, "skip")
+        # Explicit review keeps the existing review pipeline. The one-pass
+        # formalizer is for quantitative questions not solved by closed rules.
+        if not review:
+            sources = formalization_candidate(text)
+            if sources is not None:
+                return Route("formalize", "numeric_plan", False, "standard",
+                             "calculate_plan", {"sources": sources})
     if focus:
         return Route("memory", "historical_context", review, memory)
     if review:

@@ -209,7 +209,8 @@ class EvidenceLedger:
                 " — в текущем ходе нет соответствующего успешного вызова. "
                 "Не считай эти действия подтверждёнными.")
 
-    def result(self, answer, *, complete=True, deterministic=False, unavailable=False):
+    def result(self, answer, *, complete=True, deterministic=False, unavailable=False,
+               conditional=False, plan_fallback=False):
         warnings = self.action_warnings(answer) if self.mode != "off" else []
         unknown_urls = []
         if self.active:
@@ -217,7 +218,7 @@ class EvidenceLedger:
                 url = url.rstrip(".,;:!?")[:300]
                 if url not in self.urls and url not in unknown_urls and len(unknown_urls) < 8:
                     unknown_urls.append(url[:300])
-        if not (self.active or warnings or deterministic or unavailable):
+        if not (self.active or warnings or deterministic or unavailable or conditional or plan_fallback):
             return {}
         if unavailable:
             status = "source_unavailable"
@@ -225,6 +226,10 @@ class EvidenceLedger:
             status = "incomplete"
         elif self.invalid or warnings or unknown_urls:
             status = "warning"
+        elif conditional:
+            status = "conditional_result"
+        elif plan_fallback:
+            status = "formalization_unverified"
         elif deterministic:
             status = "deterministic"
         elif self.used:
@@ -234,7 +239,7 @@ class EvidenceLedger:
         else:
             status = "available"
         selected = [s for s in self.sources if s["id"] in self.used or
-                    (deterministic and s["kind"] in {"tool", "tool_error"})]
+                    ((deterministic or conditional or plan_fallback) and s["kind"] in {"tool", "tool_error"})]
         return {"status": status, "available_count": len(self.sources), "sources": selected,
                 "invalid": list(self.invalid), "action_warnings": warnings,
                 "unverified_links": unknown_urls, "executed_tools": self.tools[:TOTAL_LIMIT]}

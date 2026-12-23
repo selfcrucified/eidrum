@@ -117,6 +117,44 @@ data can report that directly without guessing. The resulting evidence
 establishes how the calculation was derived under the stated assumptions,
 not that the input describes the real world accurately.
 
+## Model-assisted arithmetic formalization
+
+`eidrum/formalization.py` extends the closed solver without teaching the model
+new weights. The automatic router selects `formalize` only for narrowly
+recognized quantitative intent with 2–12 unambiguous numeric occurrences in
+a bounded current-user prompt; exact closed tasks take priority. It rejects
+date/range/grouped-number ambiguity, code/quoted text, explicit retrieval
+and attachment requests, and leaves explicit review, manual and agent modes
+unchanged.
+
+A single ordinary generation uses a dedicated system instruction and an
+annotated current prompt, never persona instructions, archived chats,
+documents, or a tool schema. The model emits strict JSON: either
+`{"status":"unsupported"}` or `{"status":"solve","steps":[{"op":"mul","args":["N1","N2"]}]}`.
+The server re-extracts numeric source slots from the original question,
+rejects duplicate JSON keys, unknown fields/operators, unknown or future
+references, arbitrary literals, invalid arity, tool calls, excessive output
+or incomplete streams. At most 12 operations are evaluated as bounded exact
+fractions. Supported operations are basic arithmetic, sums/means/min/max,
+relative percentage operations and sign/absolute value. All source
+occurrences and all proposed steps must be dependencies of the last result.
+The planner cannot run general tools or arbitrary code. It may decline when
+unit conversion, missing facts, rounding or explanation is required.
+
+Success emits one stored `calculate_plan` event (source spans, values,
+operations and intermediate results) and a server-rendered numeric answer;
+the `conditional_result` grounding status explicitly distinguishes checked
+arithmetic from an unverified semantic interpretation. No extra response
+generation or self-review pass is forced. Context assembled for potential
+fallback is not sent to the planner, and unused recall references are not
+stored as success evidence. Failure emits a controlled diagnostic event,
+does not expose raw planner text, and falls back once to the normal chat
+stream with `formalization_unverified` status. This route uses the ordinary
+GPU lock for its one model pass; the arithmetic itself runs on CPU. The
+plain-text fallback notice is omitted only for an explicitly numeric-only
+format; UI status is still present. Scope and calculation validity are not
+a proof of the user's intended equation or of real-world source facts.
+
 ## Chat self-review
 
 `eidrum/review.py` implements a bounded review pipeline separate from the task
