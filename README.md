@@ -131,10 +131,12 @@ mathematical proof engine; other problems still depend on the language model.
 
 ## Model-assisted arithmetic plans
 
-For self-contained quantitative questions beyond the closed solver, automatic
-routing can ask the existing chat model for a small JSON arithmetic plan.
-EIDRUM extracts and numbers literal values from the user's current text;
-the model can only select those references and previous step results in an
+For self-contained quantitative questions beyond the closed solver, the explicit
+experimental **План (эксп.)** mode can ask the existing chat model for a
+small JSON arithmetic plan; default Auto leaves this step off. EIDRUM extracts
+and numbers literal values from the user's current text. Ollama constrains
+the plan output to a JSON schema; the model selects references and previous
+step results in an
 allowlisted expression DAG. A validated plan is evaluated with exact
 rational arithmetic. No model-supplied constants, arbitrary Python,
 general agent tools, external fact lookups or dedicated unit conversion operators are provided.

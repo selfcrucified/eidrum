@@ -8,6 +8,9 @@ class ModelProvider:
         raise NotImplementedError
     def stream(self, model, messages):
         raise NotImplementedError
+    def stream_structured(self, model, messages, schema):
+        # Legacy local provider: the application still validates the result.
+        return self.stream(model, messages)
     def embedding_models(self):
         return []
     def embedding_identity(self, model):
@@ -62,11 +65,18 @@ class OllamaProvider(ModelProvider):
     def local_candidate(item):
         name=item.get("name","").lower()
         return not (name.endswith(":cloud") or "-cloud" in name or item.get("remote_model") or item.get("remote_host"))
-    def stream(self, model, messages, tools=None):
+    def stream_structured(self, model, messages, schema):
+        # Constrain only this dedicated planning pass; ordinary chat options
+        # and tool calling remain unchanged.
+        return self.stream(model, messages, response_schema=schema)
+    def stream(self, model, messages, tools=None, response_schema=None):
         payload = {"model": model, "messages": messages, "stream": True, "think": False,
                    "keep_alive": self.keep_alive}
         if tools:
             payload["tools"] = tools
+        if response_schema is not None:
+            payload["format"] = response_schema
+            payload["options"] = {"temperature": 0, "num_predict": 512}
         with self._open("/api/chat", payload) as response:
             for line in response:
                 chunk = json.loads(line.decode("utf-8"))

@@ -518,7 +518,7 @@ async function send(){
   try {
     const response=await fetch("/api/chats/"+current.id+"/send",{
       method:"POST",headers:{"Content-Type":"application/json","X-Eidrum-Token":token},
-      body:JSON.stringify({message:text,model,attachments:uploaded,agent:$("route-mode").value==="agent",route:$("route-mode").value==="manual"?"manual":"auto",review:$("review-mode").value,grounding:$("grounding-mode").checked?"auto":"off"}),signal:aborter.signal
+      body:JSON.stringify({message:text,model,attachments:uploaded,agent:$("route-mode").value==="agent",route:$("route-mode").value==="agent"?"auto":$("route-mode").value,review:$("review-mode").value,grounding:$("grounding-mode").checked?"auto":"off"}),signal:aborter.signal
     });
     if(!response.ok)throw new Error((await response.json()).error||"Ошибка генерации");
     const reader=response.body.getReader(), decoder=new TextDecoder();

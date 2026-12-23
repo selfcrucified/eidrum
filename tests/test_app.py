@@ -237,6 +237,14 @@ class Tests(unittest.TestCase):
             self.assertFalse(any(f.get("name")=="solve_symbolic" for f in frames))
             self.assertEqual("".join(f["text"] for f in frames if f["type"]=="delta"),"hello!")
 
+    def test_experimental_planner_is_not_invoked_by_default(self):
+        chat=self.create()
+        raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b",
+            "message":"Сколько всего стоят 12 деталей по 75 рублей, если скидка 10%?"},raw=True)
+        frames=[json.loads(line) for line in raw.splitlines()]
+        self.assertFalse(any(f.get("name")=="calculate_plan" for f in frames))
+        self.assertEqual("".join(f["text"] for f in frames if f["type"]=="delta"),"hello!")
+
     def test_formalization_one_model_call_and_conditional_provenance(self):
         from unittest.mock import patch
         class PlanProvider(FakeProvider):
@@ -256,7 +264,7 @@ class Tests(unittest.TestCase):
         self.server.store.append(chat,"user","SECRET_ARCHIVE_FIXTURE 999.")
         prompt="Сколько всего стоят 12 деталей по 75 рублей, если скидка 10%? Ответь только числом."
         with patch("eidrum.server.execute_agent_tool", side_effect=AssertionError("not a general tool")):
-            raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","message":prompt},raw=True)
+            raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","message":prompt,"route":"plan"},raw=True)
         frames=[json.loads(line) for line in raw.splitlines()]
         self.assertEqual(len(provider.requests),1)
         self.assertTrue(provider.assertion)
@@ -282,7 +290,7 @@ class Tests(unittest.TestCase):
         # certain; the status is retained, no source excerpts are persisted.
         chat=self.create()
         raw=self.call("/api/chats/"+chat+"/send","POST",
-                      {"model":"mock:8b","message":prompt,"grounding":"off"},raw=True)
+                      {"model":"mock:8b","message":prompt,"grounding":"off","route":"plan"},raw=True)
         done=json.loads(raw.splitlines()[-1])
         self.assertEqual(done["grounding"]["status"],"conditional_result")
         self.assertEqual(done["grounding"]["sources"],[])
@@ -307,7 +315,7 @@ class Tests(unittest.TestCase):
             self.server.provider=provider
             chat=self.create()
             with patch("eidrum.server.execute_agent_tool",side_effect=AssertionError("no permissions")):
-                raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b",
+                raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","route":"plan",
                     "message":"Сколько всего стоят 12 деталей по 75 рублей, если скидка 10%?"},raw=True)
             frames=[json.loads(line) for line in raw.splitlines()]
             self.assertEqual(len(provider.requests),2)

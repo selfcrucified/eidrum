@@ -31,7 +31,25 @@ class ProviderRuntimeTests(unittest.TestCase):
         chunks = list(provider.stream("local:8b", [{"role": "user", "content": "hi"}]))
         self.assertEqual(captured["payload"]["keep_alive"], "12m")
         self.assertFalse(captured["payload"]["think"])
+        self.assertNotIn("format", captured["payload"])
+        self.assertNotIn("options", captured["payload"])
         self.assertEqual(chunks[-1]["message"]["content"], "ok")
+
+    def test_structured_stream_is_single_constrained_request(self):
+        provider = OllamaProvider()
+        captured = []
+        def fake_open(path, payload, timeout=300):
+            captured.append((path,payload))
+            return FakeResponse()
+        provider._open = fake_open
+        schema = {"type":"object","properties":{"answer":{"type":"number"}}}
+        list(provider.stream_structured("local:8b", [{"role":"user","content":"hi"}], schema))
+        self.assertEqual(len(captured),1)
+        self.assertEqual(captured[0][0],"/api/chat")
+        payload=captured[0][1]
+        self.assertEqual(payload["format"],schema)
+        self.assertEqual(payload["options"],{"temperature":0,"num_predict":512})
+        self.assertNotIn("tools",payload)
 
 
 if __name__ == "__main__":

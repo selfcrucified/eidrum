@@ -120,17 +120,17 @@ not that the input describes the real world accurately.
 ## Model-assisted arithmetic formalization
 
 `eidrum/formalization.py` extends the closed solver without teaching the model
-new weights. The automatic router selects `formalize` only for narrowly
+new weights. The explicit experimental `plan` routing mode selects `formalize` only for narrowly
 recognized quantitative intent with 2–12 unambiguous numeric occurrences in
 a bounded current-user prompt; exact closed tasks take priority. It rejects
 date/range/grouped-number ambiguity, code/quoted text, explicit retrieval
 and attachment requests, and leaves explicit review, manual and agent modes
-unchanged.
+unchanged. Default Auto does not invoke model-assisted plans.
 
-A single ordinary generation uses a dedicated system instruction and an
+A single constrained Ollama generation uses a JSON schema and a dedicated system instruction and an
 annotated current prompt, never persona instructions, archived chats,
 documents, or a tool schema. The model emits strict JSON: either
-`{"status":"unsupported"}` or `{"status":"solve","steps":[{"op":"mul","args":["N1","N2"]}]}`.
+`{"status":"unsupported","steps":[]}` or `{"status":"solve","steps":[{"op":"mul","args":["N1","N2"]}]}`.
 The server re-extracts numeric source slots from the original question,
 rejects duplicate JSON keys, unknown fields/operators, unknown or future
 references, arbitrary literals, invalid arity, tool calls, excessive output

@@ -127,14 +127,14 @@ class EvaluationProvider(OllamaProvider):
 
     def _open(self, path, payload=None, timeout=300):
         if path == "/api/chat" and payload and payload.get("stream"):
-            payload = {**payload, "options": dict(self.options)}
+            payload = {**payload, "options": {**self.options, **(payload.get("options") or {})}}
         return super()._open(path, payload, timeout)
 
-    def stream(self, model, messages, tools=None):
+    def stream(self, model, messages, tools=None, response_schema=None):
         call = {"prompt_tokens": None, "tokens": None, "eval_ns": None, "load_ns": None,
                 "done_reason": None, "finished": False}
         self.calls.append(call)
-        for part in super().stream(model, messages, tools):
+        for part in super().stream(model, messages, tools, response_schema=response_schema):
             if part.get("done"):
                 call.update(prompt_tokens=part.get("prompt_eval_count"), tokens=part.get("eval_count"),
                             eval_ns=part.get("eval_duration"), load_ns=part.get("load_duration"),
@@ -309,7 +309,7 @@ def main(argv=None):
     parser.add_argument("--max-tokens", type=int, default=384)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--history-messages", type=int, default=1023)
-    parser.add_argument("--route", choices=("auto", "manual"), default="auto")
+    parser.add_argument("--route", choices=("auto", "manual", "plan"), default="auto")
     parser.add_argument("--grounding", choices=("auto", "on", "off"), default="auto")
     parser.add_argument("--output", type=Path, default=Path("eidrum-benchmark-" + datetime.now().strftime("%Y%m%d-%H%M%S")) / "evaluation.json")
     args = parser.parse_args(argv)

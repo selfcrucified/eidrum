@@ -110,7 +110,7 @@ class EvaluationTests(unittest.TestCase):
     def test_formalization_suite_counts_plan_and_core_separately(self):
         provider=evaluate.EvaluationProvider()
         with patch.object(evaluate,"PLANS",(evaluate.PLANS[0],)):
-            rows=list(evaluate.run_app(provider,"mock:8b",("plans",),64,"auto","auto"))
+            rows=list(evaluate.run_app(provider,"mock:8b",("plans",),64,"plan","auto"))
         self.assertEqual(len(rows),1)
         self.assertTrue(rows[0]["pass"],rows)
         self.assertEqual(rows[0]["route"],"formalize")

@@ -6,7 +6,7 @@ import unittest
 
 from eidrum.formalization import (
     MAX_PLAN_CHARS, MAX_FRAMES, PlanError, candidate, source_numbers,
-    execute_plan, model_plan, planner_messages, render_answer,
+    execute_plan, model_plan, planner_messages, render_answer, plan_schema,
 )
 from eidrum.routing import choose_route, AUTO_TOOL_NAMES
 
@@ -76,10 +76,11 @@ class FormalizationTests(unittest.TestCase):
                        "Напиши код Python для расчёта 12 и 75",
                        "Как посчитать 12 по 75 в Excel?", "Сколько всего по предыдущим данным 12 и 75?"):
             self.assertIsNone(candidate(prompt),prompt)
-        self.assertEqual(choose_route(PROMPT).kind,"formalize")
+        self.assertEqual(choose_route(PROMPT,mode="plan").kind,"formalize")
+        self.assertNotEqual(choose_route(PROMPT).kind,"formalize")
         self.assertNotIn("calculate_plan",AUTO_TOOL_NAMES)
         for kw in ({"mode":"manual"},{"agent":True},{"attachments":True},{"memory_intent":True},{"review_mode":"on"}):
-            self.assertNotEqual(choose_route(PROMPT,**kw).kind,"formalize")
+            self.assertNotEqual(choose_route(PROMPT,**{"mode":"plan",**kw}).kind,"formalize")
         self.assertEqual(choose_route("Посчитай 12*75").kind,"calculate")
         self.assertEqual(choose_route("15% от 240?").kind,"reasoning")
         self.assertEqual(choose_route("Привет!").kind,"fast")
@@ -90,6 +91,7 @@ class FormalizationTests(unittest.TestCase):
         self.assert_invalid('{"status":"solve","status":"unsupported"}',"invalid_json")
         self.assert_invalid('```json\n{}\n```',"invalid_json")
         self.assert_invalid({"status":"unsupported"},"unsupported")
+        self.assert_invalid({"status":"unsupported","steps":[]},"unsupported")
         self.assert_invalid({"status":"solve","steps":PLAN["steps"],"answer":810},"schema")
         self.assert_invalid(solve({"op":"execute","args":["N1","N2","N3"]}),"schema")
         self.assert_invalid(solve({"op":"mul","args":["N1",75]}),"schema")
@@ -125,6 +127,21 @@ class FormalizationTests(unittest.TestCase):
             p=f"Сколько всего стоят {a} товаров по {b} рублей, если скидка {c}%?"
             r=execute_plan(json.dumps(PLAN),p,source_numbers(p))
             self.assertEqual(Fraction(r["result"]),Fraction(a*b*(100-c),100))
+
+    def test_schema_binding_and_structured_provider(self):
+        class Structured(Fake):
+            def stream_structured(self,model,messages,schema):
+                self.schema=schema
+                return self.stream(model,messages)
+        model=Structured(frames(PLAN))
+        result,_=model_plan(model,"mock:8b",PROMPT,candidate(PROMPT))
+        self.assertEqual(result["result"],"810")
+        self.assertEqual(model.schema,plan_schema(candidate(PROMPT)))
+        ids=model.schema["properties"]["steps"]["items"]["properties"]["args"]["items"]["enum"]
+        self.assertIn("N3",ids)
+        self.assertNotIn("N4",ids)
+        self.assertNotIn("75",ids)
+        self.assertEqual(len(model.calls),1)
 
     def test_stream_and_budget(self):
         model=Fake(frames(PLAN))

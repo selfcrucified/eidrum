@@ -2,7 +2,7 @@
 
 ## 0.5.0-dev
 
-- Connected local chat models to a bounded arithmetic-plan interpreter over exact current-prompt numeric reference slots. Added strict duplicate-key/schema/reference/arity/dependency validation, exact rational execution, conditional provenance, one-pass success and controlled ordinary-chat fallback, with separate paired plan benchmarks and regression tests.
+- Added explicit experimental Plan mode with Ollama schema-constrained decoding; default Auto avoids the unproven model-assisted path. Connected local chat models to a bounded arithmetic-plan interpreter over exact current-prompt numeric reference slots. Added strict duplicate-key/schema/reference/arity/dependency validation, exact rational execution, conditional provenance, one-pass success and controlled ordinary-chat fallback, with separate paired plan benchmarks and regression tests.
 
 - Added closed CPU-only symbolic reasoning: exact percent/batch/linear arithmetic, class and implication logic, constrained rank inference and a bounded literal Python-expression interpreter. Auto routing publishes a deterministic proof trace without model inference or new agent permissions; undefined, contradictory and ambiguous results are distinguished. Added randomized independent-oracle regression tests and an offline replay of six core benchmark tasks with zero model calls.
 

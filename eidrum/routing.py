@@ -95,7 +95,7 @@ def choose_route(prompt, mode="auto", review_mode="auto", *, agent=False, attach
             return Route("fast", "social_turn", False, "skip")
         # Explicit review keeps the existing review pipeline. The one-pass
         # formalizer is for quantitative questions not solved by closed rules.
-        if not review:
+        if mode == "plan" and not review:
             sources = formalization_candidate(text)
             if sources is not None:
                 return Route("formalize", "numeric_plan", False, "standard",

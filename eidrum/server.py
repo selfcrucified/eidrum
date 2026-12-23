@@ -1443,7 +1443,7 @@ class Handler(BaseHTTPRequestHandler):
         if review_mode not in ("off", "auto", "on"):
             raise RequestError(400, "Некорректный режим самопроверки")
         route_mode = data.get("route", "auto")
-        if route_mode not in ("auto", "manual"):
+        if route_mode not in ("auto", "manual", "plan"):
             raise RequestError(400, "Некорректный режим маршрутизации")
         grounding_mode = data.get("grounding", "auto")
         if grounding_mode not in ("auto", "on", "off"):
