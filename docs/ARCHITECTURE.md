@@ -29,8 +29,11 @@ explicit-review intent matcher, leaving ordinary text streaming unchanged. The
 pipeline holds the existing inference lock and uses the same local model for all
 passes. NDJSON review phase events update the composer without exposing drafts.
 The critic receives the exact text inference context as quoted data, with a strict
-JSON verdict and bounded issues. A repair is selected only after a second pass;
-otherwise the original is retained with a visible uncertainty or failure status.
+JSON verdict and bounded issues. A repair is labeled successfully reviewed only
+after a second pass. If that pass is uncertain or malformed, the repaired candidate
+is retained with a visible uncertainty status rather than silently reverting to
+the flagged draft. If repair generation itself fails, the original is kept with
+a warning.
 There are at most four generation passes, no tools, and no new model loaded.
 Context, draft and critic output have character budgets; oversized or image-bearing
 contexts skip review. These are conservative character limits, not token guarantees.

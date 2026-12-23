@@ -83,7 +83,9 @@ Choose **Проверка** in the message composer: **Авто** (default) resp
 requests such as “проверь свой ответ”; **Всегда** reviews text replies; **Выкл.**
 keeps the normal one-pass stream. The same loaded model checks the draft against
 the supplied conversation and retrieved evidence. If it finds a repairable
-problem, it gets one revision and one recheck. Only the selected answer is saved,
+problem, it gets one revision and one recheck. A disputed repair stays visible
+with an uncertainty warning instead of silently reverting to the initial flagged draft.
+Only the selected answer is saved,
 with the review status; intermediate drafts and reviewer output are not messages.
 Uncertain, incomplete or failed reviews are clearly labeled. Image-containing
 context, agent-tool turns and oversized reviews are skipped. This is a local

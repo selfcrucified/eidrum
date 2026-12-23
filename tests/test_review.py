@@ -69,8 +69,8 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(json.loads(p.calls[3][1][-1]["content"])["draft"], "42")
 
     def test_revision_does_not_pass(self):
-        text, result, _, _ = self.run_review("41", verdict("revise", "wrong value"), "43", verdict("revise", "still wrong"))
-        self.assertEqual(text, "41")
+        text, result, _, _ = self.run_review("41", verdict("revise", "wrong value"), "42", verdict("revise", "possible false positive"))
+        self.assertEqual(text, "42")
         self.assertEqual(result["status"], "uncertain")
         self.assertEqual(result["passes"], 4)
 
@@ -96,7 +96,7 @@ class ReviewTests(unittest.TestCase):
 
     def test_failed_second_review_warns(self):
         text, result, _, _ = self.run_review("41", verdict("revise", "wrong value"), "42", "invalid")
-        self.assertEqual(text, "41")
+        self.assertEqual(text, "42")
         self.assertEqual(result["status"], "uncertain")
 
     def test_oversized_or_image_context_skips(self):
