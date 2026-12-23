@@ -21,6 +21,23 @@
 6. Tool output is returned to the model and shown in the UI.
 7. The agent loop is capped at three tool rounds per user turn.
 
+## Chat self-review
+
+`eidrum/review.py` implements a bounded review pipeline separate from the task
+runner. The send API accepts `review: "off" | "auto" | "on"`; auto uses a narrow
+explicit-review intent matcher, leaving ordinary text streaming unchanged. The
+pipeline holds the existing inference lock and uses the same local model for all
+passes. NDJSON review phase events update the composer without exposing drafts.
+The critic receives the exact text inference context as quoted data, with a strict
+JSON verdict and bounded issues. A repair is selected only after a second pass;
+otherwise the original is retained with a visible uncertainty or failure status.
+There are at most four generation passes, no tools, and no new model loaded.
+Context, draft and critic output have character budgets; oversized or image-bearing
+contexts skip review. These are conservative character limits, not token guarantees.
+Only the selected assistant reply and compact review result are stored. The schema
+migration also runs during backup restore. Review results describe model judgment,
+not independent source verification.
+
 ## Agent task persistence
 
 - Multi-step plans are stored in SQLite in the `agent_tasks` table.

@@ -120,6 +120,8 @@ function controls(){
   $("memory-open").title="Режим памяти чата: "+memoryModeLabel(current?.memory_mode||selectedNewCharacter()?.memory_mode||"shared");
   $("new-character").disabled=busy||!personaProfiles.length;
   $("models").disabled=busy||!models.length;
+  $("review-mode").disabled=busy;
+  $("agent-mode").disabled=busy;
   $("prompt").disabled=busy||!online||!models.length;
   $("send").disabled=!busy&&(!online||!models.length||(!$("prompt").value.trim()&&!pendingFiles.length));
   $("send").textContent=busy?"■":"↑";
@@ -257,6 +259,9 @@ function message(role,content,personaName=null){
   node.append(head,text);$("messages").append(node);return text;
 }
 function scrollDown(){ $("conversation").scrollTop=$("conversation").scrollHeight; }
+function reviewLabel(review){
+  return ({passed:"Самопроверка: замечаний нет",revised:"Самопроверка: исправлено и повторно проверено",uncertain:"Самопроверка: остались сомнения",failed:"Самопроверка не удалась",skipped:"Самопроверка пропущена"})[review?.status]||"";
+}
 function renderMessages(messages){
   $("messages").replaceChildren();
   $("empty").hidden=messages.length>0;
@@ -265,6 +270,11 @@ function renderMessages(messages){
     const labels=m.attachment_names?.length?"\n\nВложения: "+m.attachment_names.join(", "):"";
     const content=message(m.role,m.content+labels,m.persona_name);
     if(m.role==="user"||m.role==="assistant")content.parentElement.dataset.messageId=String(m.id);
+    if(reviewLabel(m.review_result)){
+      const info=document.createElement("p");info.className="memory-help";
+      info.textContent=reviewLabel(m.review_result)+(m.review_result.reason?" · "+m.review_result.reason:"")+" (та же модель, без внешней проверки)";
+      content.parentElement.append(info);
+    }
     if(m.memory_conflicts?.length){
       const refs=document.createElement("div");refs.className="document-references";
       for(const conflict of m.memory_conflicts){
@@ -429,7 +439,7 @@ async function send(){
   try {
     const response=await fetch("/api/chats/"+current.id+"/send",{
       method:"POST",headers:{"Content-Type":"application/json","X-Eidrum-Token":token},
-      body:JSON.stringify({message:text,model,attachments:uploaded,agent:$("agent-mode").checked}),signal:aborter.signal
+      body:JSON.stringify({message:text,model,attachments:uploaded,agent:$("agent-mode").checked,review:$("review-mode").value}),signal:aborter.signal
     });
     if(!response.ok)throw new Error((await response.json()).error||"Ошибка генерации");
     const reader=response.body.getReader(), decoder=new TextDecoder();
@@ -443,6 +453,9 @@ async function send(){
         if(!line)continue;
         const frame=JSON.parse(line);
         if(frame.type==="delta"){result.textContent+=frame.text;scrollDown();}
+        else if(frame.type==="review"){
+          $("metrics").textContent=({draft:"Готовлю черновик…",review:"Проверяю ответ…",repair:"Исправляю ответ…",recheck:"Повторно проверяю…"})[frame.phase]||"Самопроверка…";
+        }
         else if(frame.type==="tool"){
           const details={tool:frame.name,arguments:frame.arguments,result:frame.result};
           message("tool",JSON.stringify(details,null,2).slice(0,8000));
@@ -452,7 +465,7 @@ async function send(){
         else if(frame.type==="done"){
           finished=true;
           $("metrics").classList.remove("generating");
-          $("metrics").textContent=(frame.tokens_per_second!==null?frame.tokens_per_second+" токенов/с":hint)+(frame.recalled?" · из архива: "+frame.recalled:"")+(frame.documents?.length?" · документов: "+frame.documents.length:"")+(frame.summary_sources?.length?" · из конспекта: "+frame.summary_sources.length:"")+(frame.recall_links?.length?" · связей: "+frame.recall_links.length:"")+(frame.episode_sources?.length?" · эпизодов: "+frame.episode_sources.length:"")+(frame.memory_conflicts?.length?" · устаревших упоминаний: "+frame.memory_conflicts.length:"")+(frame.memory_correction_pending?" · поправка ожидает подтверждения":"");
+          $("metrics").textContent=(frame.tokens_per_second!==null?frame.tokens_per_second+" токенов/с":hint)+(frame.recalled?" · из архива: "+frame.recalled:"")+(frame.documents?.length?" · документов: "+frame.documents.length:"")+(frame.summary_sources?.length?" · из конспекта: "+frame.summary_sources.length:"")+(frame.recall_links?.length?" · связей: "+frame.recall_links.length:"")+(frame.episode_sources?.length?" · эпизодов: "+frame.episode_sources.length:"")+(frame.memory_conflicts?.length?" · устаревших упоминаний: "+frame.memory_conflicts.length:"")+(frame.memory_correction_pending?" · поправка ожидает подтверждения":"")+(reviewLabel(frame.review)?" · "+reviewLabel(frame.review):"");
         }
       }
     }

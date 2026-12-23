@@ -77,6 +77,18 @@ Close the previous application before updating or renaming its folder. Keep the 
 - ComfyUI local image generation with the installed `DreamShaper8_pruned.safetensors` checkpoint (512вЂ“768 px, 5вЂ“30 steps).
 - HX Noire interface.
 
+## Chat self-review
+
+Choose **Проверка** in the message composer: **Авто** (default) responds to explicit
+requests such as “проверь свой ответ”; **Всегда** reviews text replies; **Выкл.**
+keeps the normal one-pass stream. The same loaded model checks the draft against
+the supplied conversation and retrieved evidence. If it finds a repairable
+problem, it gets one revision and one recheck. Only the selected answer is saved,
+with the review status; intermediate drafts and reviewer output are not messages.
+Uncertain, incomplete or failed reviews are clearly labeled. Image-containing
+context, agent-tool turns and oversized reviews are skipped. This is a local
+consistency check, not independent factual verification or a guarantee of accuracy.
+
 ## Local model setup
 
 Ollama models can be stored outside the repository by setting `OLLAMA_MODELS`. Keep `OLLAMA_NO_CLOUD=1` enabled or set `{"disable_ollama_cloud": true}` in `%USERPROFILE%\.ollama\server.json`.

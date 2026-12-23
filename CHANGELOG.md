@@ -2,6 +2,8 @@
 
 ## 0.5.0-dev
 
+- Added opt-in and explicit-intent chat self-review with same-model draft auditing, strict verdict validation, one bounded repair and recheck, visible uncertainty/failure/skip states, and persisted review results. Ordinary streaming is unchanged; images, agent-tool turns and oversized contexts skip review.
+
 - Renamed the product, Python package, interface, CLI, CI, benchmark, local authorization header and generated file identity to EIDRUM. Kept one-way migration for earlier installations and backups.
 
 - Added user-approved long-term memory suggestions.

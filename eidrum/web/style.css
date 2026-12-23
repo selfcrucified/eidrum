@@ -72,7 +72,7 @@ select option { background:#15181e; color:var(--text); }
 .message-role { font-size:11px; font-weight:650; color:var(--muted); }
 .speak-message { padding:3px 7px; border:1px solid transparent; color:#777f8d; font-size:10px; }
 .speak-message:hover { border-color:var(--line); color:var(--text); }
-.composer-tools { display:flex; gap:7px; align-items:center; }
+.composer-tools { display:flex; flex-wrap:wrap; gap:7px; align-items:center; }
 .attach-btn.recording { color:#fff; border-color:var(--red); background:#4a1d22; animation:eidrum-pulse 1.1s ease-in-out infinite alternate; }
 @keyframes eidrum-pulse { from { box-shadow:0 0 0 #e34b4e00; } to { box-shadow:0 0 12px #e34b4e55; } }
 .message.assistant .message-role { color:var(--red); }
@@ -296,3 +296,5 @@ dialog textarea { width:100%; resize:vertical; max-height:50vh; background:var(-
 .memory-conflict {border-left:2px solid var(--accent,#e03c40);padding:6px 10px;display:grid;gap:4px;overflow-wrap:anywhere;}
 .memory-conflict strong {font-size:12px;}
 .memory-conflict p {margin:0;}
+
+.agent-toggle select { color:inherit; font:inherit; background:var(--panel); border:0; max-width:76px; }

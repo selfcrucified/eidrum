@@ -37,6 +37,7 @@ from .summaries import (migrate_summary_schema, SummaryWorker, summary_status, c
 from .links import migrate_link_schema, related_records, related_lines, LINK_CHARS
 from .episodes import EPISODE_CHARS, episode_intent, episode_terms, recall_episodes, episode_lines, migrate_episode_schema
 from .continuation import TASK_CHARS, task_checkpoints, task_reference
+from .review import migrate_review_schema, wants_review, reviewed_stream
 from .conflicts import migrate_conflict_schema, revision_watch, correction_candidate, conflict_lines, CONFLICT_CHARS
 from .knowledge import KnowledgeGraph, migrate_knowledge_schema
 from .timeline import migrate_timeline_schema, split_remember, temporal_query, timeline_lines, HISTORY_CHARS, date_label
@@ -232,6 +233,7 @@ def restore_backup_bytes(store, payload):
                 migrate_summary_schema(db)
                 migrate_link_schema(db)
                 migrate_episode_schema(db)
+                migrate_review_schema(db)
                 migrate_conflict_schema(db)
                 migrate_semantic_schema(db)
                 migrate_knowledge_schema(db)
@@ -1431,6 +1433,10 @@ class Handler(BaseHTTPRequestHandler):
         agent_mode = data.get("agent", False)
         if not isinstance(agent_mode, bool):
             raise RequestError(400, "Параметр agent должен быть логическим")
+        review_mode = data.get("review", "auto")
+        if review_mode not in ("off", "auto", "on"):
+            raise RequestError(400, "Некорректный режим самопроверки")
+        review_result = {}
         self.server.acquire(chat_id)
         self.server.gpu_lock.acquire()
         response_started = False
@@ -1798,9 +1804,15 @@ class Handler(BaseHTTPRequestHandler):
                                   "arguments": read_args, "result": read_result})
             release_comfyui_memory()
             tool_rounds = 0
+            should_review = wants_review(review_mode, prompt)
+            if should_review and agent_mode:
+                review_result.update(status="skipped", reason="Режим агента", passes=1)
             while True:
                 if agent_mode:
                     stream = self.server.provider.stream(model, messages, tools=AGENT_TOOL_DEFINITIONS)
+                elif should_review and not review_result:
+                    stream = reviewed_stream(self.server.provider, model, messages, review_result,
+                                             lambda phase: emit({"type": "review", "phase": phase}))
                 else:
                     stream = self.server.provider.stream(model, messages)
                 tool_calls = []
@@ -1839,6 +1851,8 @@ class Handler(BaseHTTPRequestHandler):
                         done["memory_conflicts"]=memory_conflicts
                     if proposed_correction and proposed_correction.get("target_id"):
                         done["memory_correction_pending"]=proposed_correction["id"]
+                    if review_result:
+                        done["review"] = review_result
                     emit(done)
                     break
                 if not agent_mode:
@@ -1912,7 +1926,7 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             try:
                 if chunks:
-                    self.server.store.append(chat_id, "assistant", "".join(chunks), document_sources=document_sources,summary_sources=summary_sources,recall_links=recall_links,memory_conflicts=memory_conflicts,episode_sources=episode_refs)
+                    self.server.store.append(chat_id, "assistant", "".join(chunks), document_sources=document_sources,summary_sources=summary_sources,recall_links=recall_links,memory_conflicts=memory_conflicts,episode_sources=episode_refs,review_result=review_result)
             finally:
                 self.server.release(chat_id)
                 self.server.gpu_lock.release()

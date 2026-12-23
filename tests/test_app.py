@@ -133,6 +133,42 @@ class Tests(unittest.TestCase):
         return self.call("/api/chats", "POST",
                          {"model": "mock:8b", "persona": "be concise"})["id"]
 
+    def test_chat_review_revises_and_persists_only_final_answer(self):
+        class ReviewProvider(FakeProvider):
+            def __init__(self):
+                self.calls = 0
+            def stream(self, model, messages, tools=None):
+                self.calls += 1
+                responses = ["Ошибочный черновик", '{"verdict":"revise","issues":["Ошибка"]}',
+                             "Исправленный ответ", '{"verdict":"pass","issues":[]}']
+                self.assert_no_tools = tools is None
+                yield {"message": {"content": responses[self.calls-1]}, "done": True}
+        provider = ReviewProvider()
+        self.server.provider = provider
+        chat = self.create()
+        raw = self.call("/api/chats/"+chat+"/send", "POST",
+                        {"model":"mock:8b","message":"Вопрос","review":"on"}, raw=True)
+        frames = [json.loads(line) for line in raw.splitlines()]
+        self.assertEqual([f["text"] for f in frames if f["type"]=="delta"], ["Исправленный ответ"])
+        self.assertEqual(frames[-1]["review"]["status"], "revised")
+        self.assertEqual(provider.calls, 4)
+        self.assertTrue(provider.assert_no_tools)
+        saved = self.call("/api/chats/"+chat)["messages"]
+        self.assertEqual(len(saved), 2)
+        self.assertEqual(saved[-1]["content"], "Исправленный ответ")
+        self.assertEqual(saved[-1]["review_result"], frames[-1]["review"])
+
+    def test_chat_review_invalid_mode_and_default_fast_reply(self):
+        chat = self.create()
+        with self.assertRaises(HTTPError) as cm:
+            self.call("/api/chats/"+chat+"/send", "POST", {"model":"mock:8b","message":"test","review":"invalid"})
+        self.assertEqual(cm.exception.code, 400)
+        raw = self.call("/api/chats/"+chat+"/send", "POST", {"model":"mock:8b","message":"Привет"}, raw=True)
+        frames = [json.loads(line) for line in raw.splitlines()]
+        self.assertEqual([f["text"] for f in frames if f["type"]=="delta"], ["hello","!"])
+        self.assertNotIn("review",frames[-1])
+        self.assertEqual(self.call("/api/chats/"+chat)["messages"][-1]["review_result"], {})
+
     def test_agent_task_plan_persists_and_resumes(self):
         created = self.call("/api/agent/tasks", "POST", {
             "title": "Проверка проекта",
