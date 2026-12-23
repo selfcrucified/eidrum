@@ -110,6 +110,25 @@ accepts `grounding: "auto" | "on" | "off"`; auto marks actual retrieved evidence
 and explicit evidence/tool/review turns, while ordinary unsupported dialogue
 remains streamed normally. Turn off **Источники** for literal text/citation tasks.
 
+## Local symbolic reasoning
+
+Automatic routing can answer a small, well-defined class of self-contained
+questions without inference: exact percentages/changes/ratios, batch yield
+and rework counts, one-variable linear equations, class inclusion/exclusion,
+elementary implications, partial-order puzzles and numeric results of a
+restricted literal Python expression language. It uses exact rational arithmetic,
+transitive closure, bounded subset search and AST interpretation, never
+`eval`, `exec`, subprocesses or arbitrary model-generated code.
+
+Results include a stored tool trace with the applied rule and supporting
+steps. Defined contradictions, zero denominators and ambiguous discrete
+counts/orderings are reported explicitly. The matcher intentionally rejects
+unsupported phrasing, unclear participant names, compound logical premises
+and unsupported code instead of silently inventing an interpretation.
+Explicit recall, attachments, manual routing and agent mode retain their
+normal paths. This is a narrow verified solver, not a general natural-language
+mathematical proof engine; other problems still depend on the language model.
+
 ## Adaptive chat routing
 
 The composer mode **Авто** (default) selects a conservative, CPU-only strategy:

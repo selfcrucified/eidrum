@@ -89,6 +89,20 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(results[1]["route"], "calculate")
         self.assertEqual(results[1]["grounding"]["status"], "deterministic")
 
+    def test_symbolic_core_replay_never_calls_model(self):
+        names={"logic_sets","logic_conditional","math_word","math_exact","python_slice","reason_review"}
+        subset=tuple(case for case in evaluate.CORE if case[0] in names)
+        self.assertEqual(len(subset),6)
+        provider=evaluate.EvaluationProvider()
+        with patch.object(evaluate,"CORE",subset):
+            rows=list(evaluate.run_app(provider,"mock:8b",("core",),64,"auto","auto"))
+        self.assertEqual(len(rows),6)
+        self.assertTrue(all(row["pass"] for row in rows),rows)
+        self.assertTrue(all(row["model_calls"]==0 for row in rows))
+        self.assertTrue(all(row["route"] in {"reasoning","calculate"} for row in rows))
+        self.assertEqual(self.server.payloads,[])
+        self.assertEqual(evaluate.summarize(rows)[0]["passed"],6)
+
     def test_errors_and_memory_checks_count_as_failures(self):
         provider = evaluate.EvaluationProvider()
         def invalid(prompt):

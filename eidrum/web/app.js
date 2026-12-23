@@ -261,7 +261,7 @@ function message(role,content,personaName=null){
 }
 function scrollDown(){ $("conversation").scrollTop=$("conversation").scrollHeight; }
 function routeLabel(route){
-  const name=({fast:"Быстрый ответ",memory:"Поиск в памяти",review:"Углублённая проверка",tool:"Локальный инструмент",calculate:"Точный расчёт",unavailable:"Нет актуального источника",agent:"Агент"})[route?.kind]||"";
+  const name=({fast:"Быстрый ответ",memory:"Поиск в памяти",review:"Углублённая проверка",tool:"Локальный инструмент",calculate:"Точный расчёт",reasoning:"Символьное решение",unavailable:"Нет актуального источника",agent:"Агент"})[route?.kind]||"";
   return name+(route?.tool_status==="error"?" · ошибка инструмента":"");
 }
 function reviewLabel(review){

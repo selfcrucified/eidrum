@@ -2,6 +2,8 @@
 
 ## 0.5.0-dev
 
+- Added closed CPU-only symbolic reasoning: exact percent/batch/linear arithmetic, class and implication logic, constrained rank inference and a bounded literal Python-expression interpreter. Auto routing publishes a deterministic proof trace without model inference or new agent permissions; undefined, contradictory and ambiguous results are distinguished. Added randomized independent-oracle regression tests and an offline replay of six core benchmark tasks with zero model calls.
+
 - Added a reproducible local intelligence evaluation runner: paired direct Ollama and full EIDRUM HTTP tests, isolated synthetic memory fixtures, strict deterministic scoring, model/version provenance, atomic incremental reports, latency, throughput, VRAM snapshots, inference-call counts and configurable routing/grounding ablations. No model downloads or generated code execution.
 
 - Added typed, turn-scoped evidence markers for actual selected memory, document, user, task and tool fragments; streaming rejection of unissued citations, literal-marker isolation between turns, narrow unsupported action and URL warnings (including passive test-completion claims discovered in a live Qwen test), persisted source cards with record navigation, and opt-out controls. Added valid bounded tool-event JSON and repaired archive-source navigation. Source presence is explicitly distinguished from factual verification.

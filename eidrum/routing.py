@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 import re
 
 from .review import wants_review
+from .reasoning import solve_prompt
 
 FAST = re.compile(r"(?:привет(?:ик)?|здравствуй(?:те)?|доброе утро|добрый (?:день|вечер)|спасибо(?: большое)?|благодарю|hey|hello|hi|thanks|thank you)[!. ]*", re.I)
 MEMORY = re.compile(r"\b(?:помнишь|вспомни|из (?:прошлых|старых|предыдущих) (?:чатов|диалогов)|"
@@ -61,6 +62,15 @@ def choose_route(prompt, mode="auto", review_mode="auto", *, agent=False, attach
                                  and not NO_REVIEW.search(text))
     focus = memory_enabled and (memory_intent or bool(MEMORY.search(text)))
     memory = "focus" if focus else "standard"
+
+    # A closed task may contain words like "раньше" that accidentally trigger
+    # historical retrieval. Only a full, self-contained recognized grammar
+    # may override that heuristic; explicit recall requests and attachments
+    # are never passed to the symbolic solver.
+    if not attachments and not MEMORY.search(text):
+        solution = solve_prompt(text)
+        if solution is not None:
+            return Route("reasoning", solution.rule, False, "skip", "solve_symbolic", solution.result())
 
     if not attachments and not focus:
         match = CALC.fullmatch(text)

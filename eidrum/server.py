@@ -1564,8 +1564,8 @@ class Handler(BaseHTTPRequestHandler):
                 emit({"type": "tool", "name": route.tool, "arguments": route.arguments, "result": result})
                 return result
 
-            if route.kind in ("calculate", "unavailable"):
-                # Pure arithmetic and explicitly unsupported live sources need
+            if route.kind in ("calculate", "reasoning", "unavailable"):
+                # Closed symbolic tasks, pure arithmetic, and unsupported live sources need
                 # no inference at all, so the model cannot invent their results.
                 begin_stream()
                 emit({"type": "route", "route": routing_result})
@@ -1574,6 +1574,15 @@ class Handler(BaseHTTPRequestHandler):
                     answer = ("Не удалось вычислить: " + calculated["error"] if "error" in calculated
                               else str(calculated["result"]))
                     reason = "Результат локального вычислителя"
+                elif route.kind == "reasoning":
+                    # The result was computed by the closed symbolic parser
+                    # from the current user text, never from model/tool input.
+                    result = route.arguments
+                    routing_result.update(tool="solve_symbolic", tool_status="ok")
+                    emit({"type": "tool", "name": "solve_symbolic",
+                          "arguments": {"rule": result["rule"]}, "result": result})
+                    answer = result["result"]
+                    reason = "Результат детерминированного вычисления"
                 else:
                     answer = ("У меня нет подключённого источника этих актуальных данных. "
                               "Без свежего показания или источника точное значение неизвестно.")
@@ -1583,7 +1592,7 @@ class Handler(BaseHTTPRequestHandler):
                 chunks.append(answer)
                 emit({"type": "delta", "text": answer})
                 done = {"type": "done", "tokens_per_second": None, "route": routing_result}
-                grounding_result = ledger.result(answer, deterministic=route.kind == "calculate",
+                grounding_result = ledger.result(answer, deterministic=route.kind in ("calculate", "reasoning"),
                                                  unavailable=route.kind == "unavailable")
                 if grounding_result:
                     done["grounding"] = grounding_result

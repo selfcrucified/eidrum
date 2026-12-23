@@ -187,6 +187,56 @@ class Tests(unittest.TestCase):
         self.assertEqual(saved[-1]["routing_result"], frames[-1]["route"])
         self.assertEqual(saved[-1]["content"], "24.0")
 
+    def test_symbolic_routes_skip_gpu_publish_proof_and_persist(self):
+        # A GPU lock must not block exact, self-contained tasks.
+        from unittest.mock import patch
+        prompts = [
+            ("Из партии в 240 деталей 15% отбраковали, затем вернули в годные 6 из отбракованных. Сколько теперь годных? Ответь только числом.", "210", "batch_yield"),
+            ("Все A являются B. Все B являются C. Ни один C не является D. Может ли A являться D?", "НЕТ", "class_possibility"),
+            ("A раньше C; B раньше C. Кто первым?", "Недостаточно данных для однозначного ответа.", "partial_order"),
+            ("Из партии в 7 деталей 10% отбраковали. Сколько годных?", "Недостаточно данных: не указано правило округления.", "batch_yield"),
+            ("Python 3: print(sum([4,7,2,9,5][1::2])). Какое число напечатает программа? Только число.", "16", "literal_python_expression"),
+        ]
+        for prompt, expected, rule in prompts:
+            chat = self.create()
+            self.server.gpu_lock.acquire()
+            try:
+                # The symbolic solver does not grant the general tool executor
+                # any new permissions, and it does not call Ollama.
+                with patch("eidrum.server.execute_agent_tool", side_effect=AssertionError("unexpected tool")):
+                    raw = self.call("/api/chats/"+chat+"/send","POST",
+                                    {"model":"mock:8b","message":prompt,"review":"on"},raw=True)
+            finally:
+                self.server.gpu_lock.release()
+            frames = [json.loads(line) for line in raw.splitlines()]
+            self.assertEqual(frames[0]["route"]["kind"], "reasoning")
+            self.assertEqual(frames[0]["route"]["reason"], rule)
+            self.assertEqual([frame["text"] for frame in frames if frame["type"]=="delta"],[expected])
+            tool = next(frame for frame in frames if frame["type"]=="tool")
+            self.assertEqual(tool["name"],"solve_symbolic")
+            self.assertEqual(tool["result"]["result"],expected)
+            self.assertTrue(tool["result"]["steps"])
+            self.assertEqual(frames[-1]["route"]["tool_status"],"ok")
+            self.assertEqual(frames[-1]["grounding"]["status"],"deterministic")
+            self.assertEqual(frames[-1]["grounding"]["sources"][0]["tool_name"],"solve_symbolic")
+            self.assertEqual(frames[-1]["review"]["status"],"skipped")
+            self.assertIsNone(self.provider.last_messages)
+            saved=self.call("/api/chats/"+chat)["messages"][-1]
+            self.assertEqual(saved["content"],expected)
+            self.assertEqual(saved["routing_result"],frames[-1]["route"])
+            self.assertEqual(saved["grounding_result"],frames[-1]["grounding"])
+
+    def test_symbolic_override_and_unsupported_fallback(self):
+        for prompt, route in (("15% от 240?", "manual"),
+                              ("Python 3: print(open('x')). Какое число напечатает программа?", "auto"),
+                              ("Из партии в 7 деталей 10% отбраковали, а затем проверили на складе. Сколько годных?", "auto")):
+            chat=self.create()
+            raw=self.call("/api/chats/"+chat+"/send","POST",
+                          {"model":"mock:8b","message":prompt,"route":route},raw=True)
+            frames=[json.loads(line) for line in raw.splitlines()]
+            self.assertFalse(any(f.get("name")=="solve_symbolic" for f in frames))
+            self.assertEqual("".join(f["text"] for f in frames if f["type"]=="delta"),"hello!")
+
     def test_auto_route_no_source_avoids_model_hallucination(self):
         chat = self.create()
         raw = self.call("/api/chats/"+chat+"/send","POST",

@@ -69,7 +69,7 @@ Review settings remain authoritative; auto additionally recognizes narrow
 complex reasoning requests. No classifier model or extra inference pass is
 required for the routing decision.
 
-Exact arithmetic and narrowly matched unavailable live-source questions emit
+Exact arithmetic, closed symbolic reasoning and narrowly matched unavailable live-source questions emit
 a deterministic answer without acquiring the GPU slot. A calculation uses
 the existing bounded arithmetic evaluator. Other explicit read requests can
 run one deterministic preflight from a hard-coded allowlist: status, processes,
@@ -85,6 +85,37 @@ is stored with the assistant message; the schema
 also migrates during backup restore. The router is deliberately conservative:
 it does not infer general external data requirements or guarantee that the
 model accurately paraphrases a tool result.
+
+## Closed symbolic reasoning
+
+`eidrum/reasoning.py` is a bounded CPU solver invoked only by automatic
+routing on the complete current user text (not on retrieved or generated
+content). It recognizes narrow Russian task grammars and formal labels:
+percentage arithmetic, exact discrete batch counts with returns, linear
+equations, universal class relations, elementary implications, participant
+ordering and a literal integer/list-expression subset of Python. Numeric
+operations use `Fraction` with bounded input and output size. Class
+inclusion uses transitive closure and disjointness. Partial orders use subset
+dynamic programming (at most eight participants) and accept a rank only
+if it is fixed across all complete valid orders. Inflected Russian names
+are matched against explicitly named participants rather than guessed.
+An AST interpreter supports a few integer operations, literal sequences,
+indexing/slicing and four pure aggregation operations. No arbitrary Python
+execution, calls, attributes, filesystem operations or model-provided tool
+arguments are permitted.
+
+The `reasoning` route carries the computed rule/result/steps
+and emits an ordinary persisted `solve_symbolic` tool event with
+deterministic evidence. This internal event is not a new exposed agent
+tool or part of the generic automatic-tool allowlist. It completes before
+the inference lock, does not call the model, and acknowledges skipped
+optional model review. It can take precedence over a stray historical
+keyword in a closed puzzle but not explicit recall, attachments or
+manual/agent mode. An unsupported or unrecognized task returns to ordinary
+routing. A recognized problem with inconsistent/undefined/underdetermined
+data can report that directly without guessing. The resulting evidence
+establishes how the calculation was derived under the stated assumptions,
+not that the input describes the real world accurately.
 
 ## Chat self-review
 
