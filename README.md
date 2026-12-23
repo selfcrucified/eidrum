@@ -2,7 +2,7 @@
 
 <img src="./docs/logo.svg" width="100" alt="EIDRUM">
 
-# EIDRUM
+# EIDRUM.
 
 **A local-first, model-agnostic AI platform.**
 
