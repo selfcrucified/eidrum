@@ -21,11 +21,43 @@
 6. Tool output is returned to the model and shown in the UI.
 7. The agent loop is capped at three tool rounds per user turn.
 
+## Adaptive turn routing
+
+`eidrum/routing.py` selects a deterministic plan from the current user text
+and explicit API flags, before any retrieval. The optional send parameter
+`route: "auto" | "manual"` defaults to auto. The existing `agent: true`
+overrides the router. Explicit memory intent (including resume, chronology,
+dated facts and document references) reallocates up to 1,200 characters from
+recent context to archive recall while keeping the total budget unchanged.
+Exact short social turns keep recent context and saved facts but skip archive
+and embedding retrieval. Ambiguous turns preserve ordinary retrieval, and
+attachment requests are never treated as trivial or given automatic tools.
+Review settings remain authoritative; auto additionally recognizes narrow
+complex reasoning requests. No classifier model or extra inference pass is
+required for the routing decision.
+
+Exact arithmetic and narrowly matched unavailable live-source questions emit
+a deterministic answer without acquiring the GPU slot. A calculation uses
+the existing bounded arithmetic evaluator. Other explicit read requests can
+run one deterministic preflight from a hard-coded allowlist: status, processes,
+project search or a bounded project-file read. The full result is recorded in
+the existing tool-event history; a bounded excerpt is supplied to the model
+as untrusted data. A failed or forbidden preflight returns the actual error
+without inference. The ordinary model receives no tool schema and its unsolicited
+tool calls are rejected. Only the explicitly selected agent mode uses the
+existing multi-round tool loop. The per-chat active guard still protects CPU
+routes and backup operations. NDJSON route events expose nonordinary strategies
+while ordinary-chat frames retain their previous structure. Route metadata
+is stored with the assistant message; the schema
+also migrates during backup restore. The router is deliberately conservative:
+it does not infer general external data requirements or guarantee that the
+model accurately paraphrases a tool result.
+
 ## Chat self-review
 
 `eidrum/review.py` implements a bounded review pipeline separate from the task
 runner. The send API accepts `review: "off" | "auto" | "on"`; auto uses a narrow
-explicit-review intent matcher, leaving ordinary text streaming unchanged. The
+explicit-review intent matcher plus complex-reasoning intent in automatic routing, leaving ordinary text streaming unchanged. The
 pipeline holds the existing inference lock and uses the same local model for all
 passes. NDJSON review phase events update the composer without exposing drafts.
 The critic receives the exact text inference context as quoted data, with a strict

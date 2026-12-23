@@ -77,10 +77,33 @@ Close the previous application before updating or renaming its folder. Keep the 
 - ComfyUI local image generation with the installed `DreamShaper8_pruned.safetensors` checkpoint (512вЂ“768 px, 5вЂ“30 steps).
 - HX Noire interface.
 
+## Adaptive chat routing
+
+The composer mode **Авто** (default) selects a conservative, CPU-only strategy:
+ordinary dialogue, short social turns, memory-focused questions, complex
+requests needing review, or explicitly requested local data. Short greetings
+keep recent dialogue and saved facts but skip archive/embedding lookup.
+Memory-focused turns shift up to 1,200 characters of the existing context
+budget to recall. An exact expression such as “посчитай (12*8)/4” runs the
+existing sandboxed calculator without model inference or the GPU lock.
+Explicit local status, process and project-source read requests can run one
+allowlisted read-only tool; its actual result is shown and supplied to the model.
+Failed reads return the actual error without asking the model to invent an answer.
+Narrow requests for unsupported live weather/sensor readings return an honest
+source-unavailable response instead of asking the model to invent data.
+
+Use **Чат** to retain regular retrieval and manual review settings without
+automatic routing, or **Агент** for the existing expanded, bounded agent tools.
+Automatic routing never grants the model a tool schema or permits it to
+write workspace files or mutate task plans. The selected route and tool result
+are recorded in chat history. Intent detection is intentionally heuristic, not
+a semantic classifier; rephrase ambiguous requests or select a manual mode.
+Local model selection is still required by the chat API.
+
 ## Chat self-review
 
 Choose **Проверка** in the message composer: **Авто** (default) responds to explicit
-requests such as “проверь свой ответ”; **Всегда** reviews text replies; **Выкл.**
+requests such as “проверь свой ответ” and explicit complex reasoning requests in automatic routing; **Всегда** reviews text replies; **Выкл.**
 keeps the normal one-pass stream. The same loaded model checks the draft against
 the supplied conversation and retrieved evidence. If it finds a repairable
 problem, it gets one revision and one recheck. A disputed repair stays visible

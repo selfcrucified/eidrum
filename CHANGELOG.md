@@ -2,6 +2,8 @@
 
 ## 0.5.0-dev
 
+- Added CPU-only adaptive chat strategy routing: fast social turns skip archive/semantic retrieval, historical queries redistribute the existing context budget, explicit complex prompts request self-review, exact arithmetic and unsupported live-source questions bypass model inference, and explicit local read requests execute one fixed allowlisted preflight. Added manual chat/agent modes, persisted route traces, legacy/backup migration and regression tests for write denial and GPU-lock bypass.
+
 - Added opt-in and explicit-intent chat self-review with same-model draft auditing, strict verdict validation, one bounded repair and recheck, visible uncertainty/failure/skip states, and persisted review results. A disputed repair retains its uncertainty warning instead of reverting to a flagged draft; the critic is instructed not to demand unrequested explanations. Ordinary streaming is unchanged; images, agent-tool turns and oversized contexts skip review.
 
 - Renamed the product, Python package, interface, CLI, CI, benchmark, local authorization header and generated file identity to EIDRUM. Kept one-way migration for earlier installations and backups.

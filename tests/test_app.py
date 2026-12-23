@@ -169,6 +169,112 @@ class Tests(unittest.TestCase):
         self.assertNotIn("review",frames[-1])
         self.assertEqual(self.call("/api/chats/"+chat)["messages"][-1]["review_result"], {})
 
+    def test_auto_route_calculation_does_not_wait_for_gpu_or_call_model(self):
+        chat = self.create()
+        self.server.gpu_lock.acquire()
+        try:
+            raw = self.call("/api/chats/"+chat+"/send", "POST",
+                            {"model":"mock:8b","message":"Посчитай (12*8)/4"}, raw=True)
+        finally:
+            self.server.gpu_lock.release()
+        frames = [json.loads(line) for line in raw.splitlines()]
+        self.assertEqual(frames[0]["route"]["kind"], "calculate")
+        self.assertEqual([f["text"] for f in frames if f["type"]=="delta"],["24.0"])
+        self.assertTrue(any(f["type"]=="tool" and f["result"]["result"]==24 for f in frames))
+        self.assertEqual(frames[-1]["route"]["tool_status"],"ok")
+        self.assertIsNone(self.provider.last_messages)
+        saved = self.call("/api/chats/"+chat)["messages"]
+        self.assertEqual(saved[-1]["routing_result"], frames[-1]["route"])
+        self.assertEqual(saved[-1]["content"], "24.0")
+
+    def test_auto_route_no_source_avoids_model_hallucination(self):
+        chat = self.create()
+        raw = self.call("/api/chats/"+chat+"/send","POST",
+                        {"model":"mock:8b","message":"Какая сейчас температура на моей кухне?"},raw=True)
+        frames = [json.loads(line) for line in raw.splitlines()]
+        self.assertEqual(frames[-1]["route"]["kind"], "unavailable")
+        self.assertIsNone(self.provider.last_messages)
+        self.assertIn("неизвестно",frames[-2]["text"])
+
+    def test_auto_route_tool_has_no_agent_permissions(self):
+        from unittest.mock import patch
+        chat = self.create()
+        with patch("eidrum.server.execute_agent_tool",return_value={"ram_percent":37}) as tool:
+            raw = self.call("/api/chats/"+chat+"/send","POST",
+                            {"model":"mock:8b","message":"Проверь загрузку моего компьютера"},raw=True)
+        frames = [json.loads(line) for line in raw.splitlines()]
+        self.assertEqual(frames[-1]["route"]["tool"],"get_system_status")
+        tool.assert_called_once()
+        self.assertIn('37',self.provider.last_messages[-1]["content"])
+        self.assertFalse(any(m["role"]=="tool" for m in self.provider.last_messages))
+        self.assertEqual(self.server.store.list_agent_tasks(),[])
+
+    def test_auto_route_failed_read_returns_actual_error_without_model(self):
+        chat = self.create()
+        raw = self.call("/api/chats/"+chat+"/send","POST",
+                        {"model":"mock:8b","message":"Прочитай файл проекта .env"},raw=True)
+        frames = [json.loads(line) for line in raw.splitlines()]
+        self.assertEqual(frames[-1]["route"]["tool_status"],"error")
+        self.assertIsNone(self.provider.last_messages)
+        self.assertIn("Не удалось получить данные",frames[-2]["text"])
+        self.assertTrue(any(f["type"]=="tool" and "error" in f["result"] for f in frames))
+
+    def test_auto_route_cannot_execute_model_requested_write(self):
+        from unittest.mock import patch
+        chat = self.create()
+        class UnexpectedToolProvider(FakeProvider):
+            def stream(self, model, messages, tools=None):
+                assert tools is None
+                yield {"message":{"content":"","tool_calls":[{"function":{"name":"create_agent_task","arguments":{}}}]},"done":True}
+        self.server.provider = UnexpectedToolProvider()
+        with patch("eidrum.server.execute_agent_tool",return_value={"ram_percent":37}) as tool:
+            raw = self.call("/api/chats/"+chat+"/send","POST",
+                            {"model":"mock:8b","message":"Проверь загрузку моего компьютера"},raw=True)
+        frames = [json.loads(line) for line in raw.splitlines()]
+        self.assertEqual(frames[-1]["type"],"error")
+        tool.assert_called_once()
+        self.assertEqual(self.server.store.list_agent_tasks(),[])
+
+    def test_auto_route_complex_takes_extra_review_pass(self):
+        class CriticProvider(FakeProvider):
+            def __init__(self):
+                self.calls=0
+            def stream(self,model,messages,tools=None):
+                self.calls+=1
+                value="Точный ответ" if self.calls==1 else '{"verdict":"pass","issues":[]}'
+                yield {"message":{"content":value},"done":True}
+        self.server.provider=CriticProvider()
+        chat=self.create()
+        raw=self.call("/api/chats/"+chat+"/send","POST",
+                      {"model":"mock:8b","message":"Разбери подробно ограничения"},raw=True)
+        frames=[json.loads(line) for line in raw.splitlines()]
+        self.assertEqual(frames[-1]["route"]["kind"],"review")
+        self.assertEqual(frames[-1]["review"]["status"],"passed")
+        self.assertEqual(self.server.provider.calls,2)
+
+    def test_auto_route_override_and_validation(self):
+        chat=self.create()
+        with self.assertRaises(HTTPError) as cm:
+            self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","message":"тест","route":"invalid"})
+        self.assertEqual(cm.exception.code,400)
+        raw=self.call("/api/chats/"+chat+"/send","POST",
+                      {"model":"mock:8b","message":"Посчитай 12*8","route":"manual"},raw=True)
+        frames=[json.loads(line) for line in raw.splitlines()]
+        self.assertEqual(frames[-1]["route"]["reason"],"manual_chat")
+        self.assertFalse(any(f["type"]=="tool" for f in frames))
+        self.assertIsNotNone(self.provider.last_messages)
+
+    def test_fast_route_skips_semantic_archive_and_keeps_recent(self):
+        from unittest.mock import patch
+        chat=self.create()
+        self.server.store.append(chat,"user","Remember the recent context.")
+        with patch.object(self.server.semantic,"search",side_effect=AssertionError("unexpected embedding retrieval")):
+            raw=self.call("/api/chats/"+chat+"/send","POST",
+                          {"model":"mock:8b","message":"Привет"},raw=True)
+        frames=[json.loads(line) for line in raw.splitlines()]
+        self.assertEqual(frames[-1]["route"]["kind"],"fast")
+        self.assertTrue(any("Remember the recent context" in m["content"] for m in self.provider.last_messages))
+
     def test_agent_task_plan_persists_and_resumes(self):
         created = self.call("/api/agent/tasks", "POST", {
             "title": "Проверка проекта",
