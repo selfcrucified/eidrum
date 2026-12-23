@@ -1,0 +1,132 @@
+"""Offline evaluation tests: scoring, streaming, route attribution, error denominators."""
+import json
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+
+import evaluate
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send(self, body):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(body.encode("utf-8"))
+
+    def do_GET(self):
+        if self.path == "/api/tags":
+            self.send(json.dumps({"models": [{"name": "mock:8b", "digest": "mock"}]}))
+        elif self.path == "/api/ps":
+            self.send(json.dumps({"models": [{"name": "mock:8b", "size_vram": 1048576}]}))
+        elif self.path == "/api/version":
+            self.send('{"version":"mock"}')
+        else:
+            self.send_error(404)
+
+    def do_POST(self):
+        payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.payloads.append(payload)
+        if not payload.get("stream"):
+            self.send('{"done":true}')
+            return
+        frames = [
+            {"message": {"content": "НЕТ"}, "done": False},
+            {"message": {}, "done": True, "eval_count": 3, "prompt_eval_count": 10,
+             "eval_duration": 1_000_000_000, "load_duration": 0, "done_reason": "stop"},
+        ]
+        self.send("\n".join(map(json.dumps, frames)) + "\n")
+
+
+class EvaluationTests(unittest.TestCase):
+    def setUp(self):
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.payloads = []
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.base = patch.object(evaluate.EvaluationProvider, "BASE", f"http://127.0.0.1:{self.server.server_port}")
+        self.base.start()
+
+    def tearDown(self):
+        self.base.stop()
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+    def test_strict_json_and_citations(self):
+        self.assertEqual(evaluate.check_answer('{"a":1}', {"a": True}), (False, True))
+        self.assertEqual(evaluate.check_answer('{"a":true,"a":true}', {"a": True}), (False, True))
+        self.assertEqual(evaluate.check_answer('{"a":true}', {"a": True}), (True, True))
+        self.assertEqual(evaluate.check_answer("нет [E1]", "НЕТ"), (False, True))
+        self.assertEqual(evaluate.check_answer("нет [E1]", "НЕТ", {"sources":[{"id":"E1"}]}), (True, True))
+        self.assertEqual(evaluate.check_answer("НЕТ", "НЕТ", {"action_warnings":["tests"]}), (True, False))
+        self.assertEqual(evaluate.check_answer("ёж", "Ёж", strict_case=True), (False, True))
+        self.assertEqual(evaluate.check_answer("380.0", 380), (True, True))
+        self.assertEqual(evaluate.check_answer("около 380", 380), (False, True))
+        self.assertEqual(evaluate.check_answer(r"Вычисление. Ответ: $\boxed{380}$", 380), (True, True))
+        self.assertEqual(evaluate.check_answer("380 было промежуточным результатом. Ответ: 381", 380), (False, True))
+        self.assertEqual(evaluate.check_answer("Ответ: 380.0", 380), (True, True))
+
+    def test_direct_and_real_application_http(self):
+        provider = evaluate.EvaluationProvider(context=4096, max_tokens=256, seed=7)
+        direct = evaluate.run_case(provider, "mock:8b", "logic", "logic", "Только НЕТ", "НЕТ", "direct")
+        self.assertTrue(direct["pass"], direct)
+        self.assertEqual(direct["model_calls"], 1)
+        self.assertEqual(direct["tokens_per_s"], 3.0)
+        self.assertEqual(direct["loaded_vram_mib"], 1.0)
+        self.assertEqual(self.server.payloads[0]["options"], {"num_ctx":4096,"num_predict":256,"temperature":0.0,"seed":7})
+        with patch.object(evaluate, "CORE", (("logic","logic","Только НЕТ","НЕТ"),
+                                            ("math","math","Вычисли 7*8","56"))):
+            results = list(evaluate.run_app(provider, "mock:8b", ("core",), 64, "auto", "auto"))
+        self.assertTrue(all(r["pass"] for r in results), results)
+        self.assertEqual(results[0]["model_calls"], 1)
+        self.assertEqual(results[1]["model_calls"], 0)
+        self.assertEqual(results[1]["route"], "calculate")
+        self.assertEqual(results[1]["grounding"]["status"], "deterministic")
+
+    def test_errors_and_memory_checks_count_as_failures(self):
+        provider = evaluate.EvaluationProvider()
+        def invalid(prompt):
+            yield {"type":"delta","text":"НЕТ"}  # No done event.
+        failed = evaluate.run_case(provider,"mock:8b","x","logic","prompt","НЕТ","eidrum",invalid)
+        self.assertIn("error",failed)
+        self.assertFalse(failed["pass"])
+        def memory(prompt):
+            yield {"type":"delta","text":"НЕТ"}
+            yield {"type":"done","recall_links":[]}
+        missed = evaluate.run_case(provider,"mock:8b","y","memory","prompt","НЕТ","eidrum",memory,{"linked_id":37})
+        self.assertFalse(missed["pass"])
+        self.assertTrue(missed["exact"])
+        groups = evaluate.summarize([failed, missed])
+        self.assertEqual((groups[0]["passed"],groups[0]["total"],groups[0]["errors"]),(0,2,1))
+        self.assertEqual(groups[1]["total"],1)  # comparable core excludes retrieval
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)/"report.json"
+            evaluate.save_report(path, {"suite_version":"1"},[failed,missed])
+            self.assertFalse(json.loads(path.read_text(encoding="utf-8"))["complete"])
+            evaluate.save_report(path, {},[missed],complete=True)
+            self.assertTrue(json.loads(path.read_text(encoding="utf-8"))["complete"])
+
+    def test_cli_partial_and_final_report(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)/"report.json"
+            with patch.object(evaluate, "CORE", (("logic","logic","Только НЕТ","НЕТ"),)):
+                evaluate.main(["--models","mock:8b","--mode","direct","--suite","core","--output",str(path)])
+            result=json.loads(path.read_text(encoding="utf-8"))
+            self.assertTrue(result["complete"])
+            self.assertEqual(result["settings"]["expected_rows"],1)
+            self.assertEqual(result["summary"][0]["passed"],1)
+            self.assertEqual(result["settings"]["models"]["mock:8b"]["digest"],"mock")
+            self.assertEqual(len(result["results"]),1)
+            self.assertFalse(any(x.get("keep_alive")==0 for x in self.server.payloads))
+            with self.assertRaises(SystemExit):
+                evaluate.main(["--models","missing:8b","--output",str(Path(temp)/"missing.json")])
+
+
+if __name__ == "__main__":
+    unittest.main()

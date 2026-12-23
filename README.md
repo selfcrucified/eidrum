@@ -77,6 +77,15 @@ Close the previous application before updating or renaming its folder. Keep the 
 - ComfyUI local image generation with the installed `DreamShaper8_pruned.safetensors` checkpoint (512вЂ“768 px, 5вЂ“30 steps).
 - HX Noire interface.
 
+## Local intelligence regression benchmark
+
+Run `python -m benchmark.evaluate --models MODEL1 MODEL2` from the repository
+root with installed Ollama models. The runner compares 15 deterministic core
+questions directly and through EIDRUM plus five isolated memory scenarios,
+records model digests, latency, throughput, provenance and failures, and supports
+routing/grounding ablations. See [benchmark documentation](benchmark/README.md).
+It does not read personal history, download models or execute generated code.
+
 ## Evidence and source attribution
 
 With **Источники** enabled, selected local evidence is marked with turn-specific

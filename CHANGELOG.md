@@ -2,6 +2,8 @@
 
 ## 0.5.0-dev
 
+- Added a reproducible local intelligence evaluation runner: paired direct Ollama and full EIDRUM HTTP tests, isolated synthetic memory fixtures, strict deterministic scoring, model/version provenance, atomic incremental reports, latency, throughput, VRAM snapshots, inference-call counts and configurable routing/grounding ablations. No model downloads or generated code execution.
+
 - Added typed, turn-scoped evidence markers for actual selected memory, document, user, task and tool fragments; streaming rejection of unissued citations, literal-marker isolation between turns, narrow unsupported action and URL warnings (including passive test-completion claims discovered in a live Qwen test), persisted source cards with record navigation, and opt-out controls. Added valid bounded tool-event JSON and repaired archive-source navigation. Source presence is explicitly distinguished from factual verification.
 
 - Added CPU-only adaptive chat strategy routing: fast social turns skip archive/semantic retrieval, historical queries redistribute the existing context budget, explicit complex prompts request self-review, exact arithmetic and unsupported live-source questions bypass model inference, and explicit local read requests execute one fixed allowlisted preflight. Added manual chat/agent modes, persisted route traces, legacy/backup migration and regression tests for write denial and GPU-lock bypass.
