@@ -1,6 +1,14 @@
+<div align="center">
+
+<img src="./docs/logo.svg" width="100" alt="EIDRUM">
+
 # EIDRUM
 
-Local-first, model-agnostic AI platform by HX Bureau.
+**A local-first, model-agnostic AI platform.**
+
+HX Bureau · HX Noire
+
+</div>
 
 ## Windows quick start
 
