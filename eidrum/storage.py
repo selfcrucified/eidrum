@@ -714,9 +714,10 @@ class Store:
             step["suggested_role"] = select_agent_role(step.get("title"))
         return item
 
-    def get_agent_task(self, task_id):
+    def get_agent_task(self, task_id, *, chat=None):
+        where, params = readable_task_filter(chat) if chat is not None else ("1", ())
         with self.connect() as db:
-            row = db.execute("SELECT * FROM agent_tasks WHERE id=?", (task_id,)).fetchone()
+            row = db.execute("SELECT * FROM agent_tasks WHERE id=? AND (" + where + ")", (task_id, *params)).fetchone()
             if row is None:
                 raise KeyError("Задача агента не найдена")
             return self._agent_task_dict(row)

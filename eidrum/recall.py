@@ -21,6 +21,8 @@ STOP_WORDS = frozenset("""
 говорила написала писал раньше пожалуйста нужно надо был бы опять продолжим
 продолжаем продолжай остановились остановился остановилась делали обсуждали
 закончили потом дальше сейчас последнее прошлый прошлое чат чате
+продолжи продолжить продолжение возобнови доделай пили газуй продолжим продолжать
+continue resume
 the a an and or to in of for on is are was were be been with you your me my i
 what how where when why who did do can could please remember recall tell said
 """.split())
@@ -40,7 +42,8 @@ def keywords(text):
 
 def resume_intent(text):
     return bool(re.search(r"\b(где (?:мы )?остановились|что (?:мы )?(?:делали|обсуждали)|"
-                          r"продолжаем|продолжим|продолжай|continue|where did we leave off)\b",
+                          r"продолжаем|продолжим|продолжай|продолжи|продолжить|возобнови|доделай|пили дальше|"
+                          r"что осталось|что дальше|следующий (?:шаг|этап)|с чего продолжить|continue|resume|where did we leave off|next step)\b",
                           text.casefold()))
 
 

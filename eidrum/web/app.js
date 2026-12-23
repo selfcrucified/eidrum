@@ -311,10 +311,10 @@ function renderMessages(messages){
     }
     if(m.episode_sources?.length){
       const refs=document.createElement("div");refs.className="document-references";
-      const kinds={decision:"Решение",action:"Действие",failure:"Сбой",outcome:"Результат"};
+      const kinds={decision:"Решение",action:"Действие",failure:"Сбой",outcome:"Результат",next_step:"Намеченный шаг",blocker:"Блокер"};
       for(const source of m.episode_sources){
         const button=document.createElement("button");button.type="button";button.className="secondary";
-        button.textContent=(kinds[source.kind]||"Эпизод")+" · #"+source.message_id+(source.related_decision_id?" (возможно, после #"+source.related_decision_id+")":"");
+        button.textContent=(kinds[source.kind]||"Эпизод")+" · #"+source.message_id+(source.related_decision_id?(source.relation==="cross_chat_anchor_candidate"?" (общий маркер: "+source.anchor+", #"+source.related_decision_id+")":" (возможно, после #"+source.related_decision_id+")"):"");
         button.onclick=()=>openSummarySource(source.chat_id,source.message_id);
         refs.append(button);
       }

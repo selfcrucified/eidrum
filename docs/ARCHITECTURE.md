@@ -273,19 +273,27 @@ CPU-only episode retrieval block before associative and summary expansions.
 The ordinary archive still handles general questions. The episode query removes
 generic intent words, reuses lexical retrieval (including the Unicode fallback),
 then examines at most four verified topical seeds and eight preceding/following
-eligible messages per seed. With no topic, continuation in a new chat inspects
+eligible messages per seed. Up to two directly scored semantic hits (cosine
+similarity at least 0.55) may seed the same bounded search when embeddings
+are already enabled. No second embedding request is made; attached neighbors
+without their own score are not semantic seeds. With no topic, continuation in a new chat inspects
 only the latest accessible source chat; in an existing chat it stays in that chat.
 Source messages are rechecked with the same project, immutable recall scope and
 recent-window cutoff as ordinary archive retrieval; disabled memory skips this
 block. An explicit supported historical date restricts episode seeds and neighbors.
 
-Simple multilingual text patterns label reported decisions, actions, failures
-and outcomes, skipping obvious questions and conditional statements. The
+Simple multilingual text patterns label reported decisions, actions, failures,
+outcomes, stated next steps and blockers, skipping obvious questions and
+conditional statements. Continuation requests prefer the last explicit checkpoint
+in a message, so a report such as “Done; next step: test CI” retains that step. The
 classification is provisional, takes at most one label per message and examines
 a bounded 6,000-character prefix. A preceding decision in the same source chat,
 scope and small source window can be associated with an outcome or failure;
 untagged outcomes in a topical query must be particularly close to a matching
-decision. Different chats are never directly linked by this heuristic. These
+decision. Across two accessible chats, a decision and result may be connected only when
+both are topical and share a literal multiword/technical anchor (or two distinct
+anchors), in the same scope; ambiguous matches among retrieved prior decisions
+are not linked. Semantic similarity alone never establishes this relation. These
 are candidates for chronology, not verified event dates, causes or facts.
 
 The block uses at most five dated, attributed excerpts and up to 1,050 characters
@@ -297,8 +305,22 @@ is recorded only if the corresponding decision was also included. The local
 interface links to original messages; backup/restore preserves the metadata and
 legacy databases get an empty default. Source deletion removes subsequent recall
 but does not rewrite preceding generated answers. No extra inference model or
-embedding pass is required. Semantic outcome linking and real-model answer
-quality still require separate validation.
+embedding pass is required. The semantic threshold and real-model answer quality still require separate
+validation.
+
+### Continuation and saved tasks
+
+Explicit requests to resume work also recover the actual existing agent task
+state independently of archive quotations. A named topic selects up to two
+relevant uncompleted tasks; an explicit task ID uses a scoped direct lookup
+(including completed tasks, so a finished task is not treated as pending). A
+context-free request in an existing chat restricts candidates to originating
+tasks; a new chat may show recent accessible candidates. Foreign projects,
+private scopes, and memory-disabled tasks are excluded. The bounded 600-character
+block includes stored status, first incomplete step, blocker note and last
+completed step. It consumes the existing recall allowance and performs no
+mutations or agent execution. Named resume questions no longer silently fall
+back to the unrelated latest dialogue when lexical search finds nothing.
 
 ## Hierarchical conversation memory
 

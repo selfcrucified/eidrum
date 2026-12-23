@@ -87,6 +87,8 @@ class SemanticTests(unittest.TestCase):
         self.assertEqual(self.store.recall_messages(current,keywords("двухколёсный")), [])
         result, facts = self.index.search(current,"двухколёсный",None)
         self.assertIn(mid, [r["id"] for r in result])
+        self.assertGreaterEqual(next(r for r in result if r["id"] == mid)["semantic_score"], .55)
+        self.assertNotIn("semantic_score", next(r for r in result if "обслуживание" in r["content"]))
         self.assertNotIn(secret, [r["id"] for r in result])
         self.assertTrue(any("обслуживание" in r["content"] for r in result))
         _, facts = self.index.search(current,"хвостатая",None)

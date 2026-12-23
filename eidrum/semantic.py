@@ -412,7 +412,7 @@ class SemanticMemory:
                         created,persona_name FROM messages WHERE id=?""", (offset+1, size, mid)).fetchone()
                     if not row:
                         continue
-                    records.append(dict(row))
+                    records.append({**dict(row), "semantic_score": score})
                     seen.add(mid)
                     if len(records) >= limit:
                         break
