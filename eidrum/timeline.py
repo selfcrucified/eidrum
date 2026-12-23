@@ -96,7 +96,7 @@ def timeline_terms(terms):
     return [t for t in terms if not t.startswith(ignore) and not t.isdecimal()]
 
 
-def timeline_lines(records, terms, budget=HISTORY_CHARS):
+def timeline_lines(records, terms, budget=HISTORY_CHARS, *, sources=None):
     from .recall import excerpt
     lines = []
     for row in records:
@@ -111,5 +111,7 @@ def timeline_lines(records, terms, budget=HISTORY_CHARS):
             break
         line = label + excerpt(row["content"], terms, min(520, budget - len(label) - 1))
         lines.append(line)
+        if sources is not None:
+            sources.append({"fact_id": row["memory_id"]})
         budget -= len(line) + 1
     return lines

@@ -13,6 +13,7 @@ from .links import migrate_link_schema
 from .episodes import migrate_episode_schema, EPISODE_LIMIT
 from .review import migrate_review_schema
 from .routing import migrate_routing_schema
+from .grounding import migrate_grounding_schema
 from .conflicts import migrate_conflict_schema
 from .brand import PRODUCT_NAME, PRE_REBRAND_NAME, BUREAU_NAME, PRE_BUREAU_NAME
 
@@ -126,6 +127,7 @@ class Store:
             migrate_episode_schema(db)
             migrate_review_schema(db)
             migrate_routing_schema(db)
+            migrate_grounding_schema(db)
             migrate_conflict_schema(db)
             from .semantic import migrate_semantic_schema
             migrate_semantic_schema(db)
@@ -440,7 +442,7 @@ class Store:
             filenames = {r["id"]:r["filename"] for r in db.execute("SELECT id,filename FROM attachments WHERE chat_id=?",(chat_id,))}
             ordered = []
             for message in db.execute(
-                "SELECT id,role,content,attachments,persona_name,document_sources,summary_sources,recall_links,memory_conflicts,episode_sources,review_result,routing_result FROM messages WHERE chat_id=? ORDER BY id",
+                "SELECT id,role,content,attachments,persona_name,document_sources,summary_sources,recall_links,memory_conflicts,episode_sources,review_result,routing_result,grounding_result FROM messages WHERE chat_id=? ORDER BY id",
                 (chat_id,),
             ):
                 item = {**dict(message), "attachments": json.loads(message["attachments"] or "[]"),
@@ -450,7 +452,8 @@ class Store:
                         "memory_conflicts":json.loads(message["memory_conflicts"] or "[]"),
                         "episode_sources":json.loads(message["episode_sources"] or "[]"),
                         "review_result":json.loads(message["review_result"] or "{}"),
-                        "routing_result":json.loads(message["routing_result"] or "{}")}
+                        "routing_result":json.loads(message["routing_result"] or "{}"),
+                        "grounding_result":json.loads(message["grounding_result"] or "{}")}
                 item["attachment_names"] = [filenames[aid] for aid in item["attachments"] if type(aid) is int and aid in filenames]
                 ordered.append((message["id"], 0, item))
             for event in db.execute(
@@ -645,7 +648,7 @@ class Store:
                 raise KeyError("Документ не найден")
             index_attachment(db,document_id)
 
-    def append(self, chat_id, role, content, attachments=None, document_sources=None, summary_sources=None, recall_links=None, memory_conflicts=None, episode_sources=None, review_result=None, routing_result=None):
+    def append(self, chat_id, role, content, attachments=None, document_sources=None, summary_sources=None, recall_links=None, memory_conflicts=None, episode_sources=None, review_result=None, routing_result=None, grounding_result=None):
         now = time.time()
         with self.connect() as db:
             row = db.execute("SELECT * FROM chats WHERE id=?", (chat_id,)).fetchone()
@@ -665,14 +668,15 @@ class Store:
                 if incompatible:
                     scope = -1
             cursor = db.execute(
-                "INSERT INTO messages(chat_id,role,content,created,attachments,persona_name,recall_scope,document_sources,summary_sources,recall_links,memory_conflicts,episode_sources,review_result,routing_result) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO messages(chat_id,role,content,created,attachments,persona_name,recall_scope,document_sources,summary_sources,recall_links,memory_conflicts,episode_sources,review_result,routing_result,grounding_result) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (chat_id,role,content,now,json.dumps(attachments or []),persona_name,scope,json.dumps((document_sources or [])[:6],ensure_ascii=False),
                  json.dumps((summary_sources or [])[:12],ensure_ascii=False),
                  json.dumps((recall_links or [])[:2],ensure_ascii=False),
                  json.dumps((memory_conflicts or [])[:3],ensure_ascii=False),
                  json.dumps((episode_sources or [])[:EPISODE_LIMIT],ensure_ascii=False),
                  json.dumps(review_result or {},ensure_ascii=False),
-                 json.dumps(routing_result or {},ensure_ascii=False)),
+                 json.dumps(routing_result or {},ensure_ascii=False),
+                 json.dumps(grounding_result or {},ensure_ascii=False)),
             )
             message_id = cursor.lastrowid
             if role == "user":
@@ -687,8 +691,15 @@ class Store:
         return message_id
 
     def add_tool_event(self, chat_id, message_id, name, arguments, result):
-        arguments_json = json.dumps(arguments, ensure_ascii=False)[:4000]
-        result_json = json.dumps(result, ensure_ascii=False)[:16000]
+        def bounded_json(value, limit):
+            payload = json.dumps(value, ensure_ascii=False)
+            if len(payload) <= limit:
+                return payload
+            # Never truncate serialized JSON mid-string: a large tool result must
+            # not make the entire conversation unreadable on reload.
+            return json.dumps({"truncated": True, "preview": payload[:limit//4]}, ensure_ascii=False)
+        arguments_json = bounded_json(arguments, 4000)
+        result_json = bounded_json(result, 16000)
         with self.connect() as db:
             db.execute(
                 "INSERT INTO tool_events(chat_id,message_id,name,arguments,result,created) VALUES(?,?,?,?,?,?)",

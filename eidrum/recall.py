@@ -75,7 +75,7 @@ def excerpt(text, terms, limit=EXCERPT_CHARS):
     return ("…" if start else "") + text[start:end] + ("…" if end < len(text) else "")
 
 
-def select_facts(memories, terms, budget=FACT_CHARS, semantic_scores=None):
+def select_facts(memories, terms, budget=FACT_CHARS, semantic_scores=None, *, sources=None):
     """Prioritize relevant facts, then recent saved preferences, without unbounded prompts."""
     semantic_scores = semantic_scores or {}
     project_keys = {(m.get("persona_id"),m.get("fact_key")) for m in memories
@@ -97,6 +97,8 @@ def select_facts(memories, terms, budget=FACT_CHARS, semantic_scores=None):
             break
         line = label + excerpt(item["content"], terms, min(520, budget - len(label) - 1))
         lines.append(line)
+        if sources is not None:
+            sources.append({"fact_id": item["id"]})
         budget -= len(line) + 1
     return lines
 

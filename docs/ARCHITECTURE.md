@@ -21,6 +21,39 @@
 6. Tool output is returned to the model and shown in the UI.
 7. The agent loop is capped at three tool rounds per user turn.
 
+## Evidence attribution
+
+`eidrum/grounding.py` builds an ephemeral, typed source ledger from the actual
+scope-filtered excerpts selected for inference, not from model-generated
+citations or a fresh unrestricted search. Current user input, saved records,
+historical/retired versions, archival user/assistant excerpts, document excerpts,
+tentative associative matches, task-state snippets and successful/failed tool
+results retain distinct provenance types. At most 18 static and 28 total entries
+are labeled, leaving slots for tools. Source markers are inserted using ephemeral
+placeholders after escaping citation lookalikes in the underlying text. No
+additional model or independent external verification is performed.
+
+Grounded turns expose short source markers in context and native tool references
+in a small system manifest; native tool content remains JSON. The bounded
+streaming citation filter retains only incomplete marker suffixes, validates
+references against the turn ledger and substitutes a visible marker for
+invented references. After generation a CPU-only audit compares external URLs
+with tagged input fragments and checks a deliberately narrow set of affirmative first-person, omitted-subject
+and passive test/Git completion claims against current successful tool events.
+An unsupported execution claim also receives a server-authored correction note
+in the answer, so copying the text retains the warning.
+Mentions in quotes/code and general factual claims are not treated as verified.
+A valid marker establishes source availability only, never semantic entailment,
+truth or confidence. Failed/incomplete/uncited responses remain visibly distinct.
+
+The final `grounding_result` stores status, used references with compact previews,
+invalid markers, unmatched action/URL warnings and a bounded execution list;
+original archive records remain intact. Migration runs on startup and backup
+restore. Current tool result persistence uses valid bounded JSON, including
+explicitly marked previews for oversized outputs. Grounding is opt-out via the
+composer and API. Ordinary no-evidence chat retains the existing streaming
+protocol unless an explicit unsupported action claim is detected.
+
 ## Adaptive turn routing
 
 `eidrum/routing.py` selects a deterministic plan from the current user text

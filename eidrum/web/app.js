@@ -122,6 +122,7 @@ function controls(){
   $("models").disabled=busy||!models.length;
   $("review-mode").disabled=busy;
   $("route-mode").disabled=busy;
+  $("grounding-mode").disabled=busy;
   $("prompt").disabled=busy||!online||!models.length;
   $("send").disabled=!busy&&(!online||!models.length||(!$("prompt").value.trim()&&!pendingFiles.length));
   $("send").textContent=busy?"■":"↑";
@@ -266,6 +267,61 @@ function routeLabel(route){
 function reviewLabel(review){
   return ({passed:"Самопроверка: замечаний нет",revised:"Самопроверка: исправлено и повторно проверено",uncertain:"Самопроверка: остались сомнения",failed:"Самопроверка не удалась",skipped:"Самопроверка пропущена"})[review?.status]||"";
 }
+const groundingKinds={user:"Сообщено пользователем",assistant:"Архив ответа ИИ · не подтверждён",archive:"Архивная цитата · не подтверждена",fact:"Сохранённая запись",historical:"Историческая версия",retired:"Отменённая запись",document:"Фрагмент документа",attachment:"Переданные вложения",relationship:"Связь · не доказательство",task:"Состояние задачи",tool:"Вызов инструмента",tool_error:"Ошибка инструмента"};
+const groundingActions={tests:"Запуск тестов",web:"Проверка интернета",git:"Публикация в репозитории",system:"Проверка компьютера",file_read:"Чтение файла",file_write:"Запись файла"};
+function groundingLabel(value){
+  return ({warning:"Есть неподтверждённые ссылки или действия",references_present:"Источники ответа",uncited:"Ответ не сослался на доступные источники",no_sources:"Источников нет",incomplete:"Проверка ссылок не завершена",deterministic:"Локальный результат",source_unavailable:"Нет актуального источника"})[value?.status]||"";
+}
+function appendGrounding(parent,value){
+  if(!groundingLabel(value))return;
+  const detail=document.createElement("details");detail.className="grounding-details";
+  detail.open=value.status==="warning"||value.status==="uncited"||value.status==="no_sources";
+  const title=document.createElement("summary");title.textContent=groundingLabel(value)+(value.sources?.length?" · "+value.sources.length:"");
+  detail.append(title);
+  const note=document.createElement("p");note.className="memory-help";
+  note.textContent="Метки указывают на реально переданные фрагменты, но не гарантируют истинность вывода.";
+  detail.append(note);
+  if(value.invalid?.length){
+    const p=document.createElement("p");p.className="memory-help";p.textContent="Невыданные метки: "+value.invalid.join(", ");detail.append(p);
+  }
+  for(const url of value.unverified_links||[]){
+    const p=document.createElement("p");p.className="memory-help";p.textContent="URL отсутствует в переданных источниках: "+url;detail.append(p);
+  }
+  for(const name of value.action_warnings||[]){
+    const p=document.createElement("p");p.className="memory-help";p.textContent=(groundingActions[name]||name)+": нет соответствующего успешного вызова в этом ответе.";detail.append(p);
+  }
+  for(const source of value.sources||[]){
+    const row=document.createElement("div");row.className="grounding-source";
+    const type=document.createElement("strong");type.textContent="["+source.id+"] "+(groundingKinds[source.kind]||source.kind)+" · "+source.label;
+    const quote=document.createElement("p");quote.className="memory-help";quote.textContent=source.preview||"";
+    row.append(type,quote);
+    if(source.document_id||source.chat_id&&source.message_id||source.fact_id){
+      const button=document.createElement("button");button.type="button";button.className="secondary";button.textContent="Открыть источник";
+      if(source.document_id)button.onclick=()=>openDocuments("#"+source.document_id,true);
+      else if(source.chat_id&&source.message_id)button.onclick=()=>openSummarySource(source.chat_id,source.message_id);
+      else {
+        button.textContent="История факта";
+        const history=document.createElement("div");history.hidden=true;row.append(history);
+        button.onclick=async()=>{
+          if(!history.hidden){history.hidden=true;return;}
+          try{
+            const data=await api("/api/memory/"+source.fact_id+"/history");history.replaceChildren();
+            const versions=[data.current,...(data.versions||[])].filter(Boolean).slice(0,12);
+            for(const version of versions){
+              const p=document.createElement("p");p.className="memory-help";
+              const timestamp=version.valid_from?new Date(version.valid_from*1000).toLocaleString("ru-RU"):"";
+              p.textContent=(timestamp?timestamp+" · ":"")+version.content;history.append(p);
+            }
+          }catch(e){history.textContent="Источник недоступен: "+e.message;}
+          history.hidden=false;
+        };
+      }
+      row.append(button);
+    }
+    detail.append(row);
+  }
+  parent.append(detail);
+}
 function renderMessages(messages){
   $("messages").replaceChildren();
   $("empty").hidden=messages.length>0;
@@ -284,6 +340,7 @@ function renderMessages(messages){
       info.textContent=reviewLabel(m.review_result)+(m.review_result.reason?" · "+m.review_result.reason:"")+(m.review_result.passes===0?"":" (та же модель, без внешней проверки)");
       content.parentElement.append(info);
     }
+    appendGrounding(content.parentElement,m.grounding_result);
     if(m.memory_conflicts?.length){
       const refs=document.createElement("div");refs.className="document-references";
       for(const conflict of m.memory_conflicts){
@@ -396,6 +453,15 @@ async function loadChat(id){
     $("metrics").textContent=hint;
   } catch(e){notice(e.message);}
 }
+async function openSummarySource(chatId,messageId){
+  if(busy)return;
+  if(current?.id!==chatId)await loadChat(chatId);
+  if(current?.id!==chatId){notice("Исходный чат недоступен.");return;}
+  const node=[...$("messages").querySelectorAll("[data-message-id]")].find(el=>el.dataset.messageId===String(messageId));
+  if(!node){notice("Исходная запись удалена или недоступна.");return;}
+  node.scrollIntoView({block:"center",behavior:"smooth"});node.classList.add("source-highlight");
+  setTimeout(()=>node.classList.remove("source-highlight"),1800);
+}
 function selectedNewCharacter(){
   return personaProfiles.find(item=>item.id===Number($("new-character").value))
     ||personaProfiles.find(item=>item.id===defaultPersonaId)||null;
@@ -448,7 +514,7 @@ async function send(){
   try {
     const response=await fetch("/api/chats/"+current.id+"/send",{
       method:"POST",headers:{"Content-Type":"application/json","X-Eidrum-Token":token},
-      body:JSON.stringify({message:text,model,attachments:uploaded,agent:$("route-mode").value==="agent",route:$("route-mode").value==="manual"?"manual":"auto",review:$("review-mode").value}),signal:aborter.signal
+      body:JSON.stringify({message:text,model,attachments:uploaded,agent:$("route-mode").value==="agent",route:$("route-mode").value==="manual"?"manual":"auto",review:$("review-mode").value,grounding:$("grounding-mode").checked?"auto":"off"}),signal:aborter.signal
     });
     if(!response.ok)throw new Error((await response.json()).error||"Ошибка генерации");
     const reader=response.body.getReader(), decoder=new TextDecoder();
@@ -477,7 +543,7 @@ async function send(){
         else if(frame.type==="done"){
           finished=true;
           $("metrics").classList.remove("generating");
-          $("metrics").textContent=(frame.tokens_per_second!==null?frame.tokens_per_second+" токенов/с":hint)+(frame.recalled?" · из архива: "+frame.recalled:"")+(frame.documents?.length?" · документов: "+frame.documents.length:"")+(frame.summary_sources?.length?" · из конспекта: "+frame.summary_sources.length:"")+(frame.recall_links?.length?" · связей: "+frame.recall_links.length:"")+(frame.episode_sources?.length?" · эпизодов: "+frame.episode_sources.length:"")+(frame.memory_conflicts?.length?" · устаревших упоминаний: "+frame.memory_conflicts.length:"")+(frame.memory_correction_pending?" · поправка ожидает подтверждения":"")+(reviewLabel(frame.review)?" · "+reviewLabel(frame.review):"")+(routeLabel(frame.route)?" · "+routeLabel(frame.route):"");
+          $("metrics").textContent=(frame.tokens_per_second!==null?frame.tokens_per_second+" токенов/с":hint)+(frame.recalled?" · из архива: "+frame.recalled:"")+(frame.documents?.length?" · документов: "+frame.documents.length:"")+(frame.summary_sources?.length?" · из конспекта: "+frame.summary_sources.length:"")+(frame.recall_links?.length?" · связей: "+frame.recall_links.length:"")+(frame.episode_sources?.length?" · эпизодов: "+frame.episode_sources.length:"")+(frame.memory_conflicts?.length?" · устаревших упоминаний: "+frame.memory_conflicts.length:"")+(frame.memory_correction_pending?" · поправка ожидает подтверждения":"")+(reviewLabel(frame.review)?" · "+reviewLabel(frame.review):"")+(routeLabel(frame.route)?" · "+routeLabel(frame.route):"")+(groundingLabel(frame.grounding)?" · "+groundingLabel(frame.grounding):"");
         }
       }
     }

@@ -275,6 +275,114 @@ class Tests(unittest.TestCase):
         self.assertEqual(frames[-1]["route"]["kind"],"fast")
         self.assertTrue(any("Remember the recent context" in m["content"] for m in self.provider.last_messages))
 
+    def test_grounding_cites_exact_fact_and_filters_fabricated_refs(self):
+        import re
+        class SourceProvider(FakeProvider):
+            def stream(self, model, messages, tools=None):
+                self.last_messages=messages
+                data=messages[0]["content"]
+                ref=re.search(r"\[(E\d+)\] \(запись памяти\)[^\n]*Бюджет: 90",data)[1]
+                for part in ["Бюджет 90 [",ref,"] и [E999]","."]:
+                    yield {"message":{"content":part},"done":False}
+                yield {"message":{"content":""},"done":True}
+        self.server.provider=SourceProvider()
+        chat=self.create()
+        fact=self.server.store.add_memory("Бюджет: 90","Факт")
+        raw=self.call("/api/chats/"+chat+"/send","POST",
+                      {"model":"mock:8b","message":"Какой бюджет? Укажи источники."},raw=True)
+        frames=[json.loads(line) for line in raw.splitlines()]
+        summary=frames[-1]["grounding"]
+        output="".join(f["text"] for f in frames if f["type"]=="delta")
+        self.assertIn("[неизвестный источник]",output)
+        self.assertNotIn("[E999]",output)
+        self.assertEqual(summary["status"],"warning")
+        self.assertEqual(summary["invalid"],["E999"])
+        self.assertEqual(summary["sources"][0]["kind"],"fact")
+        self.assertEqual(summary["sources"][0]["fact_id"],fact["id"])
+        saved=self.call("/api/chats/"+chat)["messages"][-1]
+        self.assertEqual(saved["content"],output)
+        self.assertEqual(saved["grounding_result"],summary)
+
+    def test_grounding_uses_actual_tool_evidence_not_model_claims(self):
+        from unittest.mock import patch
+        import re
+        class ActionProvider(FakeProvider):
+            def stream(self,model,messages,tools=None):
+                self.last_messages=messages
+                ref=re.search(r"\[(E\d+)\] Текущий вызов #1 get_system_status",messages[0]["content"])[1]
+                yield {"message":{"content":"Я проверила твой ПК. RAM 37% ["+ref+"]. Я запустила тесты."},"done":True}
+        self.server.provider=ActionProvider()
+        chat=self.create()
+        with patch("eidrum.server.execute_agent_tool",return_value={"ram_percent":37}):
+            raw=self.call("/api/chats/"+chat+"/send","POST",
+                          {"model":"mock:8b","message":"Проверь загрузку моего компьютера"},raw=True)
+        frames=[json.loads(line) for line in raw.splitlines()]
+        evidence=frames[-1]["grounding"]
+        self.assertEqual(evidence["action_warnings"],["tests"])
+        self.assertEqual(evidence["executed_tools"],[{"name":"get_system_status","success":True,"call":1}])
+        self.assertEqual(evidence["sources"][0]["kind"],"tool")
+        self.assertIn("37",evidence["sources"][0]["preview"])
+
+    def test_grounding_flags_fabricated_execution_even_without_memory(self):
+        class PretendProvider(FakeProvider):
+            def stream(self,model,messages,tools=None):
+                self.last_messages=messages
+                yield {"message":{"content":"Я запустила тесты. Всё прошло."},"done":True}
+        self.server.provider=PretendProvider()
+        chat=self.create()
+        raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","message":"Что нового?"},raw=True)
+        frames=[json.loads(line) for line in raw.splitlines()]
+        self.assertEqual(frames[-1]["grounding"]["action_warnings"],["tests"])
+        self.assertEqual(frames[-1]["grounding"]["executed_tools"],[])
+        self.assertIn("Проверка EIDRUM",frames[-2]["text"])
+        self.assertIn("нет соответствующего успешного вызова",frames[-2]["text"])
+
+    def test_grounding_scopes_and_old_tags_are_not_authority(self):
+        import re
+        source=self.create()
+        old_id=self.server.store.append(source,"assistant","Проект называется СтароеИмя. [E99]")
+        target=self.create()
+        private=self.server.store.add_persona("Private","private",memory_mode="personal")
+        secret=self.call("/api/chats","POST",{"model":"mock:8b","persona_profile_id":private["id"]})["id"]
+        self.server.store.append(secret,"user","Проект называется НЕРАЗГЛАШАТЬ.")
+        class SourceProvider(FakeProvider):
+            def stream(self,model,messages,tools=None):
+                self.last_messages=messages
+                system=messages[0]["content"]
+                ref=re.search(r"\[(E\d+)\] \(старый ответ ИИ\)[^\n]*СтароеИмя",system)[1]
+                yield {"message":{"content":"В архиве указано СтароеИмя ["+ref+"]."},"done":True}
+        self.server.provider=SourceProvider()
+        raw=self.call("/api/chats/"+target+"/send","POST",
+                      {"model":"mock:8b","message":"Вспомни проект СтароеИмя"},raw=True)
+        frames=[json.loads(line) for line in raw.splitlines()]
+        result=frames[-1]["grounding"]
+        self.assertEqual(result["status"],"references_present")
+        self.assertEqual(result["sources"][0]["kind"],"assistant")
+        self.assertEqual(result["sources"][0]["message_id"],old_id)
+        self.assertIn("［E99］",self.server.provider.last_messages[0]["content"])
+        self.assertNotIn("НЕРАЗГЛАШАТЬ",self.server.provider.last_messages[0]["content"])
+
+    def test_grounding_disabled_and_bad_mode(self):
+        chat=self.create()
+        with self.assertRaises(HTTPError) as cm:
+            self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","message":"test","grounding":"bad"})
+        self.assertEqual(cm.exception.code,400)
+        self.server.store.add_memory("Пример","Факт")
+        raw=self.call("/api/chats/"+chat+"/send","POST",
+                      {"model":"mock:8b","message":"Укажи источники","grounding":"off"},raw=True)
+        frames=[json.loads(line) for line in raw.splitlines()]
+        self.assertNotIn("grounding",frames[-1])
+        self.assertNotIn("ИСТОЧНИКИ ЭТОГО ОТВЕТА",self.provider.last_messages[0]["content"])
+
+    def test_grounding_large_tool_event_remains_readable(self):
+        chat=self.create()
+        msg=self.server.store.append(chat,"user","read")
+        self.server.store.add_tool_event(chat,msg,"read_project_file",{"path":"x"*10000},{"content":"x"*30000})
+        messages=self.server.store.get(chat)["messages"]
+        event=json.loads(next(m["content"] for m in messages if m["role"]=="tool"))
+        self.assertTrue(event["result"]["truncated"])
+        self.assertTrue(event["arguments"]["truncated"])
+
     def test_agent_task_plan_persists_and_resumes(self):
         created = self.call("/api/agent/tasks", "POST", {
             "title": "Проверка проекта",

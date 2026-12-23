@@ -298,3 +298,11 @@ dialog textarea { width:100%; resize:vertical; max-height:50vh; background:var(-
 .memory-conflict p {margin:0;}
 
 .agent-toggle select { color:inherit; font:inherit; background:var(--panel); border:0; max-width:76px; }
+
+.grounding-details {border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:5px;font-size:12px;color:var(--muted);}
+.grounding-details summary {cursor:pointer;color:var(--text);font-size:12px;}
+.grounding-details > .memory-help {margin:8px 0 0;}
+.grounding-source {border-top:1px solid var(--line);padding:8px 0 2px;margin-top:8px;overflow-wrap:anywhere;}
+.grounding-source .memory-help {white-space:pre-wrap;margin:4px 0;}
+.grounding-source button {font-size:11px;}
+.source-highlight {outline:1px solid var(--red);outline-offset:5px;border-radius:6px;}

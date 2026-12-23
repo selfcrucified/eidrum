@@ -77,6 +77,30 @@ Close the previous application before updating or renaming its folder. Keep the 
 - ComfyUI local image generation with the installed `DreamShaper8_pruned.safetensors` checkpoint (512вЂ“768 px, 5вЂ“30 steps).
 - HX Noire interface.
 
+## Evidence and source attribution
+
+With **Источники** enabled, selected local evidence is marked with turn-specific
+references such as `[E1]`: user statements, saved records, older assistant
+replies, historical fact versions, document excerpts, tentative links, task
+checkpoints and current tool results. The model is asked to separate supplied
+data from conclusions and uncertainty. References that were not issued for this
+turn are replaced in the streamed answer and recorded as warnings. Citation-like
+text from archived messages and files cannot issue new references. The interface
+shows source type, a short captured excerpt and navigation to the original record
+or fact history where available. Invalid references and URLs absent from supplied
+evidence are flagged, as are narrow first-person and selected passive completion claims with no matching
+successful tool call in the current turn. Such claims receive a server-authored
+warning in the answer as well as in the evidence panel. Calculator output and unavailable live
+sources have deterministic provenance.
+
+This is not independent fact-checking: a real source can be incorrect, a model
+can cite it for the wrong claim, a URL may exist without having been verified,
+and the action check is heuristic. The local model has no internet verification
+tool in this pipeline. No extra inference pass is needed. The chat send API
+accepts `grounding: "auto" | "on" | "off"`; auto marks actual retrieved evidence
+and explicit evidence/tool/review turns, while ordinary unsupported dialogue
+remains streamed normally. Turn off **Источники** for literal text/citation tasks.
+
 ## Adaptive chat routing
 
 The composer mode **Авто** (default) selects a conservative, CPU-only strategy:

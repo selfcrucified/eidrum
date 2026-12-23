@@ -297,7 +297,7 @@ def episode_lines(rows, budget=EPISODE_CHARS, *, prefer_latest=False):
         line = lead + quote + suffix
         lines.append(line)
         sources.append({"text": quote, "label": "запись #" + str(row["id"]),
-                        "chat_id": row["chat_id"], "message_id": row["id"],
+                        "chat_id": row["chat_id"], "message_id": row["id"], "role": row["role"],
                         "kind": row["kind"], "related_decision_id": decision if decision in emitted else None,
                         "relation": relation, "anchor": row["anchor"] if relation == "cross_chat_anchor_candidate" else None})
         emitted.add(row["id"])
