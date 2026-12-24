@@ -8,12 +8,6 @@
 
 HX Bureau · HX Noire
 
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="./eidrum/web/shunt-still.webp">
-  <img src="./eidrum/web/shunt-idle.webp" width="112" alt="Shunt · HX Bureau mascot">
-</picture>
-
-
 </div>
 
 ## Windows quick start
