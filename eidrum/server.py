@@ -52,7 +52,7 @@ from .recall import (RECENT_CHARS, RECENT_MESSAGES, FACT_CHARS, RECALL_CHARS, RE
                      keywords, excerpt, select_facts, recall_lines, resume_intent)
 
 WEB = Path(__file__).parent / "web"
-ASSETS = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"), "/style.css": ("style.css", "text/css; charset=utf-8")}
+ASSETS = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"), "/style.css": ("style.css", "text/css; charset=utf-8"), "/shunt-idle.webp": ("shunt-idle.webp", "image/webp"), "/shunt-still.webp": ("shunt-still.webp", "image/webp")}
 CHAT_ROUTE = re.compile(r"^/api/chats/([a-f0-9]{32})(/send)?$")
 MAX_BODY = 180 * 1024 * 1024
 MAX_ATTACHMENT = 8 * 1024 * 1024
