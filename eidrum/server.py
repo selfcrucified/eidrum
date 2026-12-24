@@ -39,6 +39,7 @@ from .episodes import EPISODE_CHARS, episode_intent, episode_terms, recall_episo
 from .continuation import (TASK_CHARS, task_checkpoints, task_reference, resume_snapshot, RESUME_CHARS, RESUME_HEADING, exact_checkpoint_code)
 from .review import migrate_review_schema, reviewed_stream
 from .routing import AUTO_TOOL_NAMES, choose_route, context_limits, migrate_routing_schema
+from .model_routing import Choice, choose_model, get_settings as model_routing_settings, save_settings as save_model_routing
 from .formalization import PlanError, model_plan, render_answer as render_plan_answer, ONLY_NUMBER
 from .grounding import (EvidenceLedger, CitationFilter, INSTRUCTION as GROUNDING_INSTRUCTION,
                         wants_grounding, migrate_grounding_schema)
@@ -1342,6 +1343,24 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 self.json({"online": False, "models": [], "error": "Локальный Ollama недоступен. Запусти его и проверь установленные модели."})
             return
+        if path == "/api/model-routing" and method in ("GET", "PUT"):
+            if self.headers.get("X-Eidrum-Token") != self.server.token:
+                raise RequestError(403, "Запрос не авторизован")
+            if method == "GET":
+                self.json(model_routing_settings(self.server.store))
+            else:
+                data = self.body()
+                try:
+                    try:
+                        installed = self.server.provider.models()
+                    except Exception:
+                        # Allow clearing/turning off a saved configuration even
+                        # while Ollama is offline, but no new unavailable tags.
+                        installed = []
+                    self.json(save_model_routing(self.server.store, data, installed))
+                except ValueError as exc:
+                    raise RequestError(400, str(exc))
+            return
         if path == "/api/chats" and method == "POST":
             data = self.body()
             profile_id = self.persona_reference(data)
@@ -1436,6 +1455,10 @@ class Handler(BaseHTTPRequestHandler):
         model = self.text(data, "model", limit=200).strip()
         if not model:
             raise RequestError(400, "Выбери модель")
+        base_model = model
+        model_policy = data.get("model_policy", "fixed")
+        if model_policy not in ("fixed", "auto"):
+            raise RequestError(400, "Некорректный режим выбора модели")
         agent_mode = data.get("agent", False)
         if not isinstance(agent_mode, bool):
             raise RequestError(400, "Параметр agent должен быть логическим")
@@ -1464,9 +1487,9 @@ class Handler(BaseHTTPRequestHandler):
         proposed_correction = None
         try:
             chat = self.server.store.get(chat_id, include_messages=False)
-            if model not in self.server.provider.models():
+            installed = self.server.provider.models()
+            if model not in installed:
                 raise RequestError(400, "Модель не установлена")
-            self.server.store.update(chat_id, model=model, include_messages=False)
             attachment_ids = data.get("attachments", [])
             if not isinstance(attachment_ids, list) or len(attachment_ids) > 8 or any(type(x) is not int or not 1 <= x <= 2**63-1 for x in attachment_ids):
                 raise RequestError(400, "Некорректный список вложений")
@@ -1481,8 +1504,6 @@ class Handler(BaseHTTPRequestHandler):
             current = {"role": "user", "content": prompt}
             current_images = [base64.b64encode(Path(file["path"]).read_bytes()).decode("ascii")
                               for file in files if file["mime"].startswith("image/")]
-            if current_images and not any(tag in model.lower() for tag in ("vl", "llava", "minicpm-v", "moondream")):
-                raise RequestError(400, "Для анализа изображений выбери vision-модель, например qwen2.5vl:3b")
             if current_images:
                 current["images"] = current_images
             current["content"] += current_file_context(files,prompt)
@@ -1494,6 +1515,36 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 memory_enabled = False
                 persona_id, persona_name = None, ""
+            # Decide before retrieval/inference, using only the actual user turn.
+            resuming = resume_intent(prompt)
+            chronology = episode_intent(prompt)
+            selected_doc = requested_document(prompt)
+            latest_doc = selected_doc is None and latest_document_intent(prompt)
+            route = choose_route(prompt, route_mode, review_mode, agent=agent_mode,
+                                 attachments=bool(files), memory_enabled=memory_enabled,
+                                 memory_intent=(resuming or chronology or temporal_query(prompt)[0]
+                                                or selected_doc is not None or latest_doc))
+            routing_result = route.metadata()
+            # The selected model is turn-scoped. The chat continues to store the
+            # user's base tag, not a specialist used for a single task.
+            roles = model_routing_settings(self.server.store)["roles"] if model_policy == "auto" else {}
+            pinned = False
+            if model_policy == "auto" and chat.get("persona_profile_id") is not None:
+                with self.server.store.connect() as db:
+                    profile = db.execute("SELECT model FROM persona_profiles WHERE id=?",
+                                         (chat["persona_profile_id"],)).fetchone()
+                    pinned = bool(profile and profile["model"])
+            try:
+                choice = choose_model(base_model, installed, roles, route, prompt,
+                                      policy=model_policy, route_mode=route_mode, images=bool(current_images),
+                                      pinned=pinned)
+            except ValueError as exc:
+                raise RequestError(400, str(exc))
+            model = choice.selected_model or base_model
+            self.server.store.update(chat_id, model=base_model, include_messages=False)
+            if model_policy == "auto":
+                routing_result["model_selection"] = choice.metadata()
+
             if remember and remember.group(1).strip():
                 if not memory_enabled:
                     raise RequestError(409, "Долговременная память в этом чате выключена. Измени режим в профиле и примени его к чату.")
@@ -1515,16 +1566,6 @@ class Handler(BaseHTTPRequestHandler):
                     for candidate, category in memory_candidates(prompt):
                         self.server.store.suggest_memory(candidate, category, chat_id, persona_id, persona_name, project_id=chat.get("project_id"))
 
-            # Decide before retrieval/inference, using only the actual user turn.
-            resuming = resume_intent(prompt)
-            chronology = episode_intent(prompt)
-            selected_doc = requested_document(prompt)
-            latest_doc = selected_doc is None and latest_document_intent(prompt)
-            route = choose_route(prompt, route_mode, review_mode, agent=agent_mode,
-                                 attachments=bool(files), memory_enabled=memory_enabled,
-                                 memory_intent=(resuming or chronology or temporal_query(prompt)[0]
-                                                or selected_doc is not None or latest_doc))
-            routing_result = route.metadata()
             ledger = EvidenceLedger(grounding_mode, wants_grounding(grounding_mode, prompt, route)
                                     or (grounding_mode != "off" and bool(files)))
             mark_sources = grounding_mode != "off" and (route.kind != "fast" or grounding_mode == "on")
@@ -1612,6 +1653,8 @@ class Handler(BaseHTTPRequestHandler):
                     # inference, not incremented or guessed by a language model.
                     answer,source = literal_checkpoint
                     routing_result.update(reason="checkpoint_literal", checkpoint_extract=True)
+                    if model_policy == "auto":
+                        routing_result["model_selection"] = Choice(base_model, None, "none", "no_inference").metadata()
                     episode_refs = [{key:source[key] for key in ("chat_id","message_id","kind",
                                     "related_decision_id","relation","anchor")}]
                     ledger.tag("user" if source["role"]=="user" else "assistant",source["text"],
@@ -1636,6 +1679,14 @@ class Handler(BaseHTTPRequestHandler):
             # complete while another chat owns it, with the usual chat/backup guard.
             self.server.gpu_lock.acquire()
             gpu_acquired = True
+            if model_policy == "auto" and route.kind == "fast":
+                # Check residency only once we actually own the inference
+                # slot. Other activity may have changed it while we waited.
+                choice = choose_model(base_model, installed, roles, route, prompt,
+                                      policy=model_policy, route_mode=route_mode, pinned=pinned,
+                                      loaded_models=getattr(self.server.provider, "loaded_models", None))
+                model = choice.selected_model or base_model
+                routing_result["model_selection"] = choice.metadata()
             # Keep the original archive intact. Only the inference context changes.
             targeted_task = resuming and task_reference(prompt) is not None
             terms = episode_terms(prompt) if resuming or chronology else keywords(prompt)
@@ -1932,7 +1983,7 @@ class Handler(BaseHTTPRequestHandler):
                                          if attachment_context else "")
                                       + ("\n"+tag("attachment","Переданные изображения в текущем сообщении","Изображения пользователя",
                                                         chat_id=chat_id,message_id=user_message_id) if current_images else ""))
-            if route.reason != "ordinary_chat":
+            if route.reason != "ordinary_chat" or model_policy == "auto":
                 emit({"type": "route", "route": routing_result})
             if route.kind == "formalize":
                 # One model call with only the current self-contained question
@@ -1984,6 +2035,8 @@ class Handler(BaseHTTPRequestHandler):
                 if "error" in result:
                     # Do not let a failed or forbidden read become a fabricated
                     # success report. Return the actual error without inference.
+                    if model_policy == "auto":
+                        routing_result["model_selection"] = Choice(base_model, None, "none", "no_inference").metadata()
                     answer = "Не удалось получить данные: " + str(result["error"])
                     chunks.append(answer)
                     emit({"type": "delta", "text": answer})
@@ -2123,7 +2176,7 @@ class Handler(BaseHTTPRequestHandler):
                         done["memory_conflicts"]=memory_conflicts
                     if proposed_correction and proposed_correction.get("target_id"):
                         done["memory_correction_pending"]=proposed_correction["id"]
-                    if route.reason != "ordinary_chat":
+                    if route.reason != "ordinary_chat" or model_policy == "auto":
                         done["route"] = routing_result
                     if review_result:
                         done["review"] = review_result

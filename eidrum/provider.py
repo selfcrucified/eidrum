@@ -13,6 +13,9 @@ class ModelProvider:
         return self.stream(model, messages)
     def embedding_models(self):
         return []
+    def loaded_models(self):
+        """None means residency is unknown, not that no model is loaded."""
+        return None
     def embedding_identity(self, model):
         raise NotImplementedError
     def embed(self, model, texts):
@@ -43,6 +46,21 @@ class OllamaProvider(ModelProvider):
                 or family in {"bert", "nomic-bert", "embeddinggemma", "bge"})
     def models(self):
         return [item["name"] for item in self._local_tags() if not self.embedding_candidate(item)]
+    def loaded_models(self):
+        try:
+            with self._open("/api/ps", timeout=3) as response:
+                entries = json.load(response)["models"]
+            if not isinstance(entries, list):
+                return None
+            names = set()
+            for item in entries:
+                name = item.get("name") or item.get("model")
+                if not isinstance(name, str) or not name:
+                    return None
+                names.add(name)
+            return names
+        except Exception:
+            return None
     def embedding_models(self):
         return [item["name"] for item in self._local_tags() if self.embedding_candidate(item)]
     def embedding_identity(self, model):

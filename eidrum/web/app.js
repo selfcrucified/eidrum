@@ -15,6 +15,41 @@ async function api(path,method="GET",body) {
   return data;
 }
 let projects=[];
+let modelRouting={enabled:false,roles:{fast:"",code:"",deep:"",vision:""}};
+const modelRoutingRoles=["fast","code","deep","vision"];
+const isVisionModel=name=>/(vl|llava|minicpm-v|moondream|vision)/i.test(name);
+function renderModelRoutingButton(){
+  $("model-routing-open").textContent="Автомодель: "+(modelRouting.enabled?"вкл.":"выкл.");
+}
+async function loadModelRouting(){
+  modelRouting=await api("/api/model-routing");renderModelRoutingButton();
+}
+function renderModelRoutingEditor(){
+  $("model-routing-enabled").checked=modelRouting.enabled;
+  for(const role of modelRoutingRoles){
+    const select=$("model-routing-"+role),saved=modelRouting.roles[role]||"";
+    select.replaceChildren(new Option(role==="vision"?"Единственная доступная vision-модель":"Основная модель чата",""));
+    for(const name of models.filter(name=>isVisionModel(name)===(role==="vision")))select.add(new Option(name,name));
+    if(saved&&![...select.options].some(o=>o.value===saved))select.add(new Option(saved+" (недоступна)",saved));
+    select.value=saved;
+  }
+}
+$("model-routing-open").onclick=async()=>{
+  $("model-routing-status").textContent="";$("model-routing-save").disabled=true;
+  $("model-routing-dialog").showModal();
+  try{await loadModelRouting();renderModelRoutingEditor();$("model-routing-save").disabled=false;}
+  catch(e){$("model-routing-status").textContent=e.message;}
+};
+$("model-routing-close").onclick=()=>$("model-routing-dialog").close();
+$("model-routing-save").onclick=async()=>{
+  const button=$("model-routing-save");button.disabled=true;
+  try{
+    const roles=Object.fromEntries(modelRoutingRoles.map(role=>[role,$("model-routing-"+role).value]));
+    modelRouting=await api("/api/model-routing","PUT",{enabled:$("model-routing-enabled").checked,roles});
+    renderModelRoutingButton();$("model-routing-dialog").close();
+  }catch(e){$("model-routing-status").textContent=e.message;}
+  finally{button.disabled=false;}
+};
 const projectValue=id=>id==null?"none":String(id);
 const projectName=id=>id==null?"Без проекта":(projects.find(p=>p.id===id)?.name||("Проект #"+id));
 const projectId=value=>value==="none"||value==="all"||!value?null:Number(value);
@@ -122,6 +157,7 @@ function controls(){
   $("models").disabled=busy||!models.length;
   $("review-mode").disabled=busy;
   $("route-mode").disabled=busy;
+  $("model-routing-open").disabled=busy||!token;
   $("grounding-mode").disabled=busy;
   $("prompt").disabled=busy||!online||!models.length;
   $("send").disabled=!busy&&(!online||!models.length||(!$("prompt").value.trim()&&!pendingFiles.length));
@@ -261,13 +297,21 @@ function message(role,content,personaName=null){
 }
 function scrollDown(){ $("conversation").scrollTop=$("conversation").scrollHeight; }
 function routeLabel(route){
-  if(route?.checkpoint_extract)return "Код из памяти · дословно";
-  const name=({fast:"Быстрый ответ",memory:"Поиск в памяти",review:"Углублённая проверка",tool:"Локальный инструмент",calculate:"Точный расчёт",reasoning:"Символьное решение",formalize:"Формализация задачи",unavailable:"Нет актуального источника",agent:"Агент"})[route?.kind]||"";
+  let name=({fast:"Быстрый ответ",memory:"Поиск в памяти",review:"Углублённая проверка",tool:"Локальный инструмент",calculate:"Точный расчёт",reasoning:"Символьное решение",formalize:"Формализация задачи",unavailable:"Нет актуального источника",agent:"Агент"})[route?.kind]||"";
+  if(route?.checkpoint_extract)name="Код из памяти · дословно";
   if(route?.kind==="formalize"){
-    if(route.plan_status==="fallback")return "План отклонён · обычный ответ";
-    if(route.plan_status==="calculated")return "Расчёт по плану модели";
+    if(route.plan_status==="fallback")name="План отклонён · обычный ответ";
+    if(route.plan_status==="calculated")name="Расчёт по плану модели";
   }
-  return name+(route?.tool_status==="error"?" · ошибка инструмента":"");
+  if(route?.tool_status==="error")name=[name,"ошибка инструмента"].filter(Boolean).join(" · ");
+  const selection=route?.model_selection;
+  if(selection){
+    const role=({fast:"быстрая",code:"код",deep:"анализ",vision:"изображение",base:"основная"})[selection.role]||"";
+    const note=({base_already_loaded:"основная уже прогрета",specialist_unavailable:"специалист недоступен",persona_pinned:"модель персонажа закреплена",residency_unknown:"нет сведений о загрузке"})[selection.reason]||"";
+    const model=selection.selected_model?selection.selected_model+(role?" ("+role+")":""):"Без модели";
+    name=[name,model,note].filter(Boolean).join(" · ");
+  }
+  return name;
 }
 function reviewLabel(review){
   return ({passed:"Самопроверка: замечаний нет",revised:"Самопроверка: исправлено и повторно проверено",uncertain:"Самопроверка: остались сомнения",failed:"Самопроверка не удалась",skipped:"Самопроверка пропущена"})[review?.status]||"";
@@ -460,6 +504,7 @@ async function loadChat(id){
 }
 async function openSummarySource(chatId,messageId){
   if(busy)return;
+  for(const id of ["summaries-dialog","memory-dialog","documents-dialog"])if($(id).open)$(id).close();
   if(current?.id!==chatId)await loadChat(chatId);
   if(current?.id!==chatId){notice("Исходный чат недоступен.");return;}
   const node=[...$("messages").querySelectorAll("[data-message-id]")].find(el=>el.dataset.messageId===String(messageId));
@@ -489,11 +534,14 @@ async function send(){
   const newProfile=!current?selectedNewCharacter():null;
   if(newProfile)model=characterModel(newProfile,model);
   if((!text&&!pendingFiles.length)||!model||!online)return;
-  if(pendingFiles.some(file=>file.type.startsWith("image/"))&&!/(vl|llava|minicpm-v|moondream)/i.test(model)){
-    const vision=models.find(name=>/(vl|llava|minicpm-v|moondream)/i.test(name));
-    if(!vision){notice("Установи локальную vision-модель, например qwen2.5vl:3b.");return;}
-    model=vision;$("models").value=vision;
-    if(current)try{current=await api("/api/chats/"+current.id,"PATCH",{model});await syncChats();}catch(e){notice(e.message);return;}
+  let modelPolicy=modelRouting.enabled?"auto":"fixed";
+  if(pendingFiles.some(file=>file.type.startsWith("image/"))&&!isVisionModel(model)){
+    if(["manual","agent"].includes($("route-mode").value)){
+      notice("В ручном режиме и режиме агента выбери vision-модель явно.");return;
+    }
+    if(!models.some(isVisionModel)){notice("Установи локальную vision-модель, например qwen2.5vl:3b.");return;}
+    // Route the actual image temporarily. Never overwrite the chat's text model.
+    modelPolicy="auto";
   }
   busy=true; controls();
   if(!current){
@@ -519,7 +567,7 @@ async function send(){
   try {
     const response=await fetch("/api/chats/"+current.id+"/send",{
       method:"POST",headers:{"Content-Type":"application/json","X-Eidrum-Token":token},
-      body:JSON.stringify({message:text,model,attachments:uploaded,agent:$("route-mode").value==="agent",route:$("route-mode").value==="agent"?"auto":$("route-mode").value,review:$("review-mode").value,grounding:$("grounding-mode").checked?"auto":"off"}),signal:aborter.signal
+      body:JSON.stringify({message:text,model,model_policy:modelPolicy,attachments:uploaded,agent:$("route-mode").value==="agent",route:$("route-mode").value==="agent"?"auto":$("route-mode").value,review:$("review-mode").value,grounding:$("grounding-mode").checked?"auto":"off"}),signal:aborter.signal
     });
     if(!response.ok)throw new Error((await response.json()).error||"Ошибка генерации");
     const reader=response.body.getReader(), decoder=new TextDecoder();
@@ -1162,3 +1210,420 @@ $("documents-open").onclick=()=>openDocuments();
 $("documents-close").onclick=()=>$("documents-dialog").close();
 $("document-project").onchange=()=>loadDocuments();
 $("document-query").oninput=()=>{clearTimeout(documentTimer);documentTimer=setTimeout(()=>loadDocuments(),220);};
+$("documents-dialog").querySelector("form").onsubmit=e=>{e.preventDefault();clearTimeout(documentTimer);loadDocuments();};
+$("documents-more").onclick=()=>loadDocuments(true);
+function documentScope(item){
+  if(item.recall_scope==null)return "Старая история: область не подтверждена";
+  if(item.recall_scope<0)return "Только исходный чат";
+  if(item.recall_scope===0)return "Общая";
+  return "Личная · "+(personaProfiles.find(p=>p.id===item.recall_scope)?.name||("NPC #"+item.recall_scope));
+}
+async function loadDocuments(append=false){
+  const request=++documentRequest;
+  const list=$("documents-list"),selected=$("document-project").value;
+  if(!append){documentCursor=null;list.replaceChildren();}
+  $("documents-more").disabled=true;
+  try{
+    const params=new URLSearchParams({q:$("document-query").value.trim()});
+    if(selected!=="all")params.set("project_id",selected);
+    if(append&&documentCursor)params.set("before",String(documentCursor));
+    const data=await api("/api/documents?"+params.toString());
+    if(request!==documentRequest)return;
+    for(const item of data.documents)list.append(documentCard(item));
+    documentCursor=data.next_before;
+    $("documents-more").hidden=!documentCursor;
+    $("documents-status").textContent=list.children.length?("Показано документов: "+list.children.length):"Документы не найдены.";
+  }catch(e){if(request===documentRequest)$("documents-status").textContent=e.message;}
+  finally{if(request===documentRequest)$("documents-more").disabled=false;}
+}
+function documentCard(item){
+  const card=document.createElement("article");card.className="memory-item";
+  const name=document.createElement("strong");name.textContent="#"+item.id+" · "+item.filename;
+  const meta=document.createElement("p");meta.className="memory-help";
+  meta.textContent=projectName(item.project_id)+" · "+documentScope(item)+" · "+new Date(item.created*1000).toLocaleDateString("ru-RU")+
+    " · "+(item.characters||0).toLocaleString("ru-RU")+" символов · "+item.passages+" фрагм."+
+    (!item.recall_enabled?" · межчатовый поиск выключен":"");
+  const warning=document.createElement("p");warning.className="memory-help";warning.textContent=item.extraction_warning||"";warning.hidden=!warning.textContent;
+  const actions=document.createElement("div");actions.className="memory-actions";
+  const preview=document.createElement("button");preview.type="button";preview.textContent="Текст";preview.disabled=!item.characters;
+  const pane=document.createElement("div");pane.className="document-preview";pane.hidden=true;
+  const text=document.createElement("pre");const progress=document.createElement("p");progress.className="memory-help";
+  const next=document.createElement("button");next.type="button";next.textContent="Следующие 16 000 символов";
+  const first=document.createElement("button");first.type="button";first.textContent="В начало";
+  pane.append(progress,text,first,next);let offset=0;
+  async function loadText(start){
+    try{
+      const data=await api("/api/documents/"+item.id+"/text?offset="+start);
+      text.textContent=data.content;progress.textContent="Символы "+(data.offset+1)+"–"+(data.offset+data.content.length)+" из "+data.total;
+      offset=data.next_offset;next.hidden=offset==null;first.hidden=start===0;pane.hidden=false;
+    }catch(e){$("documents-status").textContent=e.message;}
+  }
+  preview.onclick=()=>{if(!pane.hidden)pane.hidden=true;else loadText(0);};
+  next.onclick=()=>loadText(offset??0);first.onclick=()=>loadText(0);
+  const download=document.createElement("button");download.type="button";download.textContent="Оригинал";
+  download.onclick=async()=>{
+    try{
+      const response=await fetch("/api/documents/"+item.id+"/original",{headers:{"X-Eidrum-Token":token}});
+      if(!response.ok)throw new Error((await response.json()).error||"Файл недоступен");
+      const url=URL.createObjectURL(await response.blob()),link=document.createElement("a");
+      link.href=url;link.download=item.filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch(e){$("documents-status").textContent=e.message;}
+  };
+  const chat=document.createElement("button");chat.type="button";chat.textContent="Исходный чат";
+  chat.onclick=()=>{$("documents-dialog").close();loadChat(item.chat_id);};
+  const toggle=document.createElement("button");toggle.type="button";toggle.textContent=item.recall_enabled?"Исключить из межчатовой памяти":"Вернуть в межчатовую память";
+  toggle.disabled=!item.characters;
+  toggle.onclick=async()=>{
+    const enabled=!item.recall_enabled;
+    if(!confirm(enabled?"Разрешить поиск по файлу из совместимых чатов? Исходная область памяти сообщения не изменится.":"Исключить файл из межчатового поиска? Оригинал и история сохранятся, ранее полученные ответы не изменятся."))return;
+    toggle.disabled=true;
+    try{await api("/api/documents/"+item.id+"/recall","POST",{confirm:true,enabled});await loadDocuments();}
+    catch(e){$("documents-status").textContent=e.message;toggle.disabled=false;}
+  };
+  const extract=document.createElement("button");extract.type="button";extract.textContent="Переизвлечь текст";extract.disabled=item.mime?.startsWith("image/");
+  extract.onclick=async()=>{
+    if(!confirm("Заново извлечь текст из оригинала? Векторный индекс этого документа перестроится; файл останется неизменным."))return;
+    extract.disabled=true;
+    try{await api("/api/documents/"+item.id+"/reextract","POST",{confirm:true});await loadDocuments();}
+    catch(e){$("documents-status").textContent=e.message;extract.disabled=false;}
+  };
+  actions.append(preview,download,chat,toggle,extract);card.append(name,meta,warning,actions,pane);return card;
+}
+let summaryCursor=null,summaryRequest=0,summaryTimer=null,summaryEnabled=true;
+$("summaries-open").onclick=async()=>{
+  $("memory-dialog").close();
+  projectOptions($("summary-project"),{all:true});$("summary-project").value=projectValue(activeProject());
+  $("summary-query").value="";$("summaries-dialog").showModal();await loadSummaries();
+};
+$("summaries-close").onclick=()=>$("summaries-dialog").close();
+$("summaries-refresh").onclick=()=>loadSummaries();
+$("summary-project").onchange=$("summary-level").onchange=()=>loadSummaries();
+$("summary-query").oninput=()=>{clearTimeout(summaryTimer);summaryTimer=setTimeout(()=>loadSummaries(),220);};
+$("summaries-dialog").querySelector("form").onsubmit=e=>{e.preventDefault();clearTimeout(summaryTimer);loadSummaries();};
+$("summaries-more").onclick=()=>loadSummaries(true);
+function renderSummaryStatus(status){
+  summaryEnabled=!!status.enabled;
+  $("summaries-toggle").textContent=summaryEnabled?"Приостановить конспекты":"Включить конспекты";
+  $("summaries-toggle").disabled=false;
+  $("summaries-status").textContent=(summaryEnabled?"Включены":"Выключены")+" · Обработано сообщений: "+status.covered+
+    " · Блоков: "+status.blocks+" · Сводок: "+status.rollups+
+    (status.waiting?" · Очередь: "+status.waiting:"")+(status.dirty_chats?" · Перестроение чатов: "+status.dirty_chats:"")+
+    (status.error?" · "+status.error:"");
+}
+$("summaries-toggle").onclick=async()=>{
+  $("summaries-toggle").disabled=true;
+  try{await api("/api/memory/summaries","POST",{enabled:!summaryEnabled});await loadSummaries();}
+  catch(e){$("summaries-status").textContent=e.message;$("summaries-toggle").disabled=false;}
+};
+$("summaries-rebuild").onclick=async()=>{
+  if(!confirm("Удалить производные конспекты и построить заново? Оригинальные сообщения, файлы и факты сохранятся."))return;
+  $("summaries-rebuild").disabled=true;
+  try{await api("/api/memory/summaries","POST",{rebuild:true,confirm:true});await loadSummaries();}
+  catch(e){$("summaries-status").textContent=e.message;}finally{$("summaries-rebuild").disabled=false;}
+};
+async function loadSummaries(append=false){
+  const request=++summaryRequest,list=$("summaries-list");
+  if(!append){summaryCursor=null;list.replaceChildren();}
+  $("summaries-more").disabled=true;
+  try{
+    const params=new URLSearchParams({q:$("summary-query").value.trim(),all:$("summary-level").value==="all"?"1":"0"});
+    if($("summary-project").value!=="all")params.set("project_id",$("summary-project").value);
+    if(append&&summaryCursor)params.set("before",String(summaryCursor));
+    const data=await api("/api/memory/summaries?"+params.toString());
+    if(request!==summaryRequest)return;
+    renderSummaryStatus(data.status);
+    for(const node of data.summaries){
+      const item=document.createElement("article");item.className="memory-item";
+      const head=document.createElement("strong");head.textContent=(node.level?"Сводка · уровень "+node.level:"Блок реплик")+" · "+node.message_count+" сообщений";
+      const meta=document.createElement("p");meta.className="memory-help";
+      const date=t=>new Date(t*1000).toLocaleDateString("ru-RU");
+      meta.textContent=projectName(node.project_id)+" · "+documentScope({recall_scope:node.scope})+" · "+date(node.first_created)+" — "+date(node.last_created);
+      item.append(head,meta);
+      for(const entry of node.entries){
+        const row=document.createElement("div");row.className="summary-entry";
+        const label=document.createElement("button");label.type="button";label.className="secondary";
+        label.textContent=(entry.role==="user"?"Пользователь":entry.speaker||"Ассистент")+" · #"+entry.message_id;
+        label.onclick=()=>openSummarySource(node.chat_id,entry.message_id);
+        const quote=document.createElement("p");quote.textContent=entry.text;
+        if(entry.hint){const hint=document.createElement("span");hint.className="memory-help";hint.textContent="Ориентир: "+entry.hint;row.append(hint);}
+        row.append(label,quote);item.append(row);
+      }
+      list.append(item);
+    }
+    summaryCursor=data.next_before;$("summaries-more").hidden=!summaryCursor;
+    if(!list.children.length){const empty=document.createElement("p");empty.className="memory-help";empty.textContent="Конспектов пока нет. Блок формируется после 16 реплик.";list.append(empty);}
+  }catch(e){if(request===summaryRequest)$("summaries-status").textContent=e.message;}
+  finally{if(request===summaryRequest)$("summaries-more").disabled=false;}
+}
+$("recall-adopt").onclick=async()=>{
+  if(!current?.legacy_recall_count)return;
+  const scope=current.memory_mode==="shared"?"общую":("личную ("+current.persona_name+")");
+  if(!confirm("Старые сообщения не имеют сохранённой области доступа. Разрешить поиск по ним из других чатов через "+scope+" память? Если здесь обсуждалось личное с другими персонажами, лучше оставить историю как есть."))return;
+  try{
+    const result=await api("/api/chats/"+current.id+"/recall","POST",{confirm:true});
+    current=await api("/api/chats/"+current.id);
+    await renderMemory();memoryStatus("Подключено старых сообщений: "+result.included+".");
+  }catch(e){memoryStatus(e.message);}
+};
+$("recall-adopt-all").onclick=async()=>{
+  if(!confirm("Подключить все старые сообщения с неизвестной областью доступа к текущим режимам их чатов? Чаты с отключённой памятью останутся закрыты. Если раньше ты менял персонажей или режимы памяти, некоторые старые личные сообщения могут стать общими. В таком случае подключай нужные чаты отдельно."))return;
+  try{
+    const result=await api("/api/memory/recall","POST",{confirm:true});
+    if(current)current=await api("/api/chats/"+current.id);
+    await renderMemory();memoryStatus("Подключено старых сообщений: "+result.included+".");
+  }catch(e){memoryStatus(e.message);}
+};
+$("memory-add").onclick=async()=>{
+  const content=$("memory-content").value.trim(),category=$("memory-category").value.trim()||"Общее";
+  const scope=$("memory-scope").value;
+  if(scope==="all"||$("memory-project").value==="all"){memoryStatus("Выбери область памяти и проект.");return;}
+  if(!content){memoryStatus("Сначала напиши, что нужно запомнить.");return;}
+  try{
+    const fact_key=$("memory-key").value.trim();
+    if(fact_key&&!confirm("Сохранить факт с ключом «"+fact_key+"»? Если он уже существует в выбранной области, предыдущая версия уйдёт в историю."))return;
+    await api("/api/memory","POST",{content,category,fact_key,persona_id:scope==="shared"?null:Number(scope),project_id:projectId($("memory-project").value)});
+    $("memory-key").value="";$("memory-state").value="active";
+    $("memory-content").value="";await renderMemory();memoryStatus("Факт сохранён в выбранной области.");
+  }catch(e){memoryStatus(e.message);}
+};
+
+function renderPendingFiles(){
+  const box=$("pending-attachments");box.replaceChildren();
+  pendingFiles.forEach((file,index)=>{
+    const chip=document.createElement("span");chip.className="pending-file";chip.textContent=file.name;
+    const remove=document.createElement("button");remove.type="button";remove.textContent="×";remove.setAttribute("aria-label","Убрать "+file.name);
+    remove.onclick=()=>{pendingFiles.splice(index,1);renderPendingFiles();controls();};chip.append(remove);box.append(chip);
+  });
+}
+
+async function toggleRecording(){
+  if(recorder&&recorder.state==="recording"){recorder.stop();return;}
+  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){notice("Запись с микрофона не поддерживается этим окном.");return;}
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    recordingChunks=[];
+    const mime=MediaRecorder.isTypeSupported("audio/webm;codecs=opus")?"audio/webm;codecs=opus":"audio/webm";
+    recorder=new MediaRecorder(stream,{mimeType:mime});
+    recorder.ondataavailable=e=>{if(e.data.size)recordingChunks.push(e.data);};
+    recorder.onstop=async()=>{
+      stream.getTracks().forEach(track=>track.stop());
+      $("voice-record").textContent="● Голос";$("voice-record").classList.remove("recording");
+      try{
+        const blob=new Blob(recordingChunks,{type:recorder.mimeType||"audio/webm"});
+        const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]);reader.onerror=()=>reject(new Error("Не удалось прочитать аудио"));reader.readAsDataURL(blob);});
+        notice("Распознаю речь локально…");
+        const result=await api("/api/voice/transcribe","POST",{data:dataUrl,mime:blob.type||"audio/webm"});
+        $("prompt").value=($("prompt").value?$("prompt").value+" ":"")+result.text;
+        notice(result.text?"Распознано · "+(result.language||"язык не определён"):"Речь не распознана.");
+        controls();$("prompt").focus();
+      }catch(e){notice(e.message);}
+    };
+    recorder.start();$("voice-record").textContent="■ Стоп";$("voice-record").classList.add("recording");notice("Запись идёт… Нажми «Стоп», когда закончишь.");
+  }catch(e){notice("Нет доступа к микрофону: "+e.message);}
+}
+
+let voiceModeActive=false,voiceModeStream=null,voiceModeContext=null,voiceModeAnalyser=null,voiceModeTimer=null,voiceModeRecorder=null,voiceModeChunks=[],voiceModeHeard=false,voiceModeSilenceAt=0,voiceModeStartedAt=0;
+function voiceModeCleanup(){
+  voiceModeActive=false;
+  if(voiceModeTimer){clearInterval(voiceModeTimer);voiceModeTimer=null;}
+  if(voiceModeRecorder&&voiceModeRecorder.state!=="inactive")try{voiceModeRecorder.stop();}catch(e){}
+  voiceModeRecorder=null;
+  if(voiceModeStream){voiceModeStream.getTracks().forEach(track=>track.stop());voiceModeStream=null;}
+  if(voiceModeContext){voiceModeContext.close().catch(()=>{});voiceModeContext=null;}
+  if("speechSynthesis" in window)speechSynthesis.cancel();
+  $("voice-mode").textContent="◉ Диалог";$("voice-mode").classList.remove("recording");
+}
+function voiceModeStartSegment(){
+  if(!voiceModeActive||busy||!voiceModeStream)return;
+  try{
+    const mime=MediaRecorder.isTypeSupported("audio/webm;codecs=opus")?"audio/webm;codecs=opus":"audio/webm";
+    voiceModeRecorder=new MediaRecorder(voiceModeStream,{mimeType:mime});voiceModeChunks=[];voiceModeHeard=false;voiceModeSilenceAt=0;voiceModeStartedAt=Date.now();
+    voiceModeRecorder.ondataavailable=e=>{if(e.data.size)voiceModeChunks.push(e.data);};
+    voiceModeRecorder.onstop=async()=>{
+      if(!voiceModeActive)return;
+      const blob=new Blob(voiceModeChunks,{type:voiceModeRecorder?.mimeType||"audio/webm"});
+      try{
+        if(voiceModeHeard&&blob.size){
+          const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]);reader.onerror=()=>reject(new Error("Не удалось прочитать аудио"));reader.readAsDataURL(blob);});
+          notice("Распознаю речь локально…");
+          const result=await api("/api/voice/transcribe","POST",{data,mime:blob.type||"audio/webm"});
+          if(result.text&&voiceModeActive){
+            $("prompt").value=result.text;notice("Распознано: "+result.text);const sent=await send();
+            if(sent&&voiceModeActive){
+              const reply=current?.messages?.slice().reverse().find(item=>item.role==="assistant")?.content||"";
+              if(reply&&"speechSynthesis" in window){
+                const utterance=new SpeechSynthesisUtterance(reply);utterance.lang="ru-RU";
+                const voice=speechSynthesis.getVoices().find(item=>item.lang.toLowerCase().startsWith("ru"));if(voice)utterance.voice=voice;
+                utterance.onend=()=>{if(voiceModeActive){notice("Слушаю…");voiceModeStartSegment();}};
+                utterance.onerror=()=>{if(voiceModeActive)voiceModeStartSegment();};
+                speechSynthesis.speak(utterance);notice("Озвучиваю ответ…");return;
+              }
+            }
+          }
+        }
+      }catch(e){notice("Голосовой режим: "+e.message);}
+      if(voiceModeActive)voiceModeStartSegment();
+    };
+    voiceModeRecorder.start(200);$("voice-mode").textContent="■ Стоп";$("voice-mode").classList.add("recording");notice("Слушаю…");
+  }catch(e){notice("Не удалось начать запись: "+e.message);voiceModeCleanup();}
+}
+async function toggleVoiceMode(){
+  if(voiceModeActive){voiceModeCleanup();notice("Голосовой диалог остановлен.");return;}
+  if(!online){notice("Для голосового диалога нужна запущенная локальная модель Ollama.");return;}
+  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){notice("Запись с микрофона не поддерживается.");return;}
+  try{
+    voiceModeStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+    voiceModeContext=new AudioContext();voiceModeAnalyser=voiceModeContext.createAnalyser();voiceModeAnalyser.fftSize=1024;
+    voiceModeContext.createMediaStreamSource(voiceModeStream).connect(voiceModeAnalyser);
+    voiceModeActive=true;voiceModeStartSegment();
+    const samples=new Uint8Array(voiceModeAnalyser.fftSize);
+    voiceModeTimer=setInterval(()=>{
+      if(!voiceModeActive||!voiceModeRecorder||voiceModeRecorder.state!=="recording")return;
+      voiceModeAnalyser.getByteTimeDomainData(samples);
+      let sum=0;for(const value of samples){const n=(value-128)/128;sum+=n*n;}
+      const rms=Math.sqrt(sum/samples.length),now=Date.now();
+      if(rms>0.018){voiceModeHeard=true;voiceModeSilenceAt=0;}
+      else if(voiceModeHeard&&!voiceModeSilenceAt)voiceModeSilenceAt=now;
+      if((voiceModeHeard&&voiceModeSilenceAt&&now-voiceModeSilenceAt>1100)||now-voiceModeStartedAt>15000){
+        if(voiceModeRecorder.state==="recording")voiceModeRecorder.stop();
+      }
+    },100);
+  }catch(e){voiceModeCleanup();notice("Нет доступа к микрофону: "+e.message);}
+}
+$("voice-mode").onclick=toggleVoiceMode;
+
+$("voice-record").onclick=toggleRecording;
+$("attach").onclick=()=>$("file-input").click();
+$("file-input").onchange=()=>{
+  const incoming=Array.from($("file-input").files||[]);
+  for(const file of incoming){
+    if(file.size>8*1024*1024){notice("Файл "+file.name+" больше 8 МБ.");continue;}
+    if(pendingFiles.length>=8){notice("За один запрос можно прикрепить не более 8 файлов.");break;}
+    if(!pendingFiles.some(existing=>existing.name===file.name&&existing.size===file.size))pendingFiles.push(file);
+  }
+  $("file-input").value="";renderPendingFiles();controls();
+};
+$("new").onclick=()=>newChat();
+$("new-character").onchange=()=>{
+  if(!current){$("models").value=characterModel(selectedNewCharacter(),$("models").value);}
+  controls();
+};
+$("refresh").onclick=refreshModels;
+$("toggle").onclick=()=>$("sidebar").classList.toggle("open");
+$("prompt").oninput=controls;
+$("prompt").onkeydown=e=>{
+  if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault(); if(!$("send").disabled)send();}
+};
+$("composer").onsubmit=e=>{e.preventDefault();send();};
+$("models").onchange=async()=>{
+  if(current&&!busy)try{current=await api("/api/chats/"+current.id,"PATCH",{model:$("models").value});await syncChats();}catch(e){notice(e.message);}
+  controls();
+};
+function personaStatus(value=""){$("persona-status").textContent=value;}
+function updateCharacterSelector(preferredId=null){
+  const select=$("new-character");
+  const old=Number(select.value);
+  select.replaceChildren();
+  for(const item of personaProfiles)select.add(new Option(item.name,item.id));
+  const choice=personaProfiles.find(item=>item.id===(preferredId??old))||personaProfiles.find(item=>item.is_default);
+  if(choice)select.value=String(choice.id);
+}
+function profileEditor(profile){
+  selectedPersonaId=profile?.id??null;
+  $("persona-profile").value=profile?String(profile.id):"";
+  $("persona-name").value=profile?.name||"";
+  $("persona-name").readOnly=!!profile?.is_default;
+  $("persona").value=profile?.persona||"";
+  const model=$("persona-model");
+  model.replaceChildren(new Option("Модель чата",""));
+  for(const name of models)model.add(new Option(name,name));
+  if(profile?.model&&!models.includes(profile.model))model.add(new Option(profile.model+" (не установлена)",profile.model));
+  model.value=profile?.model||"";
+  $("persona-memory-mode").value=profile?.memory_mode||"personal";
+  $("persona-delete").disabled=!profile||!!profile.is_default;
+  $("default-persona").disabled=!profile?.is_default;
+  $("persona-apply").disabled=!profile||!current;
+  $("persona-chat").disabled=!profile;
+  personaStatus();
+}
+async function loadPersonaProfiles(preferredId=null,newSelectionId=null){
+  const data=await api("/api/personas");personaProfiles=data.personas||[];
+  const defaultProfile=personaProfiles.find(item=>item.is_default);
+  if(defaultProfile){defaultPersonaId=defaultProfile.id;defaultPersonaName=defaultProfile.name;}
+  updateCharacterSelector(newSelectionId);
+  const select=$("persona-profile");select.replaceChildren(new Option("＋ Новый персонаж",""));
+  for(const item of personaProfiles)select.add(new Option(item.name,item.id));
+  profileEditor(personaProfiles.find(item=>item.id===preferredId)||defaultProfile||null);
+  controls();
+}
+function savedEditorProfile(){
+  const profile=personaProfiles.find(item=>item.id===selectedPersonaId);
+  if(!profile){personaStatus("Сначала сохрани нового персонажа.");return null;}
+  if(profile.name!==$("persona-name").value.trim()||profile.persona!==$("persona").value.trim()||profile.model!==$("persona-model").value||profile.memory_mode!==$("persona-memory-mode").value){
+    personaStatus("Сначала сохрани изменения профиля.");return null;
+  }
+  return profile;
+}
+$("settings").onclick=async()=>{
+  try{
+    await loadPersonaProfiles(current?.persona_profile_id??selectedNewCharacter()?.id);
+    $("persona-dialog").showModal();
+  }catch(e){notice(e.message);}
+};
+$("close-settings").onclick=()=>$("persona-dialog").close();
+$("persona-profile").onchange=()=>profileEditor(personaProfiles.find(item=>item.id===Number($("persona-profile").value))||null);
+$("persona-new").onclick=()=>{profileEditor(null);$("persona-name").focus();};
+$("default-persona").onclick=()=>{
+  if(selectedPersonaId!==defaultPersonaId)return;
+  $("persona").value=defaultPersona;
+  $("persona-model").value="";
+  $("persona-memory-mode").value="shared";
+  personaStatus("Заводской характер Шунта восстановлен в редакторе. Сохрани профиль, чтобы применить изменения.");
+};
+$("persona-save").onclick=async()=>{
+  const name=$("persona-name").value.trim(),persona=$("persona").value.trim(),model=$("persona-model").value,memory_mode=$("persona-memory-mode").value;
+  if(!name||!persona){personaStatus("Укажи название и инструкцию персонажа.");return;}
+  const button=$("persona-save");button.disabled=true;
+  try{
+    const saved=selectedPersonaId
+      ? await api("/api/personas/"+selectedPersonaId,"PATCH",{name,persona,model,memory_mode})
+      : await api("/api/personas","POST",{name,persona,model,memory_mode});
+    await loadPersonaProfiles(saved.id,saved.id);personaStatus("Профиль сохранён локально.");
+  }catch(e){personaStatus(e.message);}
+  finally{button.disabled=false;}
+};
+$("persona-delete").onclick=async()=>{
+  const profile=personaProfiles.find(item=>item.id===selectedPersonaId);
+  if(!profile||profile.is_default)return;
+  if(!confirm("Удалить сохранённый профиль? Уже созданные чаты не изменятся."))return;
+  try{await api("/api/personas/"+profile.id,"DELETE",{});await loadPersonaProfiles(defaultPersonaId);personaStatus("Профиль удалён.");}
+  catch(e){personaStatus(e.message);}
+};
+$("persona-apply").onclick=async()=>{
+  const profile=savedEditorProfile();
+  if(!current||!profile)return;
+  try{
+    const model=characterModel(profile,current.model);
+    current=await api("/api/chats/"+current.id,"PATCH",{persona_profile_id:profile.id,model});
+    populateModels();await syncChats();controls();
+    $("persona-dialog").close();notice("Теперь с тобой разговаривает "+current.persona_name+".");
+  }catch(e){personaStatus(e.message);}
+};
+$("persona-chat").onclick=async()=>{
+  const profile=savedEditorProfile();
+  if(!profile)return;
+  updateCharacterSelector(profile.id);
+  $("persona-dialog").close();
+  await newChat(profile);
+};
+(async()=>{
+  try{
+    const data=await api("/api/bootstrap");
+    token=data.token; defaultPersona=data.default_persona; defaultPersonaId=data.default_persona_id; defaultPersonaName=data.default_persona_name; chats=data.chats; projects=data.projects||[];syncProjectOptions();
+    await refreshModels();await loadPersonaProfiles(defaultPersonaId,defaultPersonaId);
+    try{await loadModelRouting();}catch(e){notice(e.message);}
+    renderMessages([]);
+    if(chats.length)await loadChat(chats[0].id);
+    controls();
+  }catch(e){notice(e.message);}
+})();

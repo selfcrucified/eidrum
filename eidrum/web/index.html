@@ -52,11 +52,25 @@
           <textarea id="prompt" rows="2" placeholder="Напиши сообщение..." aria-label="Сообщение" disabled></textarea>
           <div id="pending-attachments" class="pending-attachments"></div>
           <input id="file-input" type="file" multiple hidden accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.csv,.json,.log,.py,.js,.css,.html,.xml,.yaml,.yml,.pdf,.docx">
-          <div class="composer-foot"><div class="composer-tools"><button id="attach" class="attach-btn" type="button" title="Прикрепить файлы">＋ Файл</button><button id="voice-record" class="attach-btn" type="button" title="Надиктовать сообщение">● Голос</button><button id="voice-mode" class="attach-btn" type="button" title="Непрерывный голосовой диалог">◉ Диалог</button><label class="agent-toggle" title="Авто выбирает быстрый ответ, память, проверку или явно запрошенное чтение. Чат — без автомаршрута. План — экспериментальная арифметическая формализация. Агент — расширенные инструменты.">Режим <select id="route-mode" aria-label="Режим ответа"><option value="auto" selected>Авто</option><option value="manual">Чат</option><option value="plan">План (эксп.)</option><option value="agent">Агент</option></select></label><label class="agent-toggle" title="Самопроверка ответа той же локальной моделью, без внешнего поиска">Проверка <select id="review-mode" aria-label="Режим самопроверки"><option value="auto" selected>Авто</option><option value="on">Всегда</option><option value="off">Выкл.</option></select></label><label class="agent-toggle" title="Показывать ссылки на реально переданные данные и предупреждения об неподтверждённых действиях"><input id="grounding-mode" type="checkbox" checked> Источники</label></div><span id="metrics">Enter — отправить · Shift+Enter — новая строка</span><button id="send" class="send-btn" type="submit" disabled aria-label="Отправить">↑</button></div>
+          <div class="composer-foot"><div class="composer-tools"><button id="attach" class="attach-btn" type="button" title="Прикрепить файлы">＋ Файл</button><button id="voice-record" class="attach-btn" type="button" title="Надиктовать сообщение">● Голос</button><button id="voice-mode" class="attach-btn" type="button" title="Непрерывный голосовой диалог">◉ Диалог</button><label class="agent-toggle" title="Авто выбирает быстрый ответ, память, проверку или явно запрошенное чтение. Чат — без автомаршрута. План — экспериментальная арифметическая формализация. Агент — расширенные инструменты.">Режим <select id="route-mode" aria-label="Режим ответа"><option value="auto" selected>Авто</option><option value="manual">Чат</option><option value="plan">План (эксп.)</option><option value="agent">Агент</option></select></label><button id="model-routing-open" class="attach-btn" type="button" title="Автоматический выбор локальной модели под задачу">Автомодель: выкл.</button><label class="agent-toggle" title="Самопроверка ответа той же локальной моделью, без внешнего поиска">Проверка <select id="review-mode" aria-label="Режим самопроверки"><option value="auto" selected>Авто</option><option value="on">Всегда</option><option value="off">Выкл.</option></select></label><label class="agent-toggle" title="Показывать ссылки на реально переданные данные и предупреждения об неподтверждённых действиях"><input id="grounding-mode" type="checkbox" checked> Источники</label></div><span id="metrics">Enter — отправить · Shift+Enter — новая строка</span><button id="send" class="send-btn" type="submit" disabled aria-label="Отправить">↑</button></div>
         </form>
       </div>
     </main>
   </div>
+  <dialog id="model-routing-dialog">
+    <form method="dialog">
+      <header class="dialog-header"><h2>Автовыбор модели</h2><button id="model-routing-close" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>
+      <label class="agent-toggle"><input id="model-routing-enabled" type="checkbox"> Включить автовыбор</label>
+      <p class="memory-help">Основная модель остаётся в чате. Специалисты выбираются только для подходящих задач; закреплённый персонаж, ручной режим и агент сохраняют выбранную модель. Изображения могут использовать временную vision-модель.</p>
+      <label for="model-routing-fast">Быстрые реплики</label><select id="model-routing-fast" class="model-routing-select"></select>
+      <label for="model-routing-code">Программирование</label><select id="model-routing-code" class="model-routing-select"></select>
+      <label for="model-routing-deep">Сложный анализ и проверка</label><select id="model-routing-deep" class="model-routing-select"></select>
+      <label for="model-routing-vision">Анализ изображений</label><select id="model-routing-vision" class="model-routing-select"></select>
+      <p class="memory-help">Без назначения используются основная модель и единственная доступная vision-модель при наличии изображения. Прогретая основная модель не заменяется холодной ради приветствия.</p>
+      <div class="memory-actions"><button id="model-routing-save" type="button" class="primary">Сохранить</button></div>
+      <p id="model-routing-status" class="image-status" role="status"></p>
+    </form>
+  </dialog>
   <dialog id="projects-dialog">
     <form method="dialog">
       <header class="dialog-header"><h2>Проекты</h2><button id="projects-close" type="button" class="icon-btn" aria-label="Закрыть">×</button></header>

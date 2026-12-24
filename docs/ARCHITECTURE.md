@@ -86,6 +86,37 @@ also migrates during backup restore. The router is deliberately conservative:
 it does not infer general external data requirements or guarantee that the
 model accurately paraphrases a tool result.
 
+## Optional local model dispatch
+
+The separate `model_routing.py` policy consumes the already selected turn
+strategy, current user text, real image-attachment presence and installed
+model tags. `model_policy: "fixed" | "auto"` defaults to fixed for existing
+API clients. The authenticated `/api/model-routing` GET/PUT stores an opt-in
+UI preference and four exact local model role assignments in SQLite.
+Only explicitly assigned text specialists may be selected: fast social turns,
+explicit coding requests, review/deep reasoning and experimental planning.
+Manual and agent mode, text-model persona pins, retrieval and local read
+routes retain the selected base. An image may select a configured recognized
+vision model or the single installed recognized vision tag; ambiguous choices
+require configuration. Vision capability is a name heuristic, not verified
+model capability metadata.
+
+Automatic dispatch changes only the inference tag for this turn. Chat
+configuration, persona prompts and memory access remain unchanged. No new
+inference pass, cloud request, model download or forced unload is added.
+Fast-turn residency is read from the local Ollama process list under the
+existing inference lock, and unavailable residency data keeps the base.
+Missing text specialists fall back to the base; no deterministic no-inference
+answer touches the model process list. Each auto-routed answer persists a
+bounded selection trace in `routing_result`, including selected/base tag,
+role and reason. Configuration and traces survive backup/restore. This is
+conservative rule dispatch, not measured per-task model superiority or a
+guarantee about Ollama VRAM residency. Real model/latency tests are separate.
+
+The JavaScript runtime smoke test executes the client bootstrap, configuration,
+composer and selected-model trace against a simulated DOM and HTTP responses
+to catch accidental source truncation; visual verification is separate.
+
 ## Closed symbolic reasoning
 
 `eidrum/reasoning.py` is a bounded CPU solver invoked only by automatic

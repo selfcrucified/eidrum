@@ -1,4 +1,5 @@
 import json
+import io
 import unittest
 from unittest.mock import patch
 
@@ -13,6 +14,21 @@ class FakeResponse:
 
 
 class ProviderRuntimeTests(unittest.TestCase):
+    def test_loaded_models_uses_local_process_metadata_and_unknown_fallback(self):
+        provider = OllamaProvider()
+        calls = []
+        def fake_open(path, payload=None, timeout=300):
+            calls.append((path,payload,timeout))
+            return io.BytesIO(json.dumps({"models":[{"name":"base:8b"},{"model":"other:3b"}]}).encode())
+        provider._open = fake_open
+        self.assertEqual(provider.loaded_models(), {"base:8b","other:3b"})
+        self.assertEqual(calls, [("/api/ps",None,3)])
+        provider._open = lambda *a, **k: io.BytesIO(b'{"models":[]}')
+        self.assertEqual(provider.loaded_models(), set())
+        provider._open = lambda *a, **k: io.BytesIO(b'{"models":[{}]}')
+        self.assertIsNone(provider.loaded_models())
+        with patch.object(provider, "_open", side_effect=OSError("offline")):
+            self.assertIsNone(provider.loaded_models())
     def test_default_keep_alive_is_ten_minutes(self):
         with patch.dict("os.environ", {}, clear=True):
             self.assertEqual(OllamaProvider().keep_alive, "10m")

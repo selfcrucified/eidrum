@@ -120,3 +120,5 @@ def context_limits(route, recent, facts, recall):
 def migrate_routing_schema(db):
     if "routing_result" not in {row[1] for row in db.execute("PRAGMA table_info(messages)")}:
         db.execute("ALTER TABLE messages ADD COLUMN routing_result TEXT NOT NULL DEFAULT '{}'")
+    from .model_routing import migrate_model_routing_schema
+    migrate_model_routing_schema(db)

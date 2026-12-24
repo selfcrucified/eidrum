@@ -2,6 +2,8 @@
 
 ## 0.5.0-dev
 
+- Added opt-in, per-turn local model dispatch for coding, fast social turns, complex analysis and image attachments. Configured text specialists never replace the chat's base tag, fixed/persona/agent settings and memory paths remain intact, and warm-base fast replies avoid a cold-model switch. Added authenticated role settings, backup persistence, selected-model traces and unit/HTTP regressions. Recovered previously lost web-client bootstrap, composer, character, attachment, voice, document and summary handlers from the last complete source; added a Node runtime smoke test to CI.
+
 - Made semantic recall index saved fact labels and categories alongside values, with metadata-aware invalidation and race-safe indexing. Prioritized direct vector hits over neighboring turns within the existing context allowance; hybrid fusion retains direct-match scores. Added compact-value, paraphrase, chunk coverage and scope regressions, and extended the live embedding benchmark with ranked fact retrieval. The derived vector index rebuilds once; source history stays intact.
 
 - Fixed continuation topic parsing so output formatting no longer retrieves old identifier mentions. Added a bounded, scoped latest-checkpoint snapshot, later progress preservation, retrospective Q&A filtering, provenance and recent topical lexical ranking; generic resume avoids competing archive expansions when a checkpoint is found. Added a conservative exact reported next-step identifier route without model generation or GPU lock, with source references and conflict guards. Added long-history, project/persona isolation and completed-step regression tests; memory benchmark now checks checkpoint provenance.

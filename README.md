@@ -172,7 +172,18 @@ Automatic routing never grants the model a tool schema or permits it to
 write workspace files or mutate task plans. The selected route and tool result
 are recorded in chat history. Intent detection is intentionally heuristic, not
 a semantic classifier; rephrase ambiguous requests or select a manual mode.
-Local model selection is still required by the chat API.
+Local model selection is still required by the chat API as the base model.
+
+Open **Автомодель** in the composer to optionally assign installed local
+models to fast replies, coding, deep analysis and image attachments. With no
+text specialist assigned, the base model is used. A fast specialist will not
+displace a warm base just to answer a greeting. A configured specialist is
+selected for one turn, with the actual selection shown in the message trace;
+the base model and character instructions stay unchanged. Fixed/manual and
+agent requests and pinned character text models remain authoritative.
+An attached image can temporarily use the configured (or only recognized)
+vision model without changing the text model. The switch is opt-in for text;
+no model is automatically downloaded or claimed to be faster without testing.
 
 ## Chat self-review
 

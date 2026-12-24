@@ -133,6 +133,85 @@ class Tests(unittest.TestCase):
         return self.call("/api/chats", "POST",
                          {"model": "mock:8b", "persona": "be concise"})["id"]
 
+    def test_auto_model_routing_persists_base_and_actual_turn_trace(self):
+        class DispatchProvider(FakeProvider):
+            def __init__(self):
+                super().__init__()
+                self.calls, self.warm, self.ps_calls = [], set(), 0
+            def models(self):
+                return ["mock:8b", "small:3b", "coder:7b", "mock-vl:8b"]
+            def loaded_models(self):
+                self.ps_calls += 1
+                return self.warm
+            def stream(self, model, messages, tools=None):
+                self.calls.append(model)
+                yield from super().stream(model, messages, tools)
+        provider = DispatchProvider()
+        self.server.provider = provider
+        route_settings = {"enabled": True, "roles": {"fast":"small:3b","code":"coder:7b","deep":"","vision":"mock-vl:8b"}}
+        self.assertEqual(self.call("/api/model-routing","PUT",route_settings),route_settings)
+        chat = self.create()
+        def send(prompt, **extra):
+            raw = self.call("/api/chats/"+chat+"/send","POST",
+                            {"model":"mock:8b","model_policy":"auto","message":prompt,**extra},raw=True)
+            return [json.loads(line) for line in raw.splitlines()][-1]
+        result = send("Напиши скрипт на Python")
+        self.assertEqual(provider.calls, ["coder:7b"])
+        self.assertEqual(result["route"]["model_selection"]["selected_model"], "coder:7b")
+        saved = self.call("/api/chats/"+chat)
+        self.assertEqual(saved["model"], "mock:8b")
+        self.assertEqual(saved["messages"][-1]["routing_result"]["model_selection"],result["route"]["model_selection"])
+        self.assertEqual(provider.ps_calls, 0)
+        provider.warm = {"mock:8b"}
+        self.assertEqual(send("Привет")["route"]["model_selection"]["reason"],"base_already_loaded")
+        self.assertEqual(provider.calls[-1],"mock:8b")
+        provider.warm = {"small:3b"}
+        self.assertEqual(send("Спасибо")["route"]["model_selection"]["selected_model"],"small:3b")
+        self.assertEqual(provider.calls[-1],"small:3b")
+        self.assertEqual(provider.ps_calls,2)
+        send("Напиши скрипт на Python",model_policy="fixed")
+        self.assertEqual(provider.calls[-1],"mock:8b")
+        self.server.gpu_lock.acquire()
+        try:
+            answer=send("Посчитай (12*8)/4")
+        finally:
+            self.server.gpu_lock.release()
+        self.assertIsNone(answer["route"]["model_selection"]["selected_model"])
+        self.assertEqual(len(provider.calls),4)
+        self.assertEqual(provider.ps_calls,2)
+
+    def test_auto_vision_is_temporary_and_persona_pin_is_respected(self):
+        import base64
+        class DispatchProvider(FakeProvider):
+            def models(self):
+                return ["mock:8b","coder:7b","mock-vl:8b"]
+            def stream(self, model, messages, tools=None):
+                self.last_model = model
+                yield from super().stream(model, messages, tools)
+        provider = DispatchProvider()
+        self.server.provider = provider
+        self.call("/api/model-routing","PUT",{"enabled":True,"roles":{"fast":"","code":"coder:7b","deep":"","vision":""}})
+        profile=self.server.store.add_persona("Пин","Мой характер",model="mock:8b")
+        chat=self.call("/api/chats","POST",{"model":"mock:8b","persona_profile_id":profile["id"]})["id"]
+        def send(message, **extra):
+            raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","model_policy":"auto","message":message,**extra},raw=True)
+            return [json.loads(line) for line in raw.splitlines()][-1]
+        self.assertEqual(send("Напиши скрипт на Python")["route"]["model_selection"]["reason"],"persona_pinned")
+        self.assertEqual(provider.last_model,"mock:8b")
+        uploaded=self.call("/api/chats/"+chat+"/attachments","POST",
+                           {"filename":"pixel.png","data":base64.b64encode(b"\x89PNG\r\n\x1a\nEIDRUM").decode()})
+        result=send("Что на изображении?",attachments=[uploaded["id"]])
+        self.assertEqual(result["route"]["model_selection"]["selected_model"],"mock-vl:8b")
+        self.assertEqual(provider.last_model,"mock-vl:8b")
+        self.assertTrue(provider.last_messages[-1]["images"])
+        self.assertIn("Мой характер",provider.last_messages[0]["content"])
+        self.assertEqual(self.call("/api/chats/"+chat)["model"],"mock:8b")
+        send("Продолжим разговор")
+        self.assertEqual(provider.last_model,"mock:8b")
+        with self.assertRaises(HTTPError) as err:
+            self.call("/api/model-routing",authorized=False)
+        self.assertEqual(err.exception.code,403)
+
     def test_chat_review_revises_and_persists_only_final_answer(self):
         class ReviewProvider(FakeProvider):
             def __init__(self):

@@ -42,6 +42,9 @@ jobs:
       - name: Check browser JavaScript
         run: node --check eidrum/web/app.js
 
+      - name: Smoke-test browser bootstrap and model selection
+        run: node tests/web_runtime_smoke.js
+
       - name: Run application tests
         run: python -m unittest discover -s tests -v
 

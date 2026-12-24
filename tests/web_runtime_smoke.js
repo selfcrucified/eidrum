@@ -1,0 +1,87 @@
+// Small DOM/HTTP contract smoke test; not a substitute for a real browser.
+// This executes the actual client script, including its async bootstrap, in
+// Node and guards against losing the startup and composer handler tail again.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const web = path.join(__dirname, '..', 'eidrum', 'web');
+const html = fs.readFileSync(path.join(web, 'index.html'), 'utf8');
+class Element {
+  constructor(tag='div') {
+    this.tagName=tag.toUpperCase(); this.children=[]; this._text=''; this._value='';
+    this.classList={add(){},remove(){},toggle(){}};this.dataset={}; this.style={};
+    this.disabled=false;this.checked=false;this.open=false;this.hidden=false;
+  }
+  get textContent(){return this._text+this.children.map(c=>c.textContent||'').join('');}
+  set textContent(value){this._text=String(value);this.children=[];}
+  get value(){return this._value;}
+  set value(value){this._value=String(value);}
+  get options(){return this.children;}
+  get selectedOptions(){return this.options.filter(o=>o.value===this.value);}
+  append(...nodes){for(const node of nodes){node.parentElement=this;this.children.push(node);if(this.tagName==='SELECT'&&this.children.length===1)this.value=node.value;}}
+  replaceChildren(...nodes){this.children=[];this._text='';this._value='';this.append(...nodes);if(this.tagName==='SELECT'&&nodes.length)this.value=nodes[0].value;}
+  add(node){this.append(node);if(this.options.length===1)this.value=node.value;}
+  querySelector(tag){if(!this._selectors)this._selectors={};return this._selectors[tag]??=new Element(tag);}
+  querySelectorAll(){return [];}
+  showModal(){this.open=true;}
+  close(){this.open=false;}
+  setAttribute(){} addEventListener(){} focus(){} scrollIntoView(){}
+}
+class Option extends Element {constructor(label,value){super('option');this.textContent=label;this.value=value;}}
+const elements=new Map([...html.matchAll(/<([a-z]+)\b[^>]*\bid="([^"]+)"/g)].map(m=>[m[2],new Element(m[1])]));
+const el=id=>elements.get(id);
+el('route-mode').value='auto';el('review-mode').value='off';el('grounding-mode').checked=true;
+const profile={id:1,is_default:true,name:'Шунт',persona:'Характер',model:'',memory_mode:'shared'};
+const chat={id:'a'.repeat(32),model:'mock:8b',title:'Тест',persona_name:'Шунт',persona_profile_id:1,project_id:null,memory_mode:'shared',messages:[]};
+let created=false,sendPayload=null;
+let preferences={enabled:false,roles:{fast:'',code:'',deep:'',vision:''}};
+const route={kind:'chat',reason:'ordinary_chat',model_selection:{base_model:'mock:8b',selected_model:'coder:7b',role:'code',reason:'configured_specialist',switched:true}};
+const response=data=>new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
+async function fetch(url,options={}){
+  const method=options.method||'GET';const payload=options.body?JSON.parse(options.body):null;
+  if(url==='/api/bootstrap')return response({token:'test-token',default_persona:'Характер',default_persona_id:1,default_persona_name:'Шунт',chats:created?[chat]:[],projects:[]});
+  assert.equal(options.headers['X-Eidrum-Token'],'test-token');
+  if(url==='/api/models')return response({online:true,models:['mock:8b','coder:7b','mock-vl:8b']});
+  if(url==='/api/personas')return response({personas:[profile]});
+  if(url==='/api/model-routing'){
+    if(method==='PUT')preferences=payload;
+    return response(preferences);
+  }
+  if(url==='/api/chats'&&method==='POST'){created=true;return response(chat);}
+  if(url==='/api/chats/'+chat.id)return response(chat);
+  if(url==='/api/chats/'+chat.id+'/send'){
+    sendPayload=payload;
+    chat.messages=[{id:1,role:'user',content:payload.message},{id:2,role:'assistant',content:'Ответ',routing_result:route}];
+    return new Response([{type:'route',route},{type:'delta',text:'Ответ'},{type:'done',tokens_per_second:1,route}].map(x=>JSON.stringify(x)+'\n').join(''));
+  }
+  throw Error('Unexpected request: '+method+' '+url);
+}
+const document={getElementById:el,createElement:tag=>new Element(tag),createTextNode:text=>({textContent:text})};
+const context=vm.createContext({document,Option,fetch,AbortController,TextDecoder,console,setTimeout,clearTimeout,setInterval,clearInterval});
+const wait=()=>new Promise(resolve=>setImmediate(resolve));
+(async()=>{
+  // The actual script executes its bootstrap IIFE as soon as it is evaluated.
+  await vm.runInContext(fs.readFileSync(path.join(web,'app.js'),'utf8'),context);
+  await wait();
+  assert.equal(el('status').textContent,'Ollama подключён');
+  assert.equal(el('prompt').disabled,false);
+  assert.equal(el('notice').textContent,'');
+  assert.equal(typeof el('composer').onsubmit,'function');
+  await el('model-routing-open').onclick();
+  assert.equal(el('model-routing-dialog').open,true);
+  el('model-routing-enabled').checked=true;
+  el('model-routing-code').value='coder:7b';
+  await el('model-routing-save').onclick();
+  assert.equal(preferences.roles.code,'coder:7b');
+  assert.equal(preferences.enabled,true);
+  assert.equal(el('model-routing-dialog').open,false);
+  el('prompt').value='Напиши скрипт на Python';
+  await vm.runInContext('send()',context);
+  assert.equal(sendPayload.model_policy,'auto');
+  assert.equal(sendPayload.model,'mock:8b');
+  assert.match(el('messages').textContent,/coder:7b/);
+  assert.equal(el('models').value,'mock:8b');
+  assert.equal(el('notice').textContent,'');
+  console.log('Web runtime smoke passed: bootstrap, configuration, composer, selected-model trace');
+})().catch(error=>{console.error(error);process.exit(1);});
