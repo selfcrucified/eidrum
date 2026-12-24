@@ -15,7 +15,7 @@ CHUNK_SIZE = 520
 OVERLAP = 100
 BATCH_SIZE = 6
 MIN_SIMILARITY = 0.35
-VERSION = "eidrum-semantic-v2-task-prompts"
+VERSION = "eidrum-semantic-v3-fact-metadata"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS semantic_settings (
     id INTEGER PRIMARY KEY CHECK(id=1), model TEXT NOT NULL DEFAULT '',
@@ -57,6 +57,17 @@ def embedding_input(model, text, kind):
     return prefix + text
 
 
+def fact_prefix(item):
+    """Make compact fact values searchable by meaning, not just value.
+
+    Repeat the bounded label on every chunk, without modifying source text.
+    """
+    category = " ".join((item.get("category") or "").split())[:60]
+    key = " ".join((item.get("fact_key") or "").split())[:80]
+    parts = [part for part in (category if category.casefold() != "общее" else "", key) if part]
+    return " | ".join(parts) + ": " if parts else ""
+
+
 def migrate_semantic_schema(db):
     db.executescript(SCHEMA)
     for table, kind in (("messages", "message"), ("memories", "fact")):
@@ -66,6 +77,12 @@ def migrate_semantic_schema(db):
                 DELETE FROM semantic_chunks WHERE kind='{kind}' AND source_id=old.id;
                 DELETE FROM semantic_sources WHERE kind='{kind}' AND source_id=old.id;
             END""")
+    db.execute("""CREATE TRIGGER IF NOT EXISTS semantic_fact_metadata_update
+        AFTER UPDATE OF fact_key,category ON memories
+        WHEN old.fact_key IS NOT new.fact_key OR old.category IS NOT new.category BEGIN
+        DELETE FROM semantic_chunks WHERE kind='fact' AND source_id=old.id;
+        DELETE FROM semantic_sources WHERE kind='fact' AND source_id=old.id;
+    END""")
     db.execute("""CREATE TRIGGER IF NOT EXISTS semantic_fact_retirement
         AFTER UPDATE OF retired_at ON memories BEGIN
         DELETE FROM semantic_chunks WHERE kind='fact' AND source_id=old.id;
@@ -108,7 +125,12 @@ def hybrid_records(lexical, semantic, limit):
                 continue
             seen.add(mid)
             scores[mid] = scores.get(mid, 0) + 1 / (10 + rank)
-            records.setdefault(mid, record)
+            if mid not in records:
+                records[mid] = record
+            elif "semantic_score" in record:
+                # Preserve the full lexical source when both searches agree,
+                # but do not discard evidence of a direct vector match.
+                records[mid] = {**records[mid], "semantic_score": record["semantic_score"]}
     return [records[mid] for mid in sorted(scores, key=lambda mid: -scores[mid])[:limit]]
 
 
@@ -220,7 +242,7 @@ class SemanticMemory:
         with self.store.connect() as db:
             # Prefer saved facts, then newest not-yet-indexed messages. A long
             # message is chunked progressively (not silently truncated).
-            facts = db.execute("""SELECT 'fact' AS kind,m.id,m.content,coalesce(s.next_offset,0) AS offset
+            facts = db.execute("""SELECT 'fact' AS kind,m.id,m.content,m.category,m.fact_key,coalesce(s.next_offset,0) AS offset
                 FROM memories m LEFT JOIN semantic_sources s ON s.kind='fact' AND s.source_id=m.id
                 WHERE m.retired_at IS NULL AND length(trim(m.content))>0 AND coalesce(s.complete,0)=0
                 ORDER BY m.id DESC LIMIT ?""", (BATCH_SIZE,)).fetchall()
@@ -249,9 +271,12 @@ class SemanticMemory:
         texts, valid = [], []
         for item in items:
             offset, content = item["offset"], item["content"]
-            chunk = content if item["kind"]=="document" else content[offset:offset+CHUNK_SIZE]
+            prefix = fact_prefix(item) if item["kind"] == "fact" else ""
+            capacity = CHUNK_SIZE - len(prefix)
+            chunk = content if item["kind"]=="document" else content[offset:offset+capacity]
+            item["chunk_size"] = len(chunk)
             if chunk.strip():
-                texts.append(embedding_input(model, chunk, "document"))
+                texts.append(embedding_input(model, prefix + chunk, "document"))
                 valid.append(item)
         vectors = self.provider.embed(model, texts) if texts else []
         if self.stop_event.is_set() or self._identity(model) != key:
@@ -263,6 +288,8 @@ class SemanticMemory:
             raise ValueError("Модель вернула разные размерности")
         by_source = {(item["kind"], item["id"]): vector for item, vector in zip(valid, packed)}
         with self.store.connect() as db:
+            # Lock only the short validation/write phase, never the embedding call.
+            db.execute("BEGIN IMMEDIATE")
             config = db.execute("SELECT model_key FROM semantic_settings WHERE id=1").fetchone()[0]
             if config != key:
                 return 0
@@ -282,11 +309,14 @@ class SemanticMemory:
                     continue
                 table = "messages" if item["kind"] == "message" else "memories"
                 eligibility = " AND recall_scope>=0" if table == "messages" else " AND retired_at IS NULL"
-                row = db.execute(f"SELECT content FROM {table} WHERE id=?" + eligibility, (item["id"],)).fetchone()
+                fields = "content,category,fact_key" if table == "memories" else "content"
+                row = db.execute(f"SELECT {fields} FROM {table} WHERE id=?" + eligibility, (item["id"],)).fetchone()
                 if not row or row["content"] != item["content"]:
                     continue
+                if table == "memories" and any(row[field] != item[field] for field in ("category", "fact_key")):
+                    continue
                 start = item["offset"]
-                size = min(CHUNK_SIZE, len(item["content"]) - start)
+                size = item["chunk_size"]
                 complete = start + size >= len(item["content"])
                 next_offset = start + size if complete else start + size - OVERLAP
                 db.execute("""INSERT INTO semantic_sources(kind,source_id,next_offset,complete)
@@ -403,29 +433,32 @@ class SemanticMemory:
                 ranked = self._top(db.execute("""SELECT c.source_id,c.offset,c.size,c.vector
                     FROM semantic_chunks c JOIN messages m ON m.id=c.source_id
                     WHERE c.kind='message' AND c.dimensions=? AND (""" + where + ")", [dim, *params]), query, limit)
-                records, seen = [], set()
+                direct = []
                 ranked_ids = {mid for mid, _ in ranked}
                 for mid, (score, offset, size) in ranked:
-                    if mid in seen or len(records) >= limit:
-                        continue
                     row = db.execute("""SELECT id,chat_id,role,substr(content,?,?) AS content,
                         created,persona_name FROM messages WHERE id=?""", (offset+1, size, mid)).fetchone()
                     if not row:
                         continue
-                    records.append({**dict(row), "semantic_score": score})
-                    seen.add(mid)
-                    if len(records) >= limit:
+                    direct.append({**dict(row), "semantic_score": score})
+                # Neighbors supply context, not independent similarity evidence.
+                # Reserve at most two places; prioritize actual ranked matches.
+                primary_count = max(1, limit - min(2, limit // 3))
+                primary = direct[:primary_count]
+                neighbors, seen = [], set(ranked_ids)
+                for row in primary:
+                    if len(neighbors) >= min(2, limit - len(primary)):
                         break
                     op, order, role = (">", "ASC", "assistant") if row["role"] == "user" else ("<", "DESC", "user")
                     neighbor = db.execute("SELECT id,chat_id,role,substr(content,1,?) AS content,created,persona_name"
                         " FROM messages WHERE chat_id=? AND id" + op + "? ORDER BY id " + order + " LIMIT 1",
-                        (CHUNK_SIZE, row["chat_id"], mid)).fetchone()
+                        (CHUNK_SIZE, row["chat_id"], row["id"])).fetchone()
                     if (neighbor and neighbor["role"] == role and neighbor["id"] not in seen
-                            and neighbor["id"] not in ranked_ids
                             and db.execute("SELECT 1 FROM messages m WHERE m.id=? AND (" + where + ")",
                                            [neighbor["id"], *params]).fetchone()):
-                        records.append(dict(neighbor))
+                        neighbors.append(dict(neighbor))
                         seen.add(neighbor["id"])
+                records = primary + neighbors + direct[primary_count:limit-len(neighbors)]
                 conditions, fact_params = [], []
                 if 0 in scopes:
                     conditions.append("m.persona_id IS NULL")

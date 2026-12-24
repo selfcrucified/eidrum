@@ -123,6 +123,71 @@ class SemanticTests(unittest.TestCase):
         self.assertEqual(self.store.get(source["id"])["messages"][0]["content"],payload)
         self.assertTrue(all(len(text)<=CHUNK_SIZE for batch in self.provider.calls[:-1] for text in batch))
 
+    def test_compact_fact_metadata_and_project_scope(self):
+        project = self.store.save_project("Испытания")
+        other = self.store.save_project("Изолированный")
+        fact = self.store.add_memory("PILOT-NEW", "Транспорт", fact_key="мотоцикл", project_id=project["id"])
+        private = self.store.add_memory("PILOT-SECRET", "Транспорт", fact_key="мотоцикл", project_id=other["id"])
+        self.finish_index()
+        chat = self.store.create(project_id=project["id"])
+        _, scores = self.index.search(chat, "двухколёсный", None)
+        self.assertIn(fact["id"], scores)
+        self.assertNotIn(private["id"], scores)
+        self.assertIn("PILOT-NEW", select_facts(self.store.memories_for_chat(chat), [], semantic_scores=scores)[0])
+        self.assertEqual(self.store.memory_history(fact["id"])["current"]["content"], "PILOT-NEW")
+
+    def test_metadata_only_update_invalidates_and_reindexes_every_chunk(self):
+        fact = self.store.add_memory("A" * 1400, fact_key="мотоцикл")
+        self.finish_index()
+        self.assertTrue(all("мотоцикл: " in text and len(text) <= CHUNK_SIZE
+                            for batch in self.provider.calls for text in batch))
+        with self.store.connect() as db:
+            # Direct metadata-only update, independently of the content trigger.
+            db.execute("UPDATE memories SET fact_key='',category='Кошка' WHERE id=?", (fact["id"],))
+        chat = self.store.create()
+        self.assertNotIn(fact["id"], self.index.search(chat, "двухколёсный", None)[1])
+        self.finish_index()
+        self.assertNotIn(fact["id"], self.index.search(chat, "двухколёсный", None)[1])
+        self.assertIn(fact["id"], self.index.search(chat, "хвостатая", None)[1])
+        with self.store.connect() as db:
+            offsets = db.execute("SELECT offset,size FROM semantic_chunks WHERE kind='fact' AND source_id=? ORDER BY offset",
+                                 (fact["id"],)).fetchall()
+        self.assertGreater(len(offsets), 2)
+        self.assertEqual(offsets[-1]["offset"] + offsets[-1]["size"], 1400)
+        self.assertTrue(all(b["offset"] < a["offset"] + a["size"] for a, b in zip(offsets, offsets[1:])))
+
+    def test_metadata_edit_during_embedding_cannot_commit_stale_vector(self):
+        fact = self.store.add_memory("A-1", fact_key="мотоцикл")
+        embed = self.provider.embed
+        def edit_during_embed(model, texts):
+            vectors = embed(model, texts)
+            self.store.update_memory(fact["id"], fact_key="кошка")
+            return vectors
+        with patch.object(self.provider, "embed", side_effect=edit_during_embed):
+            self.assertEqual(self.index.index_batch(), 0)
+        self.assertEqual(self.index.status()["chunks"], 0)
+        self.finish_index()
+        chat = self.store.create()
+        self.assertNotIn(fact["id"], self.index.search(chat, "двухколёсный", None)[1])
+        self.assertIn(fact["id"], self.index.search(chat, "хвостатая", None)[1])
+
+    def test_direct_hits_cannot_be_crowded_out_by_neighbors(self):
+        ids = []
+        for i in range(5):
+            source = self.store.create()
+            ids.append(self.store.append(source["id"], "user", f"Мотоцикл {i}"))
+            self.store.append(source["id"], "assistant", f"Уточнение {i}")
+        self.finish_index()
+        target = self.store.create()
+        records, _ = self.index.search(target, "двухколёсный", None, limit=5)
+        self.assertEqual([r["id"] for r in records[:4]], list(reversed(ids))[:4])
+        self.assertEqual(len(records), 5)
+        self.assertTrue(all("semantic_score" in r for r in records[:4]))
+        self.assertNotIn("semantic_score", records[-1])
+        self.assertEqual(records[-1]["content"], "Уточнение 4")
+        records, _ = self.index.search(target, "двухколёсный", None, limit=2)
+        self.assertEqual([r["id"] for r in records], list(reversed(ids))[:2])
+
     def test_update_delete_digest_change_and_model_failure(self):
         source = self.store.create()
         self.store.append(source["id"],"user","У меня мотоцикл Bajaj")
@@ -192,7 +257,7 @@ class SemanticTests(unittest.TestCase):
         self.assertEqual(embedding_input("qwen3-embedding:0.6b", "passage", "document"), "passage")
         self.assertEqual(embedding_input("mock-embedding:latest", "text", "query"), "text")
         self.assertEqual(embedding_input("mock-embedding:latest", "text", "document"), "text")
-        self.assertIn("v2", VERSION)
+        self.assertIn("v3", VERSION)
         with self.assertRaises(ValueError):
             embedding_input("embeddinggemma:latest", "text", "other")
 
@@ -219,6 +284,10 @@ class SemanticTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 pack_vector(bad)
         self.assertEqual(hybrid_records([{"id":1},{"id":2}],[{"id":3},{"id":2}],4)[0]["id"],2)
+        lexical = {"id": 2, "content": "full lexical source"}
+        merged = hybrid_records([lexical], [{"id": 2, "content": "semantic snippet", "semantic_score": .9}], 1)
+        self.assertEqual(merged, [{"id": 2, "content": "full lexical source", "semantic_score": .9}])
+        self.assertNotIn("semantic_score", lexical)
 
 
 class AdapterTests(unittest.TestCase):

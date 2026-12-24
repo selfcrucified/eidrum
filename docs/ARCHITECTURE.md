@@ -337,6 +337,11 @@ indexes up to six overlapping 520-character episode/fact chunks or 840-character
 source's next offset and completion state in SQLite, so long original messages
 remain intact and indexing resumes after restart. New saved facts and recent
 unindexed messages are prioritized. Low available RAM pauses semantic work.
+Saved facts include a bounded category/key prefix on every vector chunk so
+compact values can be found by the meaning of their labels. The prefix uses
+part of the existing 520-character chunk allowance; offsets always refer
+to the unmodified fact value. Metadata edits invalidate vectors and in-flight
+indexing verifies the original metadata again before committing.
 An in-flight batch may delay a newly arriving chat; real Ollama scheduling
 and hardware performance must still be measured. Errors trigger a cooldown
 and leave lexical retrieval functioning.
@@ -344,8 +349,9 @@ and leave lexical retrieval functioning.
 Vectors are normalized float32 blobs keyed to the selected model digest and
 index-format version. Searches filter message, saved-fact and document scopes before
 scoring, use a streaming exact cosine scan (NumPy acceleration when installed,
-ordinary Python fallback), retain a bounded set of distinct sources, and include
-eligible neighboring turns. Reciprocal-rank fusion merges lexical and semantic
+ordinary Python fallback), retain a bounded set of distinct sources, and reserve
+at most two result slots for eligible adjacent turns instead of displacing
+stronger direct hits. Reciprocal-rank fusion preserves direct semantic scores and merges lexical and semantic
 episode results; saved facts combine keyword relevance with semantic score.
 Current context budgets still govern injected text. Disabled memory continues
 to use only same-chat textual history. Editing/deleting a source invalidates its

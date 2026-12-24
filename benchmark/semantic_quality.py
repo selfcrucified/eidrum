@@ -28,6 +28,25 @@ DECOYS = [
     "\u041e\u043a\u043d\u043e \u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u044f \u043e\u0442\u043a\u0440\u044b\u0432\u0430\u0435\u0442\u0441\u044f \u0432 \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0435 \u0438\u043b\u0438 WebView.",
 ]
 
+# Values deliberately lack the query vocabulary. Assess the saved-fact path,
+# rather than asking the chat model to hallucinate or repeat fixture values.
+FACT_CASES = [
+    ("Как зовут моего домашнего зверя?", "Личное", "имя кошки", "Марта"),
+    ("Какой индекс запасного пути после диагностики SSD?", "Испытания", "код резервного маршрута после проверки накопителя", "XENON-314"),
+    ("Как называется оформление приложения в тёмных тонах?", "Интерфейс", "название тёмной цветовой темы", "Lumen Dark"),
+    ("На чём я езжу на двух колёсах?", "Транспорт", "модель мотоцикла", "Vortex M2"),
+    ("Какая машина для локальных вычислений у меня дома?", "Оборудование", "имя домашнего компьютера", "Rig-9"),
+    ("Какого числа нужно поздравить меня с днём рождения?", "Личное", "дата рождения", "17.07"),
+]
+FACT_DECOYS = [
+    ("Личное", "название любимого фильма", "Сталкер"),
+    ("Испытания", "идентификатор основной ветки", "ALPHA-42"),
+    ("Интерфейс", "цвет акцента", "Красный"),
+    ("Транспорт", "модель автомобиля", "Nova City"),
+    ("Оборудование", "название видеокарты", "Arc A750"),
+    ("Личное", "дата начала отпуска", "10.06"),
+]
+
 
 def run(model, noise=2048):
     started = time.perf_counter()
@@ -41,6 +60,10 @@ def run(model, noise=2048):
     for i in range(noise):
         store.append(source["id"], "user",
                      f"Routine archive note {i}: standard maintenance check, status review, and ordinary project update.")
+    fact_ids = [store.add_memory(value, category, fact_key=key)["id"]
+                for _, category, key, value in FACT_CASES]
+    for category, key, value in FACT_DECOYS:
+        store.add_memory(value, category, fact_key=key)
     index = SemanticMemory(store, provider, threading.Lock(), autostart=False)
     try:
         index.configure(model)
@@ -54,11 +77,25 @@ def run(model, noise=2048):
                 rows, _ = index.search(target, question, None, limit=1)
                 found = rows[0]["content"] if rows else ""
                 results.append({"expected": answer, "found": found, "pass": found == answer})
+            fact_results = []
+            for (question, _, key, value), expected_id in zip(FACT_CASES, fact_ids):
+                start = time.perf_counter()
+                _, facts = index.search(target, question, None, limit=1)
+                ranked_ids = list(facts)
+                rank = ranked_ids.index(expected_id) + 1 if expected_id in ranked_ids else None
+                fact_results.append({"query": question, "key": key, "expected": value,
+                                     "rank": rank, "score": facts.get(expected_id),
+                                     "query_ms": round((time.perf_counter()-start)*1000, 2)})
         status = index.status()
         return {"model": model, "documents": len(expected) + len(DECOYS) + noise,
                 "noise_documents": noise, "queries": len(CASES), "batches": batches,
                 "indexed": status["indexed"],
                 "recall_at_1": sum(item["pass"] for item in results),
+                "fact_queries": len(FACT_CASES),
+                "fact_sources": len(FACT_CASES) + len(FACT_DECOYS),
+                "fact_recall_at_1": sum(item["rank"] == 1 for item in fact_results),
+                "fact_recall_at_3": sum(item["rank"] is not None and item["rank"] <= 3 for item in fact_results),
+                "fact_results": fact_results,
                 "elapsed_s": round(time.perf_counter() - started, 2),
                 "results": results}
     finally:
@@ -75,4 +112,5 @@ if __name__ == "__main__":
         parser.error("--noise must be between 0 and 10000")
     result = run(args.model, args.noise)
     print(json.dumps(result, ensure_ascii=True, indent=2))
-    raise SystemExit(0 if result["recall_at_1"] == result["queries"] else 1)
+    raise SystemExit(0 if result["recall_at_1"] == result["queries"]
+                     and result["fact_recall_at_3"] == result["fact_queries"] else 1)
