@@ -31,12 +31,12 @@ class Element {
 class Option extends Element {constructor(label,value){super('option');this.textContent=label;this.value=value;}}
 const elements=new Map([...html.matchAll(/<([a-z]+)\b[^>]*\bid="([^"]+)"/g)].map(m=>[m[2],new Element(m[1])]));
 const el=id=>elements.get(id);
-el('route-mode').value='auto';el('review-mode').value='off';el('thinking-mode').value='auto';el('grounding-mode').checked=true;
+el('route-mode').value='auto';el('review-mode').value='off';el('thinking-mode').value='auto';el('thinking-depth').value='quick';el('grounding-mode').checked=true;
 const profile={id:1,is_default:true,name:'Шунт',persona:'Характер',model:'',memory_mode:'shared'};
 const chat={id:'a'.repeat(32),model:'mock:8b',title:'Тест',persona_name:'Шунт',persona_profile_id:1,project_id:null,memory_mode:'shared',messages:[]};
 let created=false,sendPayload=null;
 let preferences={enabled:false,roles:{fast:'',code:'',deep:'',vision:''}};
-const route={kind:'chat',reason:'ordinary_chat',model_selection:{base_model:'mock:8b',selected_model:'coder:7b',role:'code',reason:'configured_specialist',switched:true},thinking:{mode:'auto',enabled:true,reason:'complex_turn',budget:1024,status:'completed',observed:true}};
+const route={kind:'chat',reason:'ordinary_chat',model_selection:{base_model:'mock:8b',selected_model:'coder:7b',role:'code',reason:'configured_specialist',switched:true},thinking:{mode:'auto',enabled:true,reason:'complex_turn',depth:'quick',budget:512,status:'completed',observed:true}};
 const response=data=>new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
 async function fetch(url,options={}){
   const method=options.method||'GET';const payload=options.body?JSON.parse(options.body):null;
@@ -49,6 +49,7 @@ async function fetch(url,options={}){
     return response(preferences);
   }
   if(url==='/api/model-routing/recommend'){
+    if(payload.report==='depth report')return response({kind:'thinking_depth',model:'mock:8b',eligible:true,suggestions:{code:{depth:'quick',budget:512,reason:'quality_gain_without_regression'},deep:{depth:null,reason:'no_quality_gain'}},evidence:{code:{quick:{budget:512,passed:6,total:6,complete:6,truncated:0,median_warm_s:1,warm_samples:6}}}});
     assert.equal(payload.report,'test report');
     return response({suggestions:{fast:{model:'mock:8b',reason:'quality_lead'},code:{model:null,reason:'quality_below_threshold'},deep:{model:null,reason:'quality_below_threshold'}},evidence:{fast:[{model:'mock:8b',passed:4,total:4,median_warm_s:.1,warm_samples:3,observed_vram_mib:4000}]},same_host:true,excluded:[]});
   }
@@ -84,6 +85,12 @@ const wait=()=>new Promise(resolve=>setImmediate(resolve));
   assert.equal(el('model-routing-code').value,'coder:7b');
   assert.equal(preferences.enabled,false);
   assert.equal(preferences.roles.fast,'');
+  el('model-calibration-file').files=[{size:12,text:async()=>'depth report'}];
+  await el('model-calibration-preview').onclick();
+  assert.match(el('model-calibration-results').textContent,/512 ток/);
+  assert.equal(el('model-calibration-apply').disabled,true);
+  el('model-calibration-apply').onclick();
+  assert.equal(el('model-routing-fast').value,'mock:8b');
   el('model-routing-enabled').checked=true;
   el('model-routing-code').value='coder:7b';
   await el('model-routing-save').onclick();
@@ -94,9 +101,11 @@ const wait=()=>new Promise(resolve=>setImmediate(resolve));
   await vm.runInContext('send()',context);
   assert.equal(sendPayload.model_policy,'auto');
   assert.equal(sendPayload.thinking,'auto');
+  assert.equal(sendPayload.thinking_depth,'quick');
   assert.equal(sendPayload.model,'mock:8b');
   assert.match(el('messages').textContent,/coder:7b/);
   assert.match(el('messages').textContent,/Мышление завершено/);
+  assert.match(el('messages').textContent,/лимит 512 ток/);
   assert.equal(el('models').value,'mock:8b');
   assert.equal(el('notice').textContent,'');
   console.log('Web runtime smoke passed: bootstrap, configuration, composer, selected-model trace');

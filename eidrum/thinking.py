@@ -11,9 +11,19 @@ from .model_routing import code_intent, is_vision
 from .review import wants_review
 from .routing import DEEP
 
-AUTO_BUDGET = 1024
-MANUAL_BUDGET = 2048
+DEPTH_BUDGETS = {"quick": 512, "standard": 1024, "deep": 2048}
+DEPTH_MODES = ("auto", *DEPTH_BUDGETS)
+AUTO_BUDGET = DEPTH_BUDGETS["standard"]
+MANUAL_BUDGET = DEPTH_BUDGETS["deep"]
 COMPLEX_CODE = re.compile(r"\b(?:отладь|исправь|проверь|отрефактори|оптимизируй|debug|fix|review|refactor|optimize)\b", re.I)
+# Strong/short deliberation requests concern the *thinking effort*, not the
+# length of the visible answer. "Только число" alone never reduces reasoning.
+QUICK_THINK = re.compile(r"\b(?:подумай (?:быстро|недолго)|быстро прикинь|быстро проверь|think briefly|quickly reason|quickly review)\b", re.I)
+STRONG_THINK = re.compile(
+    r"\b(?:подумай глубже|очень тщательно|максимально тщательно|глубокий анализ|"
+    r"разбери пошагово|проанализируй пошагово|проверь все варианты|"
+    r"think deeply|reason step by step|analyze in depth|consider all alternatives)\b", re.I)
+
 
 
 @dataclass(frozen=True)
@@ -22,14 +32,38 @@ class ThinkingChoice:
     enabled: bool = False
     reason: str = "off"
     budget: int = 0
+    depth: str = "none"
+    depth_reason: str = ""
 
     def metadata(self):
         return {"mode": self.mode, "enabled": self.enabled, "reason": self.reason,
-                "budget": self.budget, "attempts": 0, "status": "pending" if self.enabled else "skipped"}
+                "budget": self.budget, "depth": self.depth, "depth_reason": self.depth_reason,
+                "attempts": 0, "status": "pending" if self.enabled else "skipped"}
+
+
+def select_depth(mode, prompt, requested="auto"):
+    """Cheap, conservative per-turn heuristic; not a measured capability score.
+
+    Only the instruction prefix (before pasted fenced source) can set the
+    automatic depth. Explicit UI choice has priority. Do not equate brevity
+    of the answer or a long prompt on its own with reasoning complexity.
+    """
+    if requested not in DEPTH_MODES:
+        raise ValueError("Некорректная глубина мышления")
+    if requested != "auto":
+        return requested, "explicit_depth"
+    if mode == "on":
+        return "deep", "manual_default"
+    instruction = prompt.strip().split("```", 1)[0][:600]
+    if STRONG_THINK.search(instruction) or (code_intent(instruction) and len(prompt) > 1600):
+        return "deep", "complex_instruction"
+    if QUICK_THINK.search(instruction):
+        return "quick", "explicit_brief_thinking"
+    return "standard", "standard_default"
 
 
 def choose_thinking(mode, route, prompt, model, provider, *, route_mode="auto",
-                    review_mode="auto", images=False, attachments=False):
+                    review_mode="auto", images=False, attachments=False, depth="auto"):
     """Only ask for model capability metadata on an eligible turn.
 
     Existing explicit self-review wins over native thinking. In auto mode,
@@ -48,7 +82,9 @@ def choose_thinking(mode, route, prompt, model, provider, *, route_mode="auto",
     if mode == "auto":
         if route_mode != "auto" or route.kind not in {"chat", "review"}:
             return ThinkingChoice(mode, reason="ordinary_turn")
-        if not (DEEP.search(prompt) or (code_intent(prompt) and COMPLEX_CODE.search(prompt[:600]))):
+        instruction = prompt.strip().split("```", 1)[0][:600]
+        if not (DEEP.search(prompt) or QUICK_THINK.search(instruction) or STRONG_THINK.search(instruction)
+                or (code_intent(prompt) and COMPLEX_CODE.search(prompt[:600]))):
             return ThinkingChoice(mode, reason="ordinary_turn")
     # Capability metadata is authoritative for the local installed model,
     # never infer thinking support from its name or pretend unknown is yes.
@@ -58,8 +94,9 @@ def choose_thinking(mode, route, prompt, model, provider, *, route_mode="auto",
         support = None
     if support is not True:
         return ThinkingChoice(mode, reason="unsupported" if support is False else "capability_unknown")
+    selected, reason = select_depth(mode, prompt, depth)
     return ThinkingChoice(mode, True, "manual" if mode == "on" else "complex_turn",
-                          MANUAL_BUDGET if mode == "on" else AUTO_BUDGET)
+                          DEPTH_BUDGETS[selected], selected, reason)
 
 
 def thinking_stream(provider, model, messages, choice, metadata, stage):
@@ -130,10 +167,11 @@ def thinking_stream(provider, model, messages, choice, metadata, stage):
     metadata.update(status="fallback", observed=observed)
     stage("fallback")
     metadata["attempts"] = 2
-    fallback = provider.stream(model, messages)
+    fallback = None
     fallback_visible = False
     fallback_finished = False
     try:
+        fallback = provider.stream(model, messages)
         for chunk in fallback:
             msg = chunk.get("message", {})
             content = msg.get("content", "")
@@ -159,4 +197,5 @@ def thinking_stream(provider, model, messages, choice, metadata, stage):
         metadata["status"] = "fallback_failed"
         raise
     finally:
-        fallback.close()
+        if fallback is not None:
+            fallback.close()

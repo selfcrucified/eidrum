@@ -217,8 +217,15 @@ The composer has **Мышление: Выкл. / Авто / Всегда**. Off 
 explicit deep analysis and complex debugging/review/refactoring requests,
 only if the selected local model explicitly advertises the capability.
 Always requests thinking for normal text inference even in manual chat.
-Auto has a 1024-token generation budget; Always has 2048 tokens, covering
-both reasoning and answer. These are starting limits, not performance claims.
+The adjacent **Глубина: Авто / Быстро / Средняя / Глубоко** selects a
+512, 1024 or 2048-token ceiling for both reasoning and final answer, only
+on turns eligible for native thinking. Automatic depth uses explicit
+brief-thinking requests for 512, ordinary eligible requests for 1024,
+and explicit deep/multi-step or long, explicitly coding requests for 2048.
+Always defaults to 2048; a manual depth selection overrides the heuristic.
+A short answer-format request alone does not lower reasoning depth.
+These are experimental ceilings, not performance claims; there is no extra
+classifier or routine escalation/retry to a higher budget.
 
 Native thinking replaces implicit complex-request self-review; an explicit
 self-review request takes priority. Deterministic answers, agents, tool
@@ -237,10 +244,22 @@ use a new report filename on an idle Ollama:
 python -m eidrum.thinking_calibration --model huihui_ai/qwen3-abliterated:8b --output thinking-calibration.json
 ```
 
-The test uses equal 1024-token budgets and alternates the order. The native
-thinking speed/quality benefit on the target PC has not yet been measured:
-Desktop Commander timed out and the device went offline. The feature remains
-off by default. See [benchmark documentation](benchmark/README.md).
+The paired test uses equal 1024-token budgets and alternates the order.
+To compare all three depth ceilings plus a non-thinking baseline, use:
+
+```bash
+python -m eidrum.thinking_calibration --model huihui_ai/qwen3-abliterated:8b --output depth-calibration.json --sweep
+```
+
+This runs 48 direct probes. The off baseline uses the maximum 2048-token
+ceiling. Open **Автомодель → Подбор по бенчмарку** to preview the depth report.
+An exact installed tag+digest must match; scores are recalculated and a
+budget is suggested only when it gains accuracy without losing any
+previously correct case, with all probes completed and observed thinking.
+Accuracy wins, then smaller tested ceiling. The preview does not change
+settings or activate thinking. The native thinking speed/quality benefit on
+the target PC has not yet been measured: Desktop Commander timed out again.
+The feature remains off by default. See [benchmark documentation](benchmark/README.md).
 
 ## Chat self-review
 

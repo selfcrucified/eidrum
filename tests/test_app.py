@@ -151,6 +151,25 @@ class Tests(unittest.TestCase):
             self.assertEqual(err.exception.code, status)
         self.assertEqual(self.call("/api/model-routing"), before)
 
+    def test_depth_calibration_preview_advisory_and_immutable(self):
+        from test_thinking import sweep_fixture
+        self.provider.model_digests=lambda: {"mock:8b":"a"*64}
+        before=self.call("/api/model-routing")
+        report=sweep_fixture("mock:8b")
+        out=self.call("/api/model-routing/recommend","POST",{"report":json.dumps(report)})
+        self.assertEqual(out["kind"],"thinking_depth")
+        self.assertEqual(out["suggestions"]["code"]["depth"],"standard")
+        self.assertEqual(out["suggestions"]["deep"]["budget"],1024)
+        self.assertEqual(self.call("/api/model-routing"),before)
+        report["digest"]="c"*64
+        stale=self.call("/api/model-routing/recommend","POST",{"report":json.dumps(report)})
+        self.assertFalse(stale["eligible"])
+        self.assertIsNone(stale["suggestions"]["code"]["depth"])
+        report["results"].pop()
+        with self.assertRaises(HTTPError) as err:
+            self.call("/api/model-routing/recommend","POST",{"report":json.dumps(report)})
+        self.assertEqual(err.exception.code,400)
+
     def test_auto_model_routing_persists_base_and_actual_turn_trace(self):
         class DispatchProvider(FakeProvider):
             def __init__(self):
@@ -276,6 +295,17 @@ class Tests(unittest.TestCase):
         frames=send("Подумай тщательно над вариантами")
         self.assertEqual(len(provider.calls),before+1)
         self.assertEqual(frames[-1]["review"]["status"],"skipped")
+        frames=send("Подумай глубже над этим")
+        self.assertEqual(provider.calls[-1],("native","mock:8b",2048))
+        self.assertEqual(frames[-1]["route"]["thinking"]["depth"],"deep")
+        frames=send("Исправь скрипт на Python",thinking_depth="quick")
+        self.assertEqual(provider.calls[-1],("native","coder:7b",512))
+        self.assertEqual(frames[-1]["route"]["thinking"]["depth_reason"],"explicit_depth")
+        frames=send("Привет",thinking_depth="deep")
+        self.assertEqual(frames[-1]["route"]["thinking"]["reason"],"ordinary_turn")
+        with self.assertRaises(HTTPError) as depth_err:
+            send("Привет",thinking_depth="extreme")
+        self.assertEqual(depth_err.exception.code,400)
         provider.known=False
         frames=send("Обычный вопрос",thinking="on",review="off")
         self.assertEqual(frames[-1]["route"]["thinking"]["reason"],"unsupported")

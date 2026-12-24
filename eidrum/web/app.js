@@ -43,8 +43,32 @@ function clearCalibrationPreview(){
   $("model-calibration-apply").disabled=true;
   $("model-calibration-preview").disabled=false;
 }
+function renderDepthCalibration(data,box){
+  const names={off:"Без мышления",quick:"Быстро",standard:"Средняя",deep:"Глубоко"};
+  const reasons={quality_gain_without_regression:"Точность выросла без потери прежних правильных ответов",no_quality_gain:"Убедительного прироста нет",baseline_invalid:"Базовый тест некорректен",model_identity_changed:"Модель отсутствует или обновлена"};
+  const note=document.createElement("p");note.className="memory-help";
+  note.textContent="Глубина мышления · "+data.model+". Результат ограничен синтетическими задачами; настройка режима и глубины остаётся ручной.";
+  box.append(note);
+  for(const role of ["code","deep"]){
+    const card=document.createElement("article");card.className="memory-item";
+    const suggestion=data.suggestions?.[role],head=document.createElement("strong");
+    head.textContent=calibrationLabels[role]+": "+(names[suggestion?.depth]||"Без рекомендации");card.append(head);
+    const detail=document.createElement("p");detail.className="memory-help";
+    detail.textContent=reasons[suggestion?.reason]||"";card.append(detail);
+    for(const [depth,result] of Object.entries(data.evidence?.[role]||{})){
+      const line=document.createElement("p");line.className="memory-help";
+      line.textContent=(names[depth]||depth)+" · "+result.budget+" ток. · "+result.passed+"/"+result.total+
+        " · завершено "+result.complete+"/"+result.total+" · обрывы "+result.truncated+
+        (result.median_warm_s!=null?" · прогретая медиана "+result.median_warm_s+" с ("+result.warm_samples+" зам.)":"");
+      card.append(line);
+    }
+    box.append(card);
+  }
+  $("model-calibration-apply").disabled=true;
+}
 function renderCalibrationPreview(data){
   const box=$("model-calibration-results");box.replaceChildren();
+  if(data.kind==="thinking_depth"){renderDepthCalibration(data,box);return;}
   if(!data.same_host||data.excluded?.length){
     const warning=document.createElement("p");warning.className="memory-help";
     warning.textContent=(!data.same_host?"Отчёт с другого устройства: скорость не учитывается. ":"")+
@@ -84,7 +108,7 @@ $("model-calibration-preview").onclick=async()=>{
   finally{if(request===calibrationRequest)$("model-calibration-preview").disabled=false;}
 };
 $("model-calibration-apply").onclick=()=>{
-  if(!modelCalibration)return;
+  if(!modelCalibration||modelCalibration.kind==="thinking_depth")return;
   for(const role of Object.keys(calibrationLabels)){
     const model=modelCalibration.suggestions?.[role]?.model;if(!model)continue;
     const select=$("model-routing-"+role);
@@ -204,6 +228,7 @@ function projectMoveControl(item,endpoint,status,refresh,warning){
   };
   group.append(select,btn);return group;
 }
+$("thinking-mode").onchange=()=>{$("thinking-depth").disabled=busy||$("thinking-mode").value==="off";};
 function controls(){
   $("project-filter").disabled=busy;
   $("new").disabled=busy||projects.some(p=>p.id===selectedProject()&&p.archived_at!=null);
@@ -218,6 +243,7 @@ function controls(){
   $("models").disabled=busy||!models.length;
   $("review-mode").disabled=busy;
   $("thinking-mode").disabled=busy;
+  $("thinking-depth").disabled=busy||$("thinking-mode").value==="off";
   $("route-mode").disabled=busy;
   $("model-routing-open").disabled=busy||!token;
   $("grounding-mode").disabled=busy;
@@ -378,7 +404,8 @@ function routeLabel(route){
     if(thought.enabled&&route.kind==="review")name=name.replace("Углублённая проверка","Сложный запрос");
     const status=({pending:"Мышление",completed:thought.observed?"Мышление завершено":"Мышление не наблюдалось",fallback:"Мышление: обычный ответ после сбоя",fallback_truncated:"Мышление: обычный ответ неполный",fallback_failed:"Мышление: обычный ответ не завершён",truncated:"Мышление: ответ неполный (лимит)",interrupted:"Мышление: поток прерван"})[thought.status];
     const skipped=({unsupported:"Мышление не поддерживается",capability_unknown:"Поддержка мышления неизвестна",explicit_review:"Приоритет самопроверки",attachment_or_vision:"Мышление пропущено для вложений",special_route:"Мышление пропущено для специального маршрута"})[thought.reason];
-    name=[name,thought.enabled?status:skipped].filter(Boolean).join(" · ");
+    const depth=thought.enabled&&thought.budget?[({quick:"Быстро",standard:"Средняя",deep:"Глубоко"})[thought.depth],"лимит "+thought.budget+" ток."].filter(Boolean).join(" · "):"";
+    name=[name,thought.enabled?status:skipped,depth].filter(Boolean).join(" · ");
   }
   return name;
 }
@@ -636,7 +663,7 @@ async function send(){
   try {
     const response=await fetch("/api/chats/"+current.id+"/send",{
       method:"POST",headers:{"Content-Type":"application/json","X-Eidrum-Token":token},
-      body:JSON.stringify({message:text,model,model_policy:modelPolicy,attachments:uploaded,agent:$("route-mode").value==="agent",route:$("route-mode").value==="agent"?"auto":$("route-mode").value,review:$("review-mode").value,thinking:$("thinking-mode").value,grounding:$("grounding-mode").checked?"auto":"off"}),signal:aborter.signal
+      body:JSON.stringify({message:text,model,model_policy:modelPolicy,attachments:uploaded,agent:$("route-mode").value==="agent",route:$("route-mode").value==="agent"?"auto":$("route-mode").value,review:$("review-mode").value,thinking:$("thinking-mode").value,thinking_depth:$("thinking-depth").value,grounding:$("grounding-mode").checked?"auto":"off"}),signal:aborter.signal
     });
     if(!response.ok)throw new Error((await response.json()).error||"Ошибка генерации");
     const reader=response.body.getReader(), decoder=new TextDecoder();

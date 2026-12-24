@@ -136,7 +136,14 @@ to catch accidental source truncation; visual verification is separate.
 
 `thinking.py` is a turn-scoped policy after local model selection, independent
 of the model routing settings. The chat API accepts `thinking: "off" | "auto" | "on"`
-(off by default), with bounded generation budgets 1024/2048 for auto/on.
+(off by default) and `thinking_depth: "auto" | "quick" | "standard" | "deep"`
+(auto by default). Budgets are 512/1024/2048 total generation tokens. Only
+eligible turns can use a manual depth; automatic depth considers the user's
+instruction prefix: explicit brief-thinking request (512), strong deep or
+long explicitly coding task (2048), otherwise 1024. Always mode defaults
+to 2048. Output brevity alone does not reduce depth; pasted fenced source
+does not determine depth through its text. No extra inference to classify
+complexity and no speculative increase in budget after a failed pass.
 The provider checks the selected model's exact local `/api/show` capabilities
 only on eligible turns. Where `thinking.values` is available, both exact
 boolean controls are required; older capability lists are supported as a
@@ -151,14 +158,24 @@ rather than routinely doing both. Default legacy and structured/tool provider
 requests still send `think: false`.
 
 The native stream strips the separate thinking field, sends phase-only
-progress updates, and records requested mode, reason, token budget, observed
+progress updates, and records requested mode, reason, actual depth, depth-selection
+reason, token budget, observed
 thinking, attempts and completion/fallback status in the existing route trace.
 A failed or empty native pass may be retried once as normal chat; partial output
 or cancellation is never retried. The budget counts thinking and final answer,
 so a truncated answer is visibly marked. No new memory schema, GPU concurrency,
 model downloads or transcript archive. A separate paired calibration CLI scores
-12 synthetic code/logic tasks at equal budget with both modes; it is still
-awaiting a live run on the target PC.
+12 synthetic code/logic tasks at equal budget with both modes. Its optional
+depth sweep rotates off/quick/standard/deep configurations over the same
+12 tasks (48 probes). The existing authenticated report preview recognizes
+a complete depth sweep, validates full fixture coverage/finite metrics,
+recomputes strict answers and checks the installed model's exact digest.
+A suggested depth must finish every probe for the role, show native
+thinking, achieve at least 5/6 correct, and strictly improve on the valid
+non-thinking baseline without losing any baseline-correct case.
+Highest accuracy wins, then smallest tested ceiling, not claimed fastest
+latency. No calibration profile is silently persisted or applied. Live
+thinking quality/latency on the target PC is still unmeasured.
 
 ## Closed symbolic reasoning
 

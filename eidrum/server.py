@@ -41,7 +41,8 @@ from .review import migrate_review_schema, reviewed_stream
 from .routing import AUTO_TOOL_NAMES, choose_route, context_limits, migrate_routing_schema
 from .model_routing import Choice, choose_model, get_settings as model_routing_settings, save_settings as save_model_routing
 from .model_calibration import MAX_REPORT_CHARS, installed_digests, recommend as recommend_calibrated_models
-from .thinking import ThinkingChoice, choose_thinking, thinking_stream
+from .thinking import DEPTH_MODES, ThinkingChoice, choose_thinking, thinking_stream
+from .thinking_calibration import SWEEP_VERSION, recommend_depth
 from .formalization import PlanError, model_plan, render_answer as render_plan_answer, ONLY_NUMBER
 from .grounding import (EvidenceLedger, CitationFilter, INSTRUCTION as GROUNDING_INSTRUCTION,
                         wants_grounding, migrate_grounding_schema)
@@ -1381,7 +1382,10 @@ class Handler(BaseHTTPRequestHandler):
                     installed = installed_digests(self.server.provider)
                 except Exception:
                     raise RequestError(503, "Не удалось проверить версии локальных моделей")
-                self.json(recommend_calibrated_models(report, installed))
+                if isinstance(report, dict) and report.get("version") == SWEEP_VERSION:
+                    self.json({"kind": "thinking_depth", **recommend_depth(report, installed)})
+                else:
+                    self.json(recommend_calibrated_models(report, installed))
             except (ValueError, RecursionError) as exc:
                 raise RequestError(400, str(exc)[:300])
             return
@@ -1492,6 +1496,9 @@ class Handler(BaseHTTPRequestHandler):
         thinking_mode = data.get("thinking", "off")
         if thinking_mode not in ("off", "auto", "on"):
             raise RequestError(400, "Некорректный режим мышления")
+        thinking_depth = data.get("thinking_depth", "auto")
+        if thinking_depth not in DEPTH_MODES:
+            raise RequestError(400, "Некорректная глубина мышления")
         route_mode = data.get("route", "auto")
         if route_mode not in ("auto", "manual", "plan"):
             raise RequestError(400, "Некорректный режим маршрутизации")
@@ -2157,7 +2164,8 @@ class Handler(BaseHTTPRequestHandler):
             tool_rounds = 0
             thought = choose_thinking(thinking_mode, route, prompt, model, self.server.provider,
                                       route_mode=route_mode, review_mode=review_mode,
-                                      images=any(item.get("images") for item in messages), attachments=bool(files))
+                                      images=any(item.get("images") for item in messages), attachments=bool(files),
+                                      depth=thinking_depth)
             if thinking_mode != "off":
                 routing_result["thinking"] = thought.metadata()
                 emit({"type": "route", "route": routing_result})

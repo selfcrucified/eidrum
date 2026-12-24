@@ -2,6 +2,8 @@
 
 ## 0.5.0-dev
 
+- Added adaptive and explicit 512/1024/2048-token thinking depth with traceable decisions, a rotated 48-probe depth calibration, and read-only report preview with exact digest matching and strict no-regression quality recommendations. Previous pair benchmark, default-off behavior and bounded ordinary fallback preserved. Real-device sweep pending.
+
 - Added experimental opt-in native model thinking with explicit local capability checks, bounded auto/manual budgets, phase-only progress, one pre-answer fallback, incomplete-output traces and an equal-budget paired code/logic calibration runner. Native thinking replaces implicit review while explicit self-review wins; legacy behavior remains off by default. Local test-provider and HTTP/JS regression coverage; real-device performance comparison pending.
 
 - Added reusable local model role calibration with strict fixed probes, manifest-digest matching, conservative quality/latency recommendation thresholds, authenticated report preview and explicit role-editor application. Verified both installed 8B text models on RTX 3060 Ti; no automatic role activation or user database changes.
