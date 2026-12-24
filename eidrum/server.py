@@ -41,6 +41,7 @@ from .review import migrate_review_schema, reviewed_stream
 from .routing import AUTO_TOOL_NAMES, choose_route, context_limits, migrate_routing_schema
 from .model_routing import Choice, choose_model, get_settings as model_routing_settings, save_settings as save_model_routing
 from .model_calibration import MAX_REPORT_CHARS, installed_digests, recommend as recommend_calibrated_models
+from .thinking import ThinkingChoice, choose_thinking, thinking_stream
 from .formalization import PlanError, model_plan, render_answer as render_plan_answer, ONLY_NUMBER
 from .grounding import (EvidenceLedger, CitationFilter, INSTRUCTION as GROUNDING_INSTRUCTION,
                         wants_grounding, migrate_grounding_schema)
@@ -1488,6 +1489,9 @@ class Handler(BaseHTTPRequestHandler):
         review_mode = data.get("review", "auto")
         if review_mode not in ("off", "auto", "on"):
             raise RequestError(400, "Некорректный режим самопроверки")
+        thinking_mode = data.get("thinking", "off")
+        if thinking_mode not in ("off", "auto", "on"):
+            raise RequestError(400, "Некорректный режим мышления")
         route_mode = data.get("route", "auto")
         if route_mode not in ("auto", "manual", "plan"):
             raise RequestError(400, "Некорректный режим маршрутизации")
@@ -1630,6 +1634,8 @@ class Handler(BaseHTTPRequestHandler):
                 return result
 
             if route.kind in ("calculate", "reasoning", "unavailable"):
+                if thinking_mode != "off":
+                    routing_result["thinking"] = ThinkingChoice(thinking_mode, reason="no_inference").metadata()
                 # Closed symbolic tasks, pure arithmetic, and unsupported live sources need
                 # no inference at all, so the model cannot invent their results.
                 begin_stream()
@@ -1676,6 +1682,8 @@ class Handler(BaseHTTPRequestHandler):
                     # inference, not incremented or guessed by a language model.
                     answer,source = literal_checkpoint
                     routing_result.update(reason="checkpoint_literal", checkpoint_extract=True)
+                    if thinking_mode != "off":
+                        routing_result["thinking"] = ThinkingChoice(thinking_mode, reason="no_inference").metadata()
                     if model_policy == "auto":
                         routing_result["model_selection"] = Choice(base_model, None, "none", "no_inference").metadata()
                     episode_refs = [{key:source[key] for key in ("chat_id","message_id","kind",
@@ -2038,6 +2046,8 @@ class Handler(BaseHTTPRequestHandler):
                     ledger = EvidenceLedger(grounding_mode, False)
                     ledger.tag("user",prompt,"Текущее сообщение пользователя",chat_id=chat_id,message_id=user_message_id)
                     routing_result.update(tool="calculate_plan", tool_status="ok", plan_status="calculated")
+                    if thinking_mode != "off":
+                        routing_result["thinking"] = ThinkingChoice(thinking_mode, reason="special_route").metadata()
                     emit({"type": "tool", "name": "calculate_plan",
                           "arguments": {"source_count":len(route.arguments["sources"])}, "result":calculation})
                     answer = render_plan_answer(prompt, calculation)
@@ -2060,6 +2070,8 @@ class Handler(BaseHTTPRequestHandler):
                     # success report. Return the actual error without inference.
                     if model_policy == "auto":
                         routing_result["model_selection"] = Choice(base_model, None, "none", "no_inference").metadata()
+                    if thinking_mode != "off":
+                        routing_result["thinking"] = ThinkingChoice(thinking_mode, reason="no_inference").metadata()
                     answer = "Не удалось получить данные: " + str(result["error"])
                     chunks.append(answer)
                     emit({"type": "delta", "text": answer})
@@ -2143,7 +2155,15 @@ class Handler(BaseHTTPRequestHandler):
             if route.kind != "formalize":
                 release_comfyui_memory()
             tool_rounds = 0
-            should_review = route.review
+            thought = choose_thinking(thinking_mode, route, prompt, model, self.server.provider,
+                                      route_mode=route_mode, review_mode=review_mode,
+                                      images=any(item.get("images") for item in messages), attachments=bool(files))
+            if thinking_mode != "off":
+                routing_result["thinking"] = thought.metadata()
+                emit({"type": "route", "route": routing_result})
+            should_review = route.review and not thought.enabled
+            if route.review and thought.enabled:
+                review_result.update(status="skipped", reason="Нативное мышление вместо автоматической самопроверки", passes=0)
             if should_review and agent_mode:
                 review_result.update(status="skipped", reason="Режим агента", passes=1)
             while True:
@@ -2152,6 +2172,10 @@ class Handler(BaseHTTPRequestHandler):
                     recorded_calls = len(ledger.tools)
                 if agent_mode:
                     stream = self.server.provider.stream(model, messages, tools=AGENT_TOOL_DEFINITIONS)
+                elif thought.enabled:
+                    stream = thinking_stream(self.server.provider, model, messages, thought,
+                                             routing_result["thinking"],
+                                             lambda phase: emit({"type": "thinking", "phase": phase}))
                 elif should_review and not review_result:
                     stream = reviewed_stream(self.server.provider, model, messages, review_result,
                                              lambda phase: emit({"type": "review", "phase": phase}))
@@ -2199,7 +2223,7 @@ class Handler(BaseHTTPRequestHandler):
                         done["memory_conflicts"]=memory_conflicts
                     if proposed_correction and proposed_correction.get("target_id"):
                         done["memory_correction_pending"]=proposed_correction["id"]
-                    if route.reason != "ordinary_chat" or model_policy == "auto":
+                    if route.reason != "ordinary_chat" or model_policy == "auto" or thinking_mode != "off":
                         done["route"] = routing_result
                     if review_result:
                         done["review"] = review_result

@@ -230,6 +230,75 @@ class Tests(unittest.TestCase):
             self.call("/api/model-routing",authorized=False)
         self.assertEqual(err.exception.code,403)
 
+    def test_native_thinking_http_is_scoped_and_never_saved_as_transcript(self):
+        class ThinkingProvider(FakeProvider):
+            def __init__(self):
+                super().__init__()
+                self.known=True
+                self.capabilities=[]
+                self.calls=[]
+                self.thought_chunks=[{"message":{"thinking":"SECRET_NATIVE_TRANSCRIPT"}},
+                                     {"message":{"content":"Готовый ответ"},"done":True,"done_reason":"stop"}]
+            def supports_thinking(self, model):
+                self.capabilities.append(model)
+                return self.known
+            def stream_thinking(self, model, messages, budget):
+                self.calls.append(("native",model,budget))
+                yield from self.thought_chunks
+            def stream(self, model, messages, tools=None):
+                self.calls.append(("normal",model))
+                yield from super().stream(model,messages,tools)
+            def models(self):
+                return ["mock:8b","coder:7b","mock-vl:8b"]
+        provider = ThinkingProvider()
+        self.server.provider = provider
+        self.call("/api/model-routing","PUT",{"enabled":True,"roles":{"fast":"","code":"coder:7b","deep":"","vision":""}})
+        chat=self.create()
+        def send(prompt, **extra):
+            raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","model_policy":"auto","thinking":"auto","message":prompt,**extra},raw=True)
+            self.assertNotIn(b"SECRET_NATIVE_TRANSCRIPT",raw)
+            return [json.loads(line) for line in raw.splitlines()]
+        frames=send("Привет")
+        self.assertEqual(provider.capabilities,[])
+        self.assertEqual(provider.calls,[("normal","mock:8b")])
+        self.assertEqual(frames[-1]["route"]["thinking"]["reason"],"ordinary_turn")
+        frames=send("Исправь скрипт на Python")
+        self.assertEqual(provider.calls[-1],("native","coder:7b",1024))
+        self.assertEqual(provider.capabilities,["coder:7b"])
+        self.assertEqual([x["phase"] for x in frames if x["type"]=="thinking"],["starting","thinking","answer"])
+        self.assertEqual(frames[-1]["route"]["thinking"]["status"],"completed")
+        saved=self.call("/api/chats/"+chat)
+        self.assertEqual(saved["model"],"mock:8b")
+        self.assertEqual(saved["messages"][-1]["content"],"Готовый ответ")
+        self.assertEqual(saved["messages"][-1]["routing_result"]["thinking"],frames[-1]["route"]["thinking"])
+        self.assertNotIn("SECRET_NATIVE_TRANSCRIPT",json.dumps(saved))
+        before=len(provider.calls)
+        frames=send("Подумай тщательно над вариантами")
+        self.assertEqual(len(provider.calls),before+1)
+        self.assertEqual(frames[-1]["review"]["status"],"skipped")
+        provider.known=False
+        frames=send("Обычный вопрос",thinking="on",review="off")
+        self.assertEqual(frames[-1]["route"]["thinking"]["reason"],"unsupported")
+        self.assertEqual(provider.calls[-1],("normal","mock:8b"))
+        provider.known=True
+        provider.thought_chunks=[{"message":{"thinking":"SECRET_NATIVE_TRANSCRIPT"},"done":True,"done_reason":"length"}]
+        before=len(provider.calls)
+        frames=send("Обычный вопрос",thinking="on",review="off")
+        self.assertEqual(len(provider.calls),before+2)
+        self.assertEqual(frames[-1]["route"]["thinking"]["status"],"fallback")
+        self.assertEqual("".join(x["text"] for x in frames if x["type"]=="delta"),"hello!")
+        before=(len(provider.calls),len(provider.capabilities))
+        self.server.gpu_lock.acquire()
+        try:
+            frames=send("Посчитай 12*8",thinking="on")
+        finally:
+            self.server.gpu_lock.release()
+        self.assertEqual((len(provider.calls),len(provider.capabilities)),before)
+        self.assertEqual(frames[-1]["route"]["thinking"]["reason"],"no_inference")
+        with self.assertRaises(HTTPError) as err:
+            send("Привет",thinking="invalid")
+        self.assertEqual(err.exception.code,400)
+
     def test_chat_review_revises_and_persists_only_final_answer(self):
         class ReviewProvider(FakeProvider):
             def __init__(self):

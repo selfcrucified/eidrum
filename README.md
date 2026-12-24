@@ -204,6 +204,38 @@ vision test, or evaluation of EIDRUM's memory and tools. Reports are local;
 no downloads, database writes, or code execution are needed. See
 [calibration methodology](benchmark/README.md).
 
+## Adaptive native thinking (experimental, opt-in)
+
+The composer has **Мышление: Выкл. / Авто / Всегда**. Off is the default
+(including existing API calls). Auto uses a single native thinking pass on
+explicit deep analysis and complex debugging/review/refactoring requests,
+only if the selected local model explicitly advertises the capability.
+Always requests thinking for normal text inference even in manual chat.
+Auto has a 1024-token generation budget; Always has 2048 tokens, covering
+both reasoning and answer. These are starting limits, not performance claims.
+
+Native thinking replaces implicit complex-request self-review; an explicit
+self-review request takes priority. Deterministic answers, agents, tool
+preflights, plan routes, attachments and vision stay on their existing paths.
+An unsupported/unknown capability does not invoke thinking. If native thinking
+fails before any answer content, the server retries ordinary generation once;
+after visible content, there is no duplicate generation. An incomplete
+answer is labeled as such. Only final-answer text is streamed and archived;
+the interface shows stages and whether native thinking was observed, not its
+transcript. This is not a correctness guarantee.
+
+To compare the same 12 synthetic code/logic tasks on/off (24 cases total),
+use a new report filename on an idle Ollama:
+
+```bash
+python -m eidrum.thinking_calibration --model huihui_ai/qwen3-abliterated:8b --output thinking-calibration.json
+```
+
+The test uses equal 1024-token budgets and alternates the order. The native
+thinking speed/quality benefit on the target PC has not yet been measured:
+Desktop Commander timed out and the device went offline. The feature remains
+off by default. See [benchmark documentation](benchmark/README.md).
+
 ## Chat self-review
 
 Choose **Проверка** in the message composer: **Авто** (default) responds to explicit

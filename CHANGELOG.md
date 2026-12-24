@@ -2,6 +2,8 @@
 
 ## 0.5.0-dev
 
+- Added experimental opt-in native model thinking with explicit local capability checks, bounded auto/manual budgets, phase-only progress, one pre-answer fallback, incomplete-output traces and an equal-budget paired code/logic calibration runner. Native thinking replaces implicit review while explicit self-review wins; legacy behavior remains off by default. Local test-provider and HTTP/JS regression coverage; real-device performance comparison pending.
+
 - Added reusable local model role calibration with strict fixed probes, manifest-digest matching, conservative quality/latency recommendation thresholds, authenticated report preview and explicit role-editor application. Verified both installed 8B text models on RTX 3060 Ti; no automatic role activation or user database changes.
 
 - Added opt-in, per-turn local model dispatch for coding, fast social turns, complex analysis and image attachments. Configured text specialists never replace the chat's base tag, fixed/persona/agent settings and memory paths remain intact, and warm-base fast replies avoid a cold-model switch. Added authenticated role settings, backup persistence, selected-model traces and unit/HTTP regressions. Recovered previously lost web-client bootstrap, composer, character, attachment, voice, document and summary handlers from the last complete source; added a Node runtime smoke test to CI.

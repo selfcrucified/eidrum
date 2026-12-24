@@ -31,12 +31,12 @@ class Element {
 class Option extends Element {constructor(label,value){super('option');this.textContent=label;this.value=value;}}
 const elements=new Map([...html.matchAll(/<([a-z]+)\b[^>]*\bid="([^"]+)"/g)].map(m=>[m[2],new Element(m[1])]));
 const el=id=>elements.get(id);
-el('route-mode').value='auto';el('review-mode').value='off';el('grounding-mode').checked=true;
+el('route-mode').value='auto';el('review-mode').value='off';el('thinking-mode').value='auto';el('grounding-mode').checked=true;
 const profile={id:1,is_default:true,name:'Шунт',persona:'Характер',model:'',memory_mode:'shared'};
 const chat={id:'a'.repeat(32),model:'mock:8b',title:'Тест',persona_name:'Шунт',persona_profile_id:1,project_id:null,memory_mode:'shared',messages:[]};
 let created=false,sendPayload=null;
 let preferences={enabled:false,roles:{fast:'',code:'',deep:'',vision:''}};
-const route={kind:'chat',reason:'ordinary_chat',model_selection:{base_model:'mock:8b',selected_model:'coder:7b',role:'code',reason:'configured_specialist',switched:true}};
+const route={kind:'chat',reason:'ordinary_chat',model_selection:{base_model:'mock:8b',selected_model:'coder:7b',role:'code',reason:'configured_specialist',switched:true},thinking:{mode:'auto',enabled:true,reason:'complex_turn',budget:1024,status:'completed',observed:true}};
 const response=data=>new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
 async function fetch(url,options={}){
   const method=options.method||'GET';const payload=options.body?JSON.parse(options.body):null;
@@ -57,7 +57,7 @@ async function fetch(url,options={}){
   if(url==='/api/chats/'+chat.id+'/send'){
     sendPayload=payload;
     chat.messages=[{id:1,role:'user',content:payload.message},{id:2,role:'assistant',content:'Ответ',routing_result:route}];
-    return new Response([{type:'route',route},{type:'delta',text:'Ответ'},{type:'done',tokens_per_second:1,route}].map(x=>JSON.stringify(x)+'\n').join(''));
+    return new Response([{type:'route',route},{type:'thinking',phase:'thinking'},{type:'delta',text:'Ответ'},{type:'done',tokens_per_second:1,route}].map(x=>JSON.stringify(x)+'\n').join(''));
   }
   throw Error('Unexpected request: '+method+' '+url);
 }
@@ -93,8 +93,10 @@ const wait=()=>new Promise(resolve=>setImmediate(resolve));
   el('prompt').value='Напиши скрипт на Python';
   await vm.runInContext('send()',context);
   assert.equal(sendPayload.model_policy,'auto');
+  assert.equal(sendPayload.thinking,'auto');
   assert.equal(sendPayload.model,'mock:8b');
   assert.match(el('messages').textContent,/coder:7b/);
+  assert.match(el('messages').textContent,/Мышление завершено/);
   assert.equal(el('models').value,'mock:8b');
   assert.equal(el('notice').textContent,'');
   console.log('Web runtime smoke passed: bootstrap, configuration, composer, selected-model trace');

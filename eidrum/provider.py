@@ -11,6 +11,10 @@ class ModelProvider:
     def stream_structured(self, model, messages, schema):
         # Legacy local provider: the application still validates the result.
         return self.stream(model, messages)
+    def supports_thinking(self, model):
+        return None
+    def stream_thinking(self, model, messages, budget):
+        raise NotImplementedError
     def embedding_models(self):
         return []
     def loaded_models(self):
@@ -89,6 +93,32 @@ class OllamaProvider(ModelProvider):
     def local_candidate(item):
         name=item.get("name","").lower()
         return not (name.endswith(":cloud") or "-cloud" in name or item.get("remote_model") or item.get("remote_host"))
+    def supports_thinking(self, model):
+        try:
+            with self._open("/api/show", {"model": model}, timeout=5) as response:
+                metadata = json.load(response)
+            # Newer Ollama exposes exact per-model controls. This policy
+            # implements only boolean on/off; named levels are not guessed.
+            if "thinking" in metadata:
+                controls = metadata["thinking"]
+                values = controls.get("values") if isinstance(controls, dict) else None
+                if not isinstance(values, list) or not all(type(v) in (str, bool) for v in values):
+                    return None
+                return any(v is True for v in values) and any(v is False for v in values)
+            # Compatibility with older local releases that advertise the
+            # capability but do not expose the newer controls object.
+            caps = metadata.get("capabilities")
+            if not isinstance(caps, list) or not all(isinstance(cap, str) for cap in caps):
+                return None
+            return "thinking" in caps
+        except Exception:
+            return None
+    def stream_thinking(self, model, messages, budget):
+        if type(budget) is not int or not 1 <= budget <= 2048:
+            raise ValueError("Некорректный лимит мышления")
+        return self._chat_stream({"model": model, "messages": messages, "stream": True,
+                                  "think": True, "keep_alive": self.keep_alive,
+                                  "options": {"num_predict": budget}})
     def stream_structured(self, model, messages, schema):
         # Constrain only this dedicated planning pass; ordinary chat options
         # and tool calling remain unchanged.
@@ -101,6 +131,8 @@ class OllamaProvider(ModelProvider):
         if response_schema is not None:
             payload["format"] = response_schema
             payload["options"] = {"temperature": 0, "num_predict": 512}
+        return self._chat_stream(payload)
+    def _chat_stream(self, payload):
         with self._open("/api/chat", payload) as response:
             for line in response:
                 chunk = json.loads(line.decode("utf-8"))

@@ -132,6 +132,34 @@ The JavaScript runtime smoke test executes the client bootstrap, configuration,
 composer and selected-model trace against a simulated DOM and HTTP responses
 to catch accidental source truncation; visual verification is separate.
 
+## Opt-in native thinking
+
+`thinking.py` is a turn-scoped policy after local model selection, independent
+of the model routing settings. The chat API accepts `thinking: "off" | "auto" | "on"`
+(off by default), with bounded generation budgets 1024/2048 for auto/on.
+The provider checks the selected model's exact local `/api/show` capabilities
+only on eligible turns. Where `thinking.values` is available, both exact
+boolean controls are required; older capability lists are supported as a
+compatibility path. Model-defined string levels are not guessed (see the
+[Ollama thinking controls documentation](https://docs.ollama.com/capabilities/thinking)).
+Failures, unknown metadata and unsupported models remain on ordinary inference. Rules inspect only the actual user prompt:
+explicit deep analysis or complex coding action in auto; no additional
+classifier pass. Native thinking is not invoked for symbolic/no-source/exact
+recall answers, agents, planner/tool routes, attachments or vision.
+Explicit self-review takes priority; native thinking replaces implicit review
+rather than routinely doing both. Default legacy and structured/tool provider
+requests still send `think: false`.
+
+The native stream strips the separate thinking field, sends phase-only
+progress updates, and records requested mode, reason, token budget, observed
+thinking, attempts and completion/fallback status in the existing route trace.
+A failed or empty native pass may be retried once as normal chat; partial output
+or cancellation is never retried. The budget counts thinking and final answer,
+so a truncated answer is visibly marked. No new memory schema, GPU concurrency,
+model downloads or transcript archive. A separate paired calibration CLI scores
+12 synthetic code/logic tasks at equal budget with both modes; it is still
+awaiting a live run on the target PC.
+
 ## Closed symbolic reasoning
 
 `eidrum/reasoning.py` is a bounded CPU solver invoked only by automatic

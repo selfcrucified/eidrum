@@ -217,6 +217,7 @@ function controls(){
   $("new-character").disabled=busy||!personaProfiles.length;
   $("models").disabled=busy||!models.length;
   $("review-mode").disabled=busy;
+  $("thinking-mode").disabled=busy;
   $("route-mode").disabled=busy;
   $("model-routing-open").disabled=busy||!token;
   $("grounding-mode").disabled=busy;
@@ -371,6 +372,13 @@ function routeLabel(route){
     const note=({base_already_loaded:"основная уже прогрета",specialist_unavailable:"специалист недоступен",persona_pinned:"модель персонажа закреплена",residency_unknown:"нет сведений о загрузке"})[selection.reason]||"";
     const model=selection.selected_model?selection.selected_model+(role?" ("+role+")":""):"Без модели";
     name=[name,model,note].filter(Boolean).join(" · ");
+  }
+  const thought=route?.thinking;
+  if(thought){
+    if(thought.enabled&&route.kind==="review")name=name.replace("Углублённая проверка","Сложный запрос");
+    const status=({pending:"Мышление",completed:thought.observed?"Мышление завершено":"Мышление не наблюдалось",fallback:"Мышление: обычный ответ после сбоя",fallback_truncated:"Мышление: обычный ответ неполный",fallback_failed:"Мышление: обычный ответ не завершён",truncated:"Мышление: ответ неполный (лимит)",interrupted:"Мышление: поток прерван"})[thought.status];
+    const skipped=({unsupported:"Мышление не поддерживается",capability_unknown:"Поддержка мышления неизвестна",explicit_review:"Приоритет самопроверки",attachment_or_vision:"Мышление пропущено для вложений",special_route:"Мышление пропущено для специального маршрута"})[thought.reason];
+    name=[name,thought.enabled?status:skipped].filter(Boolean).join(" · ");
   }
   return name;
 }
@@ -628,7 +636,7 @@ async function send(){
   try {
     const response=await fetch("/api/chats/"+current.id+"/send",{
       method:"POST",headers:{"Content-Type":"application/json","X-Eidrum-Token":token},
-      body:JSON.stringify({message:text,model,model_policy:modelPolicy,attachments:uploaded,agent:$("route-mode").value==="agent",route:$("route-mode").value==="agent"?"auto":$("route-mode").value,review:$("review-mode").value,grounding:$("grounding-mode").checked?"auto":"off"}),signal:aborter.signal
+      body:JSON.stringify({message:text,model,model_policy:modelPolicy,attachments:uploaded,agent:$("route-mode").value==="agent",route:$("route-mode").value==="agent"?"auto":$("route-mode").value,review:$("review-mode").value,thinking:$("thinking-mode").value,grounding:$("grounding-mode").checked?"auto":"off"}),signal:aborter.signal
     });
     if(!response.ok)throw new Error((await response.json()).error||"Ошибка генерации");
     const reader=response.body.getReader(), decoder=new TextDecoder();
@@ -644,6 +652,9 @@ async function send(){
         if(frame.type==="delta"){result.textContent+=frame.text;scrollDown();}
         else if(frame.type==="route"){
           $("metrics").textContent=routeLabel(frame.route)||"Генерация ответа…";
+        }
+        else if(frame.type==="thinking"){
+          $("metrics").textContent=({starting:"Запускаю мышление…",thinking:"Модель обдумывает…",answer:"Готовлю ответ…",fallback:"Мышление не завершилось — обычный ответ…"})[frame.phase]||"Генерация ответа…";
         }
         else if(frame.type==="review"){
           $("metrics").textContent=({draft:"Готовлю черновик…",review:"Проверяю ответ…",repair:"Исправляю ответ…",recheck:"Повторно проверяю…"})[frame.phase]||"Самопроверка…";

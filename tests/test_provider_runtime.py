@@ -51,6 +51,35 @@ class ProviderRuntimeTests(unittest.TestCase):
         self.assertNotIn("options", captured["payload"])
         self.assertEqual(chunks[-1]["message"]["content"], "ok")
 
+    def test_native_thinking_requires_reported_capability_and_bounds_request(self):
+        provider = OllamaProvider()
+        calls = []
+        def fake_open(path, payload=None, timeout=300):
+            calls.append((path,payload,timeout))
+            if path == "/api/show":
+                return io.BytesIO(b'{"capabilities":["completion","thinking"]}')
+            return FakeResponse()
+        provider._open = fake_open
+        self.assertTrue(provider.supports_thinking("local:8b"))
+        self.assertEqual(calls[-1],("/api/show",{"model":"local:8b"},5))
+        list(provider.stream_thinking("local:8b",[{"role":"user","content":"hi"}],1024))
+        payload=calls[-1][1]
+        self.assertIs(payload["think"],True)
+        self.assertEqual(payload["options"],{"num_predict":1024})
+        self.assertNotIn("tools",payload)
+        self.assertNotIn("format",payload)
+        for data, expected in ((b'{"capabilities":["completion"]}',False),
+                               (b'{"capabilities":"thinking"}',None),(b'{}',None),
+                               (b'{"thinking":{"values":[false,true]}}',True),
+                               (b'{"thinking":{"values":["low","medium","high"]},"capabilities":["thinking"]}',False),
+                               (b'{"thinking":{"values":[false]},"capabilities":["thinking"]}',False),
+                               (b'{"thinking":{"values":[true]}}',False),
+                               (b'{"thinking":{"values":[1,0]}}',None)):
+            provider._open=lambda *a, **k: io.BytesIO(data)
+            self.assertIs(provider.supports_thinking("local:8b"),expected)
+        with self.assertRaises(ValueError):
+            provider.stream_thinking("local:8b",[],2049)
+
     def test_structured_stream_is_single_constrained_request(self):
         provider = OllamaProvider()
         captured = []
