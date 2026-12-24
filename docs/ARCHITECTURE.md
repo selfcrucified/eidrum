@@ -42,12 +42,25 @@ with tagged input fragments and checks a deliberately narrow set of affirmative 
 and passive test/Git completion claims against current successful tool events.
 An unsupported execution claim also receives a server-authored correction note
 in the answer, so copying the text retains the warning.
+`eidrum/claim_audit.py` additionally checks a narrow set of cited literals
+after completed non-deterministic generation: explicit dates (ISO or DMY),
+version identifiers, marked direct quotes, and RAM/CPU percentages citing
+one current successful system-status result. The latter uses the exact
+structured field with display-precision rounding, never a different metric.
+Only citations in the same sentence and actually delivered excerpts are
+considered. The audit skips code, hedged examples and ambiguous metrics.
+It uses at most 12,000 characters per ephemeral source, 24,000 answer
+characters and 24 comparisons; truncated unmatched excerpts are inconclusive.
+It adds an audit warning and copy-safe notice for observed mismatches, and
+records weak-only archival/historical provenance separately. Exact literal
+presence is not entailment, independent fact-checking, or a confidence score.
 Mentions in quotes/code and general factual claims are not treated as verified.
 A valid marker establishes source availability only, never semantic entailment,
 truth or confidence. Failed/incomplete/uncited responses remain visibly distinct.
 
 The final `grounding_result` stores status, used references with compact previews,
-invalid markers, unmatched action/URL warnings and a bounded execution list;
+invalid markers, unmatched action/URL warnings, bounded literal audit results
+and a bounded execution list (not full source text);
 original archive records remain intact. Migration runs on startup and backup
 restore. Current tool result persistence uses valid bounded JSON, including
 explicitly marked previews for oversized outputs. Grounding is opt-out via the

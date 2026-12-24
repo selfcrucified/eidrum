@@ -36,6 +36,7 @@ const profile={id:1,is_default:true,name:'Шунт',persona:'Характер',m
 const chat={id:'a'.repeat(32),model:'mock:8b',title:'Тест',persona_name:'Шунт',persona_profile_id:1,project_id:null,memory_mode:'shared',messages:[]};
 let created=false,sendPayload=null;
 let preferences={enabled:false,roles:{fast:'',code:'',deep:'',vision:''}};
+const ground={status:'warning',sources:[{id:'E1',kind:'tool',label:'get_system_status',preview:'RAM 37%'}],claim_audit:{checked:2,matched:1,issues:[{kind:'metric',value:'RAM 95%',sources:['E1']}],weak_only_sources:[],skipped_truncated:0,limited:false}};
 const route={kind:'chat',reason:'ordinary_chat',model_selection:{base_model:'mock:8b',selected_model:'coder:7b',role:'code',reason:'configured_specialist',switched:true},thinking:{mode:'auto',enabled:true,reason:'complex_turn',depth:'quick',budget:512,status:'completed',observed:true}};
 const response=data=>new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
 async function fetch(url,options={}){
@@ -57,8 +58,8 @@ async function fetch(url,options={}){
   if(url==='/api/chats/'+chat.id)return response(chat);
   if(url==='/api/chats/'+chat.id+'/send'){
     sendPayload=payload;
-    chat.messages=[{id:1,role:'user',content:payload.message},{id:2,role:'assistant',content:'Ответ',routing_result:route}];
-    return new Response([{type:'route',route},{type:'thinking',phase:'thinking'},{type:'delta',text:'Ответ'},{type:'done',tokens_per_second:1,route}].map(x=>JSON.stringify(x)+'\n').join(''));
+    chat.messages=[{id:1,role:'user',content:payload.message},{id:2,role:'assistant',content:'Ответ',routing_result:route,grounding_result:ground}];
+    return new Response([{type:'route',route},{type:'thinking',phase:'thinking'},{type:'delta',text:'Ответ'},{type:'done',tokens_per_second:1,route,grounding:ground}].map(x=>JSON.stringify(x)+'\n').join(''));
   }
   throw Error('Unexpected request: '+method+' '+url);
 }
@@ -106,6 +107,8 @@ const wait=()=>new Promise(resolve=>setImmediate(resolve));
   assert.match(el('messages').textContent,/coder:7b/);
   assert.match(el('messages').textContent,/Мышление завершено/);
   assert.match(el('messages').textContent,/лимит 512 ток/);
+  assert.match(el('messages').textContent,/1 из 2 совпали/);
+  assert.match(el('messages').textContent,/Не совпадает с текущим показанием: RAM 95% \[E1\]/);
   assert.equal(el('models').value,'mock:8b');
   assert.equal(el('notice').textContent,'');
   console.log('Web runtime smoke passed: bootstrap, configuration, composer, selected-model trace');

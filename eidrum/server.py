@@ -2245,7 +2245,8 @@ class Handler(BaseHTTPRequestHandler):
                         done["grounding"] = grounding_result
                         # Ensure copying plain answer text cannot silently drop
                         # the server's warning about an unobserved action.
-                        notice = ledger.action_notice(grounding_result["action_warnings"])
+                        notice = (ledger.action_notice(grounding_result["action_warnings"])
+                                  + ledger.claim_notice(grounding_result.get("claim_audit")))
                         if notice:
                             chunks.append(notice)
                             emit({"type": "delta", "text": notice})

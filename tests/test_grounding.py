@@ -98,3 +98,76 @@ class GroundingTests(unittest.TestCase):
             migrate_grounding_schema(db)
             migrate_grounding_schema(db)
             self.assertEqual(db.execute("SELECT grounding_result FROM messages").fetchone()[0],"{}")
+
+
+class ClaimAuditTests(unittest.TestCase):
+    def ledger(self, *sources):
+        ledger = EvidenceLedger(required=True)
+        for kind, content in sources:
+            ledger.render(ledger.tag(kind, content, "Source"))
+        return ledger
+
+    def audit(self, ledger, answer):
+        f = CitationFilter(ledger)
+        return ledger.result(f.feed(answer)+f.finish())
+
+    def test_exact_literals_and_long_fragment_not_just_preview(self):
+        ledger = self.ledger(("document", "x "*300+"Version v1.2.3. Дата 2026-12-24. Полная исходная цитата."))
+        out = self.audit(ledger, 'Версия 1.2.3 [E1]. Дата 24.12.2026 [E1]. Цитата: «Полная исходная цитата» [E1].')
+        self.assertEqual(out["status"], "references_present")
+        self.assertEqual(out["claim_audit"]["checked"], 3)
+        self.assertEqual(out["claim_audit"]["matched"], 3)
+        self.assertNotIn("Полная исходная", out["sources"][0]["preview"])
+
+    def test_citation_locality_and_precise_mismatches(self):
+        ledger = self.ledger(("document", "v1.2.30; 2026-12-23; Старое описание."),
+                             ("document", "v1.2.3; 2026-12-24; Новое описание."))
+        out = self.audit(ledger, "Version v1.2.3 [E1]. Дата 24.12.2026. [E1] Цитата: «Новое описание» [E1].")
+        self.assertEqual(out["status"], "warning")
+        self.assertEqual([x["kind"] for x in out["claim_audit"]["issues"]], ["version", "date", "quote"])
+        self.assertTrue(all(x["sources"] == ["E1"] for x in out["claim_audit"]["issues"]))
+        self.assertIn("не доказательство ошибки", ledger.claim_notice(out["claim_audit"]))
+
+    def test_structured_metric_uses_correct_field_and_rounding(self):
+        ledger = EvidenceLedger(required=True)
+        ledger.note_tool("get_system_status", {"ram_percent": 37.2, "cpu_percent": 99.0}, "c", 1)
+        ledger.tool_notes()
+        out = self.audit(ledger, "RAM 99% [E1]. CPU usage is 99% [E1]. ОЗУ: 37% [E1].")
+        self.assertEqual(out["claim_audit"]["matched"], 2)
+        self.assertEqual(out["claim_audit"]["issues"], [{"kind":"metric","value":"RAM 99%","sources":["E1"]}])
+
+    def test_uncertainty_examples_code_and_nonmetric_percent_ignored(self):
+        ledger = self.ledger(("document", "v1.2.3."))
+        out = self.audit(ledger, "Если версия 4.5.6 [E1], обновим. Например, v5.6.7 [E1]. [E1] Скидка 20%.\n```\nv9.9.9 [E1]\n```\n`v8.8.8` [E1].")
+        self.assertEqual(out["claim_audit"]["checked"], 0)
+
+    def test_truncation_weak_sources_and_undelivered_fragments(self):
+        ledger = self.ledger(("archive", "x "*7000+"v1.2.3"))
+        ledger.tag("document", "v1.2.3", "Never delivered")
+        out = self.audit(ledger, "v1.2.3 [E1]. v8.9.0 [E2].")
+        self.assertEqual(out["claim_audit"]["skipped_truncated"], 1)
+        self.assertEqual(out["claim_audit"]["weak_only_sources"], ["E1"])
+        self.assertEqual(out["claim_audit"]["issues"], [])
+        self.assertEqual(out["claim_audit"]["checked"], 0)
+        self.assertEqual(out["status"], "references_present")
+
+    def test_error_or_multiple_sources_not_treated_as_metrics(self):
+        ledger = self.ledger(("archive", "RAM 90%"))
+        ledger.note_tool("get_system_status", {"ram_percent": 37}, "c", 1)
+        ledger.note_tool("get_system_status", {"error":"failure", "ram_percent": 37}, "c", 1)
+        ledger.tool_notes()
+        out = self.audit(ledger, "RAM 90% [E1] [E2]. RAM 90% [E3].")
+        self.assertEqual(out["claim_audit"]["checked"], 0)
+        self.assertEqual(out["claim_audit"]["weak_only_sources"], ["E3"])
+
+    def test_no_audit_for_incomplete_or_deterministic_answer(self):
+        ledger = self.ledger(("document", "v1.2.3"))
+        self.assertNotIn("claim_audit", ledger.result("v9.9.9 [E1]", complete=False))
+        self.assertNotIn("claim_audit", ledger.result("v9.9.9 [E1]", deterministic=True))
+
+    def test_comparison_budget_includes_truncated_sources(self):
+        ledger = self.ledger(("document", "x "*7000))
+        out = self.audit(ledger, " ".join("v1.2."+str(n)+" [E1]." for n in range(50)))
+        self.assertEqual(out["claim_audit"]["skipped_truncated"], 24)
+        self.assertTrue(out["claim_audit"]["limited"])
+        self.assertEqual(out["claim_audit"]["checked"], 0)

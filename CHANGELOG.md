@@ -2,6 +2,8 @@
 
 ## 0.5.0-dev
 
+- Added a bounded, CPU-only cited-literal audit for dates, versions, explicit quotations and structured current RAM/CPU readings. Distinguishes mismatches, truncated evidence and weak provenance, retains copy-safe warning text and persisted source diagnostics. No additional inference, semantic entailment or truth claims.
+
 - Added adaptive and explicit 512/1024/2048-token thinking depth with traceable decisions, a rotated 48-probe depth calibration, and read-only report preview with exact digest matching and strict no-regression quality recommendations. Previous pair benchmark, default-off behavior and bounded ordinary fallback preserved. Real-device sweep pending.
 
 - Added experimental opt-in native model thinking with explicit local capability checks, bounded auto/manual budgets, phase-only progress, one pre-answer fallback, incomplete-output traces and an equal-budget paired code/logic calibration runner. Native thinking replaces implicit review while explicit self-review wins; legacy behavior remains off by default. Local test-provider and HTTP/JS regression coverage; real-device performance comparison pending.

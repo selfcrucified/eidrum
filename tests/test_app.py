@@ -670,6 +670,31 @@ class Tests(unittest.TestCase):
         self.assertEqual(evidence["sources"][0]["kind"],"tool")
         self.assertIn("37",evidence["sources"][0]["preview"])
 
+    def test_grounding_checks_current_metric_and_persists_warning(self):
+        from unittest.mock import patch
+        import re
+        class WrongMetricProvider(FakeProvider):
+            def stream(self,model,messages,tools=None):
+                self.last_messages=messages
+                ref=re.search(r"\[(E\d+)\] Текущий вызов #1 get_system_status",messages[0]["content"])[1]
+                yield {"message":{"content":"RAM 95% ["+ref+"]. CPU 95% ["+ref+"]."},"done":True}
+        self.server.provider=WrongMetricProvider()
+        chat=self.create()
+        with patch("eidrum.server.execute_agent_tool",return_value={"ram_percent":37,"cpu_percent":95}):
+            raw=self.call("/api/chats/"+chat+"/send","POST",
+                          {"model":"mock:8b","message":"Проверь загрузку моего компьютера"},raw=True)
+        frames=[json.loads(line) for line in raw.splitlines()]
+        summary=frames[-1]["grounding"]
+        self.assertEqual(summary["status"],"warning")
+        self.assertEqual(summary["claim_audit"]["checked"],2)
+        self.assertEqual(summary["claim_audit"]["matched"],1)
+        self.assertEqual(summary["claim_audit"]["issues"][0]["value"],"RAM 95%")
+        answer="".join(frame["text"] for frame in frames if frame["type"]=="delta")
+        self.assertIn("не доказательство ошибки", answer)
+        saved=self.call("/api/chats/"+chat)["messages"][-1]
+        self.assertEqual(saved["grounding_result"],summary)
+        self.assertEqual(saved["content"],answer)
+
     def test_grounding_flags_fabricated_execution_even_without_memory(self):
         class PretendProvider(FakeProvider):
             def stream(self,model,messages,tools=None):

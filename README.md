@@ -110,7 +110,11 @@ sources have deterministic provenance.
 
 This is not independent fact-checking: a real source can be incorrect, a model
 can cite it for the wrong claim, a URL may exist without having been verified,
-and the action check is heuristic. The local model has no internet verification
+and the action check is heuristic. A bounded CPU-only literal audit compares
+explicit cited dates, versions, direct quotations and current RAM/CPU readings
+with the corresponding delivered fragment or structured tool field. Missing
+values are warnings, not verdicts; approximate, conditional and derived claims
+are not verified, and matching literals do not establish meaning or truth. The local model has no internet verification
 tool in this pipeline. No extra inference pass is needed. The chat send API
 accepts `grounding: "auto" | "on" | "off"`; auto marks actual retrieved evidence
 and explicit evidence/tool/review turns, while ordinary unsupported dialogue

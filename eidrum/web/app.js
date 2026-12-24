@@ -415,7 +415,7 @@ function reviewLabel(review){
 const groundingKinds={user:"Сообщено пользователем",assistant:"Архив ответа ИИ · не подтверждён",archive:"Архивная цитата · не подтверждена",fact:"Сохранённая запись",historical:"Историческая версия",retired:"Отменённая запись",document:"Фрагмент документа",attachment:"Переданные вложения",relationship:"Связь · не доказательство",task:"Состояние задачи",tool:"Вызов инструмента",tool_error:"Ошибка инструмента"};
 const groundingActions={tests:"Запуск тестов",web:"Проверка интернета",git:"Публикация в репозитории",system:"Проверка компьютера",file_read:"Чтение файла",file_write:"Запись файла"};
 function groundingLabel(value){
-  return ({warning:"Есть неподтверждённые ссылки или действия",references_present:"Источники ответа",uncited:"Ответ не сослался на доступные источники",no_sources:"Источников нет",incomplete:"Проверка ссылок не завершена",deterministic:"Локальный результат",conditional_result:"Арифметика проверена · интерпретация не подтверждена",formalization_unverified:"Автоматический расчёт не подтверждён",source_unavailable:"Нет актуального источника"})[value?.status]||"";
+  return ({warning:"Есть замечания к достоверности",references_present:"Источники ответа",uncited:"Ответ не сослался на доступные источники",no_sources:"Источников нет",incomplete:"Проверка ссылок не завершена",deterministic:"Локальный результат",conditional_result:"Арифметика проверена · интерпретация не подтверждена",formalization_unverified:"Автоматический расчёт не подтверждён",source_unavailable:"Нет актуального источника"})[value?.status]||"";
 }
 function appendGrounding(parent,value){
   if(!groundingLabel(value))return;
@@ -434,6 +434,25 @@ function appendGrounding(parent,value){
   }
   for(const name of value.action_warnings||[]){
     const p=document.createElement("p");p.className="memory-help";p.textContent=(groundingActions[name]||name)+": нет соответствующего успешного вызова в этом ответе.";detail.append(p);
+  }
+  const audit=value.claim_audit;
+  if(audit){
+    if(audit.checked||audit.skipped_truncated||audit.limited){
+      const p=document.createElement("p");p.className="memory-help";
+      p.textContent="Сверка точных значений и цитат: "+audit.matched+" из "+audit.checked+" совпали. Совпадение не доказывает истинность вывода."
+        +(audit.skipped_truncated?" Пропущено из-за усечения: "+audit.skipped_truncated+".":"")+(audit.limited?" Достигнут лимит проверки.":"");
+      detail.append(p);
+    }
+    for(const issue of audit.issues||[]){
+      const p=document.createElement("p");p.className="memory-help";
+      p.textContent=(issue.kind==="metric"?"Не совпадает с текущим показанием: ":"Не найдено в указанном фрагменте: ")+issue.value+" "+issue.sources.map(id=>"["+id+"]").join(" ");
+      detail.append(p);
+    }
+    if(audit.weak_only_sources?.length){
+      const p=document.createElement("p");p.className="memory-help";
+      p.textContent="Есть утверждения со ссылками только на архивные, исторические, отменённые, предположительные данные или ошибки инструментов: "+audit.weak_only_sources.join(", ")+".";
+      detail.append(p);
+    }
   }
   for(const source of value.sources||[]){
     const row=document.createElement("div");row.className="grounding-source";

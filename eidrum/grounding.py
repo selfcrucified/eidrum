@@ -6,6 +6,9 @@ contents are true or that it entails a claim. No second inference is required.
 import json
 import re
 import secrets
+import math
+
+from .claim_audit import audit_claims, SOURCE_LIMIT
 
 STATIC_LIMIT = 18
 TOTAL_LIMIT = 28
@@ -113,6 +116,8 @@ class EvidenceLedger:
         self.urls = set()
         self._nonce = secrets.token_hex(8)
         self._markers = {}
+        self._audit_evidence = {}
+        self._delivered = set()
 
     @property
     def active(self):
@@ -128,6 +133,8 @@ class EvidenceLedger:
             if key in refs and refs[key] is not None:
                 ref[key] = refs[key]
         self.sources.append(ref)
+        self._audit_evidence[ref["id"]] = {"kind": kind, "text": str(text)[:SOURCE_LIMIT],
+                                          "truncated": len(str(text)) > SOURCE_LIMIT}
         # Exact URL presence is provenance only, never web verification.
         for url in URL.finditer(str(text)):
             if len(self.urls) >= 128:
@@ -156,7 +163,9 @@ class EvidenceLedger:
             return text
         text = _quote_markers(text)
         for marker, citation in self._markers.items():
-            text = text.replace(marker, citation)
+            if marker in text:
+                self._delivered.add(citation.split("]", 1)[0][1:])
+                text = text.replace(marker, citation)
         return text
 
     def note_tool(self, name, result, chat_id, message_id, *, native=False):
@@ -164,14 +173,24 @@ class EvidenceLedger:
         call = len(self.tools) + 1
         self.tools.append({"name": name, "success": success, "call": call})
         text = json.dumps(result, ensure_ascii=False)
+        truncated = not native and len(text) > 4800
         if not native:
             text = text[:4800]
-        return self._add("tool" if success else "tool_error", text, name,
+        source = self._add("tool" if success else "tool_error", text, name,
                          {"chat_id":chat_id,"message_id":message_id,"tool_name":name,"call":call},
                          tool=True)
+        if source is not None:
+            evidence = self._audit_evidence[source["id"]]
+            evidence["truncated"] |= truncated
+            if success and name == "get_system_status" and not truncated:
+                evidence["metrics"] = {key: result[key] for key in ("ram_percent", "cpu_percent")
+                                       if type(result.get(key)) in (int, float) and 0 <= result[key] <= 100
+                                       and math.isfinite(result[key])}
+        return source
 
     def tool_notes(self, after=0, native=True):
         """For native tool calling, preserve the provider's raw tool JSON."""
+        self._delivered.update(s["id"] for s in self.sources if "tool_name" in s and s["call"] > after)
         return "".join("\n[" + s["id"] + "] Текущий вызов #" + str(s["call"]) + " "
                        + s["tool_name"] + (" (ошибка)" if s["kind"] == "tool_error" else "")
                        + (": результат в соответствующей реплике tool." if native else ": результат в блоке результатов текущего сообщения пользователя.")
@@ -220,11 +239,14 @@ class EvidenceLedger:
                     unknown_urls.append(url[:300])
         if not (self.active or warnings or deterministic or unavailable or conditional or plan_fallback):
             return {}
+        audit = (audit_claims(answer, {key: self._audit_evidence[key] for key in self._delivered
+                                       if key in self.used})
+                 if self.active and complete and not (deterministic or unavailable or conditional) else None)
         if unavailable:
             status = "source_unavailable"
         elif not complete:
             status = "incomplete"
-        elif self.invalid or warnings or unknown_urls:
+        elif self.invalid or warnings or unknown_urls or (audit and audit["issues"]):
             status = "warning"
         elif conditional:
             status = "conditional_result"
@@ -240,9 +262,20 @@ class EvidenceLedger:
             status = "available"
         selected = [s for s in self.sources if s["id"] in self.used or
                     ((deterministic or conditional or plan_fallback) and s["kind"] in {"tool", "tool_error"})]
-        return {"status": status, "available_count": len(self.sources), "sources": selected,
+        result = {"status": status, "available_count": len(self.sources), "sources": selected,
                 "invalid": list(self.invalid), "action_warnings": warnings,
                 "unverified_links": unknown_urls, "executed_tools": self.tools[:TOTAL_LIMIT]}
+        if audit is not None:
+            result["claim_audit"] = audit
+        return result
+
+    @staticmethod
+    def claim_notice(audit):
+        if not audit or not audit["issues"]:
+            return ""
+        return ("\n\n**Проверка EIDRUM:** некоторые точные утверждения не совпали с указанными данными "
+                "или не найдены в переданных фрагментах. Подробности в источниках ответа. "
+                "Это повод проверить утверждения, а не доказательство ошибки.")
 
 
 class CitationFilter:
