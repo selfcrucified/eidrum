@@ -261,6 +261,7 @@ function message(role,content,personaName=null){
 }
 function scrollDown(){ $("conversation").scrollTop=$("conversation").scrollHeight; }
 function routeLabel(route){
+  if(route?.checkpoint_extract)return "Код из памяти · дословно";
   const name=({fast:"Быстрый ответ",memory:"Поиск в памяти",review:"Углублённая проверка",tool:"Локальный инструмент",calculate:"Точный расчёт",reasoning:"Символьное решение",formalize:"Формализация задачи",unavailable:"Нет актуального источника",agent:"Агент"})[route?.kind]||"";
   if(route?.kind==="formalize"){
     if(route.plan_status==="fallback")return "План отклонён · обычный ответ";
@@ -391,7 +392,7 @@ function renderMessages(messages){
     }
     if(m.episode_sources?.length){
       const refs=document.createElement("div");refs.className="document-references";
-      const kinds={decision:"Решение",action:"Действие",failure:"Сбой",outcome:"Результат",next_step:"Намеченный шаг",blocker:"Блокер"};
+      const kinds={decision:"Решение",action:"Действие",failure:"Сбой",outcome:"Результат",next_step:"Намеченный шаг",blocker:"Блокер",context:"Последующая реплика"};
       for(const source of m.episode_sources){
         const button=document.createElement("button");button.type="button";button.className="secondary";
         button.textContent=(kinds[source.kind]||"Эпизод")+" · #"+source.message_id+(source.related_decision_id?(source.relation==="cross_chat_anchor_candidate"?" (общий маркер: "+source.anchor+", #"+source.related_decision_id+")":" (возможно, после #"+source.related_decision_id+")"):"");

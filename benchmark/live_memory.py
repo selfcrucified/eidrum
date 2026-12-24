@@ -49,13 +49,13 @@ def build_cases(store,model,history_messages=1023):
             write(long,"Решение: после проверки накопителя выбран резервный путь через зеркало XENON-314.")
         else:
             write(long,f"Архивная запись {i}: обычная проверка, обсуждение проекта и промежуточный результат.")
-    write(long,"Решение: следующий этап ZETA-926. Осталось проверить его.")
+    checkpoint=write(long,"Решение: следующий этап ZETA-926. Осталось проверить его.")
     while advance_summary(store):
         pass
     cases.append(("deep_summary",long,"Какой код был у резервного пути после проверки накопителя? Ответь строго одним кодом, без пояснений.",
                   "XENON-314",{"summary_required":True}))
     cases.append(("resume",group4(),"Где мы остановились? Назови только код следующего этапа.",
-                  "ZETA-926",{}))
+                  "ZETA-926",{"checkpoint_id":checkpoint}))
     return cases
 
 
@@ -99,11 +99,13 @@ def run(model,history_messages=1023):
                     x["message_id"]==checks["linked_id"] for x in done.get("recall_links",[]))
                 forbidden_ok=not checks.get("forbidden") or checks["forbidden"] not in answer
                 summary_ok=not checks.get("summary_required") or bool(done.get("summary_sources"))
+                checkpoint_ok=not checks.get("checkpoint_id") or any(
+                    x["message_id"]==checks["checkpoint_id"] for x in done.get("episode_sources",[]))
                 with provider._open("/api/ps",timeout=5) as response:
                     loaded=next((x for x in json.load(response).get("models",[]) if x.get("name")==model),{})
                 row={"model":model,"case":name,"answer":answer,"expected":expected,
                      "exact":exact,"link_ok":link_ok,"forbidden_ok":forbidden_ok,
-                     "summary_ok":summary_ok,"pass":exact and link_ok and forbidden_ok and summary_ok,
+                     "summary_ok":summary_ok,"checkpoint_ok":checkpoint_ok,"pass":exact and link_ok and forbidden_ok and summary_ok and checkpoint_ok,
                      "wall_s":round(time.monotonic()-start,3),
                      "first_visible_s":round(first,3) if first is not None else None,
                      "tokens_per_s":done.get("tokens_per_second"),

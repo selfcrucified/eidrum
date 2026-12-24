@@ -15,11 +15,11 @@ SEMANTIC_MIN = 0.55
 CHECKPOINT_KINDS = {"next_step", "blocker"}
 
 _PATTERNS = tuple((kind, re.compile(pattern, re.I)) for kind, pattern in (
-    ("next_step", r"\b(?:осталось|следующ(?:ий|ая|ее) (?:шаг|этап|задача|действие)|дальше нужно|предстоит|точка остановки|next step|remaining work|still need(?:s)? to)\b"),
+    ("next_step", r"\b(?:осталось|следующ(?:ий|ая|ее) (?:шаг|этап|задача|действие)|дальше нужно|предстоит|точка остановки|next step|remaining work|still need(?:s)? to)\b|\bдальше(?:\*{1,2})?\s*[:—-]"),
     ("blocker", r"\b(?:блокер|заблокировано|приостановлено|работа остановлена|не могу продолжить|blocked|paused)\b"),
     ("decision", r"\b(?:решил[аи]?|выбрал[аи]?|утвердил[аи]?|переименовываем|decided|chose)\b"),
     ("failure", r"\b(?:ошибка|не работает|не помогло|не получилось|не заработало|failed|failure|error)\b"),
-    ("outcome", r"\b(?:заработало|исправлено|готово|помогло|получилось|completed|fixed|succeeded)\b"),
+    ("outcome", r"\b(?:заработало|исправлено|готово|помогло|получилось|сделано|завершено|выполнено|(?:ci|тесты|сборка)\s+(?:успешно\s+)?прош(?:[её]л|ла|ли|ло)|completed|fixed|succeeded)\b"),
     ("action", r"\b(?:запустил[аи]?|установил[аи]?|обновил[аи]?|started|installed|updated)\b"),
 ))
 _INTENT = re.compile(
@@ -30,7 +30,7 @@ _INTENT = re.compile(
     r"what (?:did we decide|happened next|was the outcome)|how did (?:it|that) end)\b", re.I)
 _INTENT_WORD = re.compile(r"^(?:хронолог|истори|событи|цепоч|проект(?:а|у|ом|е|ы|ов|ам|ами|ах)?$|работ(?:а|у|ы|е|ой|ам|ами|ах)?$|project$|решил|решени|сделал|пробовал|"
                           r"предприн|законч|кончил|получил|итог|результат|пошло|состояни|дат|outcome|timeline|chronology|"
-                          r"decide|happened|next$|end$|остал|следующ|шаг$|этап$|продолж|возобнов|додела|resume$|step$|remaining$|work$|пили$|газуй$|задач|task$)", re.I)
+                          r"decide|happened|next$|end$|остал|следующ|шаг(?:а|у|ом|е|и|ов|ам|ами|ах)?$|этап(?:а|у|ом|е|ы|ов|ам|ами|ах)?$|продолж|возобнов|додела|resume$|step$|remaining$|work$|пили$|газуй$|задач|task$)", re.I)
 _LABELS = {"decision": "решение", "action": "действие", "failure": "сбой", "outcome": "результат",
            "next_step": "намеченный шаг", "blocker": "сообщённый блокер"}
 _FIELDS = ("m.id,m.chat_id,m.role,m.created,m.persona_name,m.recall_scope,"
@@ -70,9 +70,40 @@ def episode_intent(prompt):
     return bool(_INTENT.search(prompt[:2000]))
 
 
+# Format clauses are not topics. Keep nouns/identifiers outside those
+# clauses (e.g. "Продолжи код EIDRUM"), and keep actual topic names inside
+# a format clause ("назови только код этапа EIDRUM").
+_FORMAT_CLAUSE = re.compile(
+    r"^(?:ответь|назови|скажи|напиши|укажи|выведи|answer|return|reply|name|give)\s+"
+    r"(?:(?:мне|me)\s+)?(?:только|строго|кратко|одним|одной|без|код(?:ом)?|номер(?:ом)?|идентификатор(?:ом)?|only|just|with|code|number|identifier)\b", re.I)
+_FORMAT_WORD = re.compile(
+    r"^(?:ответ\w*|назови|скажи|напиши|укажи|выведи|только|строго|кратко|"
+    r"один|одна|одно|одним|одной|одного|одну|одном|без|код(?:а|у|ом|е|ы|ов)?|номер\w*|идентификатор\w*|"
+    r"поясн\w*|объясн\w*|слов\w*|текст\w*|строк\w*|формат\w*|"
+    r"answer|return|reply|name|give|only|just|code|identifier|number|word|words|"
+    r"without|explanation|briefly|one|single|line|format)$", re.I)
+
+
 def episode_terms(prompt):
-    """Avoid selecting an unrelated chat just because it has the word 'result'."""
-    return [t for t in keywords(prompt) if not t.isdecimal() and not _INTENT_WORD.search(t)]
+    """Avoid selecting an unrelated chat because of intent or output format."""
+    if resume_intent(prompt):
+        # Split only at clause boundaries; named topics in the actual request
+        # are not discarded simply because they contain a common word.
+        parts = re.split(r"[!?;\n]+|(?<=\.)\s+|,\s+(?=(?:ответь|назови|скажи|напиши|укажи|выведи)\b)", prompt, flags=re.I)
+        filtered = []
+        for part in parts:
+            part = part.strip()
+            if _FORMAT_CLAUSE.match(part):
+                filtered.extend(t for t in keywords(part) if not _FORMAT_WORD.fullmatch(t))
+            else:
+                # The English resume idiom has two words that otherwise
+                # look like lexical topics.
+                part = re.sub(r"\bwhere did we leave off\b", "", part, flags=re.I)
+                filtered.extend(keywords(part))
+        tokens = sorted(dict.fromkeys(filtered), key=lambda t: -len(t))[:12]
+    else:
+        tokens = keywords(prompt)
+    return [t for t in tokens if not t.isdecimal() and not _INTENT_WORD.search(t)]
 
 
 def _classified(rows, prefer_checkpoint=False):
@@ -146,7 +177,7 @@ def recall_episodes(store, chat, prompt, before_id=None, *, has_recent=False, as
         return []
     # Reuse the indexed lexical archive; narrow intent words are not the topic.
     if terms:
-        direct = store.recall_messages(chat, terms, before_id, SEED_LIMIT * 2, as_of=as_of)
+        direct = store.recall_messages(chat, terms, before_id, SEED_LIMIT * 2, as_of=as_of, prefer_recent=resuming)
         lexical_ids = [r["id"] for r in direct if relevance(r["content"], terms)
                        and (as_of is None or r["created"] <= as_of)]
         # Only actual scored hits are eligible, not automatically appended neighbors.

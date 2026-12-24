@@ -462,6 +462,51 @@ but does not rewrite preceding generated answers. No extra inference model or
 embedding pass is required. The semantic threshold and real-model answer quality still require separate
 validation.
 
+### Recent checkpoint recovery
+
+For a context-free continuation request (including a separate output-format
+clause such as “name only the next step code”), the system first probes one
+dialogue: the current chat if it already contains messages, otherwise the
+latest accessible chat in the same project and persona scope. It inspects
+at most 64 recent eligible records, sampling the head and tail of long
+reports at 6,000 characters per record. It selects the last explicit reported
+checkpoint or blocker and up to three later substantive messages, including
+reported outcomes, rather than treating an old plan as current. A narrowly
+recognized retrospective user question and its immediate answer do not
+become new checkpoints. These are source quotations with persisted original
+message IDs, not inferred task facts or verified completion.
+
+The snapshot is read-only and uses at most 1,800 characters of the existing
+recall allowance, including its heading. If a checkpoint is found, the generic
+resume does not inject competing raw archive matches, historical summaries
+or associative links. Saved facts and a relevant task-board state remain
+available; generic task lookup is restricted to the recovered origin chat
+when one is selected. Later statements may supersede a plan, so the model
+is explicitly told not to continue an old completed step. If no checkpoint
+fits the bounded recent window, the earlier raw/summary fallback remains
+available. Explicit named or historical queries retain normal source retrieval.
+
+For named continuation queries, output-format words are dropped separately
+from topic words, and lexical retrieval supplements the relevance shortlist
+with bounded recent topical hits. For equal relevance newer messages precede
+older ones; other search modes retain their existing ranking. This is a
+heuristic, not a proof of semantic equivalence or task identity, and adds
+no model calls or database migration.
+
+For a strictly recognized request for only the next-step identifier, a CPU
+shortcut may return an exact literal (such as a letter-prefixed ticket code)
+from a complete explicitly stated checkpoint without acquiring the GPU lock.
+It requires one unique literal in a direct next-step declaration, no subsequent
+substantive state, no competing saved fact or task-board entry, and no
+ambiguous/negated/completed status in the source. It is not a general natural
+language extraction or task-status verification. In ambiguous cases normal
+inference remains available. The response retains the original episode
+reference and evidence source and marks its route as an exact checkpoint
+extraction, not a confirmed real-world action. Manual/agent and explicit
+review paths are unchanged. The benchmark requires the actual checkpoint
+message ID, not only an exact matching answer.
+
+
 ### Continuation and saved tasks
 
 Explicit requests to resume work also recover the actual existing agent task

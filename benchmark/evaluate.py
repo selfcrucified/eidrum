@@ -25,7 +25,7 @@ if __package__:
 else:  # unittest discovery uses benchmark/ as a top-level module directory
     from live_memory import build_cases
 
-VERSION = "1.2"
+VERSION = "1.3"
 SYSTEM = "Отвечай точно, соблюдай требуемый формат. Не выдумывай факты и действия."
 # No expected answer is included in messages to the model. Code items evaluate
 # output prediction, not code execution. All scenarios are fictional.
@@ -194,6 +194,7 @@ def measure(provider, model, prompt, send=None):
             "route": (done.get("route") or {}).get("kind", "chat") if send else "direct",
             "plan_status": (done.get("route") or {}).get("plan_status"),
             "plan_error": (done.get("route") or {}).get("plan_error"),
+            "checkpoint_extract": bool((done.get("route") or {}).get("checkpoint_extract")),
             "review": (done.get("review") or {}).get("status"),
             "grounding": done.get("grounding") or {}, "done": done}
 
@@ -225,10 +226,12 @@ def run_case(provider, model, name, category, prompt, expected, mode, send=None,
                                                     for s in done.get("recall_links", []))
         forbidden_ok = not checks.get("forbidden") or checks["forbidden"].casefold() not in row["answer"].casefold()
         summary_ok = not checks.get("summary_required") or bool(done.get("summary_sources"))
+        checkpoint_ok = not checks.get("checkpoint_id") or any(
+            s["message_id"] == checks["checkpoint_id"] for s in done.get("episode_sources",[]))
         row.update(exact=exact, evidence_ok=evidence_ok, link_ok=link_ok, forbidden_ok=forbidden_ok,
-                   summary_ok=summary_ok, recalled=done.get("recalled", 0), links=len(done.get("recall_links", [])),
+                   summary_ok=summary_ok, checkpoint_ok=checkpoint_ok, recalled=done.get("recalled", 0), links=len(done.get("recall_links", [])),
                    summary_sources=len(done.get("summary_sources", [])))
-        row["pass"] = all((exact, evidence_ok, link_ok, forbidden_ok, summary_ok, not row["truncated"]))
+        row["pass"] = all((exact, evidence_ok, link_ok, forbidden_ok, summary_ok, checkpoint_ok, not row["truncated"]))
     except Exception as exc:
         row["error"] = str(exc)
     return row

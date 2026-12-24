@@ -125,6 +125,25 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(evaluate.check_answer("9/4","2.25",numeric=True),(True,True))
         self.assertEqual(evaluate.check_answer("примерно 2.25","2.25",numeric=True),(False,True))
 
+    def test_resume_benchmark_requires_original_checkpoint_and_no_generation(self):
+        provider=evaluate.EvaluationProvider()
+        rows=list(evaluate.run_app(provider,"mock:8b",("memory",),64,"auto","auto"))
+        row=next(r for r in rows if r["case"]=="resume")
+        self.assertTrue(row["pass"],row)
+        self.assertEqual(row["answer"],"ZETA-926")
+        self.assertTrue(row["checkpoint_ok"])
+        self.assertTrue(row["checkpoint_extract"])
+        self.assertEqual(row["model_calls"],0)
+        # Exact answer alone is insufficient if the checkpoint isn't sourced.
+        def unsourced(prompt):
+            yield {"type":"delta","text":"ZETA-926"}
+            yield {"type":"done"}
+        bad=evaluate.run_case(provider,"mock:8b","resume","memory","prompt","ZETA-926",
+                              "eidrum",unsourced,{"checkpoint_id":42})
+        self.assertTrue(bad["exact"])
+        self.assertFalse(bad["checkpoint_ok"])
+        self.assertFalse(bad["pass"])
+
     def test_errors_and_memory_checks_count_as_failures(self):
         provider = evaluate.EvaluationProvider()
         def invalid(prompt):

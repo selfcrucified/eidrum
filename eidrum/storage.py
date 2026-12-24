@@ -302,7 +302,7 @@ class Store:
                                 WHERE chat_id=? ORDER BY id DESC LIMIT ?""", (chat_id, limit)).fetchall()
             return [{**dict(row), "attachments": json.loads(row["attachments"] or "[]")} for row in rows]
 
-    def recall_messages(self, chat, terms, before_id=None, limit=8, recent_fallback=False, *, as_of=None):
+    def recall_messages(self, chat, terms, before_id=None, limit=8, recent_fallback=False, *, as_of=None, prefer_recent=False):
         """Search current older turns plus scope-compatible other conversations."""
         from .recall import fts_query, relevance, archive_access
         if not terms and not recent_fallback:
@@ -320,17 +320,22 @@ class Store:
             if not terms:
                 rows = []
             elif db.execute("SELECT 1 FROM sqlite_master WHERE name='message_recall_fts'").fetchone():
-                rows = db.execute(
-                    "SELECT " + fields + " FROM message_recall_fts JOIN messages m ON m.id=message_recall_fts.rowid"
-                    " WHERE message_recall_fts MATCH ? AND " + where
-                    + " ORDER BY bm25(message_recall_fts),m.id DESC LIMIT ?",
-                    [fts_query(terms), *params, max(32, limit * 8)]).fetchall()
+                base = ("SELECT " + fields + " FROM message_recall_fts JOIN messages m ON m.id=message_recall_fts.rowid"
+                        " WHERE message_recall_fts MATCH ? AND " + where)
+                args = [fts_query(terms), *params, max(32, limit * 8)]
+                rows = db.execute(base + " ORDER BY bm25(message_recall_fts),m.id DESC LIMIT ?", args).fetchall()
+                if prefer_recent:
+                    # Include recent topical hits even if repetitive old
+                    # messages dominate the BM25 shortlist. Keep bounded.
+                    recent = db.execute(base + " ORDER BY m.id DESC LIMIT ?", args).fetchall()
+                    rows = list({row["id"]: row for row in [*rows, *recent]}.values())
             else:
                 # Fallback uses a Unicode-aware SQL function; it is slower but
                 # ranks the full eligible history, not just the newest messages.
                 db.create_function("recall_score", 1, lambda content: relevance(content, terms))
+                order = "m.id DESC" if prefer_recent else "recall_score(m.content) DESC,m.id DESC"
                 rows = db.execute("SELECT " + fields + " FROM messages m WHERE " + where
-                                  + " AND recall_score(m.content)>0 ORDER BY recall_score(m.content) DESC,m.id DESC LIMIT ?",
+                                  + " AND recall_score(m.content)>0 ORDER BY "+order+" LIMIT ?",
                                   [*params, max(32, limit * 8)]).fetchall()
             if not rows and recent_fallback and has_cross_chat:
                 # A context-free "где остановились?" in a new conversation
@@ -342,7 +347,8 @@ class Store:
                                       + " ORDER BY m.id DESC LIMIT ?", [latest["chat_id"], *params, min(limit, 6)]).fetchall()
                     return [dict(row) for row in reversed(rows)]
             ranked = sorted((dict(row) for row in rows),
-                            key=lambda row: (-relevance(row["content"], terms), row["role"] != "user", -row["id"]))
+                            key=lambda row: (-relevance(row["content"], terms), -row["id"], row["role"] != "user")
+                            if prefer_recent else (-relevance(row["content"], terms), row["role"] != "user", -row["id"]))
             # A matching question may have an answer with no matching keywords.
             # Include its adjacent response (or question), subject to the same
             # scope and age restrictions, while leaving room for other hits.
