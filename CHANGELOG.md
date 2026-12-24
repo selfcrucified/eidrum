@@ -2,6 +2,8 @@
 
 ## 0.5.0-dev
 
+- Added reusable local model role calibration with strict fixed probes, manifest-digest matching, conservative quality/latency recommendation thresholds, authenticated report preview and explicit role-editor application. Verified both installed 8B text models on RTX 3060 Ti; no automatic role activation or user database changes.
+
 - Added opt-in, per-turn local model dispatch for coding, fast social turns, complex analysis and image attachments. Configured text specialists never replace the chat's base tag, fixed/persona/agent settings and memory paths remain intact, and warm-base fast replies avoid a cold-model switch. Added authenticated role settings, backup persistence, selected-model traces and unit/HTTP regressions. Recovered previously lost web-client bootstrap, composer, character, attachment, voice, document and summary handlers from the last complete source; added a Node runtime smoke test to CI.
 
 - Made semantic recall index saved fact labels and categories alongside values, with metadata-aware invalidation and race-safe indexing. Prioritized direct vector hits over neighboring turns within the existing context allowance; hybrid fusion retains direct-match scores. Added compact-value, paraphrase, chunk coverage and scope regressions, and extended the live embedding benchmark with ranked fact retrieval. The derived vector index rebuilds once; source history stays intact.

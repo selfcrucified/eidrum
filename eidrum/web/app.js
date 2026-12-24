@@ -16,6 +16,7 @@ async function api(path,method="GET",body) {
 }
 let projects=[];
 let modelRouting={enabled:false,roles:{fast:"",code:"",deep:"",vision:""}};
+let modelCalibration=null, calibrationRequest=0;
 const modelRoutingRoles=["fast","code","deep","vision"];
 const isVisionModel=name=>/(vl|llava|minicpm-v|moondream|vision)/i.test(name);
 function renderModelRoutingButton(){
@@ -34,13 +35,73 @@ function renderModelRoutingEditor(){
     select.value=saved;
   }
 }
+const calibrationLabels={fast:"Быстрые реплики",code:"Программирование",deep:"Сложный анализ"};
+const calibrationReasons={quality_lead:"Лучший строгий результат",warm_latency_lead:"Заметно быстрее при равной точности",quality_below_threshold:"Точность ниже порога",near_tie:"Разница недостаточна",latency_not_comparable:"Скорость нельзя сравнить",insufficient_comparison:"Недостаточно подходящих моделей"};
+function clearCalibrationPreview(){
+  calibrationRequest++;modelCalibration=null;
+  $("model-calibration-results").replaceChildren();
+  $("model-calibration-apply").disabled=true;
+  $("model-calibration-preview").disabled=false;
+}
+function renderCalibrationPreview(data){
+  const box=$("model-calibration-results");box.replaceChildren();
+  if(!data.same_host||data.excluded?.length){
+    const warning=document.createElement("p");warning.className="memory-help";
+    warning.textContent=(!data.same_host?"Отчёт с другого устройства: скорость не учитывается. ":"")+
+      (data.excluded?.length?"Исключены отсутствующие или обновлённые модели: "+data.excluded.join(", "):"");
+    box.append(warning);
+  }
+  for(const [role,label] of Object.entries(calibrationLabels)){
+    const card=document.createElement("article");card.className="memory-item";
+    const head=document.createElement("strong"),suggestion=data.suggestions?.[role];
+    head.textContent=label+": "+(suggestion?.model||"Без рекомендации");card.append(head);
+    const detail=document.createElement("p");detail.className="memory-help";
+    detail.textContent=calibrationReasons[suggestion?.reason]||"";card.append(detail);
+    for(const result of data.evidence?.[role]||[]){
+      const line=document.createElement("p");line.className="memory-help";
+      line.textContent=result.model+" · "+result.passed+"/"+result.total+
+        (result.median_warm_s!=null?" · прогретая медиана "+result.median_warm_s+" с ("+result.warm_samples+" зам.)":"")+
+        (result.observed_vram_mib!=null?" · VRAM модели "+result.observed_vram_mib+" МиБ":"");
+      card.append(line);
+    }
+    box.append(card);
+  }
+  $("model-calibration-apply").disabled=!Object.values(data.suggestions||{}).some(item=>item.model);
+}
+$("model-calibration-file").onchange=clearCalibrationPreview;
+$("model-calibration-preview").onclick=async()=>{
+  const file=$("model-calibration-file").files?.[0];
+  clearCalibrationPreview();
+  if(!file||file.size>2_000_000){$("model-routing-status").textContent="Выбери JSON-отчёт размером до 2 МБ.";return;}
+  const request=calibrationRequest;
+  $("model-calibration-preview").disabled=true;$("model-routing-status").textContent="Сверяю версии моделей…";
+  try{
+    const data=await api("/api/model-routing/recommend","POST",{report:await file.text()});
+    if(request!==calibrationRequest)return;
+    modelCalibration=data;renderCalibrationPreview(data);
+    $("model-routing-status").textContent="Предварительный подбор. Настройки не изменены.";
+  }catch(e){if(request===calibrationRequest)$("model-routing-status").textContent=e.message;}
+  finally{if(request===calibrationRequest)$("model-calibration-preview").disabled=false;}
+};
+$("model-calibration-apply").onclick=()=>{
+  if(!modelCalibration)return;
+  for(const role of Object.keys(calibrationLabels)){
+    const model=modelCalibration.suggestions?.[role]?.model;if(!model)continue;
+    const select=$("model-routing-"+role);
+    if(![...select.options].some(option=>option.value===model))select.add(new Option(model,model));
+    select.value=model;
+  }
+  $("model-routing-status").textContent="Рекомендации подставлены. Проверь роли и нажми «Сохранить».";
+};
 $("model-routing-open").onclick=async()=>{
+  clearCalibrationPreview();$("model-calibration-file").value="";
   $("model-routing-status").textContent="";$("model-routing-save").disabled=true;
   $("model-routing-dialog").showModal();
   try{await loadModelRouting();renderModelRoutingEditor();$("model-routing-save").disabled=false;}
   catch(e){$("model-routing-status").textContent=e.message;}
 };
 $("model-routing-close").onclick=()=>$("model-routing-dialog").close();
+$("model-routing-dialog").addEventListener("close",clearCalibrationPreview);
 $("model-routing-save").onclick=async()=>{
   const button=$("model-routing-save");button.disabled=true;
   try{

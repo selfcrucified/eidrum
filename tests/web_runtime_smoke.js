@@ -48,6 +48,10 @@ async function fetch(url,options={}){
     if(method==='PUT')preferences=payload;
     return response(preferences);
   }
+  if(url==='/api/model-routing/recommend'){
+    assert.equal(payload.report,'test report');
+    return response({suggestions:{fast:{model:'mock:8b',reason:'quality_lead'},code:{model:null,reason:'quality_below_threshold'},deep:{model:null,reason:'quality_below_threshold'}},evidence:{fast:[{model:'mock:8b',passed:4,total:4,median_warm_s:.1,warm_samples:3,observed_vram_mib:4000}]},same_host:true,excluded:[]});
+  }
   if(url==='/api/chats'&&method==='POST'){created=true;return response(chat);}
   if(url==='/api/chats/'+chat.id)return response(chat);
   if(url==='/api/chats/'+chat.id+'/send'){
@@ -70,6 +74,16 @@ const wait=()=>new Promise(resolve=>setImmediate(resolve));
   assert.equal(typeof el('composer').onsubmit,'function');
   await el('model-routing-open').onclick();
   assert.equal(el('model-routing-dialog').open,true);
+  el('model-routing-code').value='coder:7b';
+  el('model-calibration-file').files=[{size:11,text:async()=>'test report'}];
+  await el('model-calibration-preview').onclick();
+  assert.match(el('model-calibration-results').textContent,/4\/4/);
+  assert.equal(preferences.roles.fast,'');
+  el('model-calibration-apply').onclick();
+  assert.equal(el('model-routing-fast').value,'mock:8b');
+  assert.equal(el('model-routing-code').value,'coder:7b');
+  assert.equal(preferences.enabled,false);
+  assert.equal(preferences.roles.fast,'');
   el('model-routing-enabled').checked=true;
   el('model-routing-code').value='coder:7b';
   await el('model-routing-save').onclick();

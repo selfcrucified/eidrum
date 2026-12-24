@@ -185,6 +185,25 @@ An attached image can temporarily use the configured (or only recognized)
 vision model without changing the text model. The switch is opt-in for text;
 no model is automatically downloaded or claimed to be faster without testing.
 
+### Measured model role recommendations
+
+With Ollama idle, compare at least two already-installed text models:
+
+```bash
+python -m eidrum.model_calibration --models huihui_ai/qwen3-abliterated:8b dolphin3:8b --output calibration.json
+```
+
+Open **Автомодель → Подбор по бенчмарку**, choose the resulting JSON, and
+preview. Only models whose installed tag and manifest digest match the
+report are considered. **Подставить рекомендации** fills recommended roles
+in the editor; enabling and saving dispatch remain explicit separate actions.
+Weak results or an inconclusive comparison leave existing role settings
+untouched. This test uses 16 synthetic tasks per model, with direct Ollama
+responses and thinking disabled. It is not a full intelligence benchmark,
+vision test, or evaluation of EIDRUM's memory and tools. Reports are local;
+no downloads, database writes, or code execution are needed. See
+[calibration methodology](benchmark/README.md).
+
 ## Chat self-review
 
 Choose **Проверка** in the message composer: **Авто** (default) responds to explicit

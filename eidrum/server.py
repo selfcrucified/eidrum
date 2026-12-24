@@ -40,6 +40,7 @@ from .continuation import (TASK_CHARS, task_checkpoints, task_reference, resume_
 from .review import migrate_review_schema, reviewed_stream
 from .routing import AUTO_TOOL_NAMES, choose_route, context_limits, migrate_routing_schema
 from .model_routing import Choice, choose_model, get_settings as model_routing_settings, save_settings as save_model_routing
+from .model_calibration import MAX_REPORT_CHARS, installed_digests, recommend as recommend_calibrated_models
 from .formalization import PlanError, model_plan, render_answer as render_plan_answer, ONLY_NUMBER
 from .grounding import (EvidenceLedger, CitationFilter, INSTRUCTION as GROUNDING_INSTRUCTION,
                         wants_grounding, migrate_grounding_schema)
@@ -1360,6 +1361,28 @@ class Handler(BaseHTTPRequestHandler):
                     self.json(save_model_routing(self.server.store, data, installed))
                 except ValueError as exc:
                     raise RequestError(400, str(exc))
+            return
+        if path == "/api/model-routing/recommend" and method == "POST":
+            # Preview only: imported report text is data, never executed, and
+            # a recommendation does not enable or overwrite model settings.
+            data = self.body()
+            raw = self.text(data, "report", limit=MAX_REPORT_CHARS)
+            def unique_object(pairs):
+                obj = {}
+                for key, value in pairs:
+                    if key in obj:
+                        raise ValueError("Повторяющийся ключ в отчёте")
+                    obj[key] = value
+                return obj
+            try:
+                report = json.loads(raw, object_pairs_hook=unique_object)
+                try:
+                    installed = installed_digests(self.server.provider)
+                except Exception:
+                    raise RequestError(503, "Не удалось проверить версии локальных моделей")
+                self.json(recommend_calibrated_models(report, installed))
+            except (ValueError, RecursionError) as exc:
+                raise RequestError(400, str(exc)[:300])
             return
         if path == "/api/chats" and method == "POST":
             data = self.body()

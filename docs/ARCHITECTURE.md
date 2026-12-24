@@ -113,6 +113,21 @@ role and reason. Configuration and traces survive backup/restore. This is
 conservative rule dispatch, not measured per-task model superiority or a
 guarantee about Ollama VRAM residency. Real model/latency tests are separate.
 
+Role calibration is a separate offline CLI, `eidrum.model_calibration`.
+It compares exact installed text model artifacts on 16 fixed, synthetic
+format/code/logic cases per model (thinking disabled, bounded decoding),
+writes an incremental report, and stops if other models occupy Ollama.
+The authenticated preview endpoint validates fixture identity, completeness,
+finite metrics and installed tag/digest equality; it recomputes pass counts
+from literal answer tokens rather than trusting imported scores. Fast roles
+require 4/4; code and deep roles require at least 5/6. A unique quality leader
+may be suggested; tied quality requires same-host latency, three warm
+correct samples per leader and a material speed lead (15% and 100 ms).
+Ambiguous or low scores produce no suggestion. Reports are advisory local
+data, not attested performance records. Applying suggestions only fills the
+editor; explicit saving/activation remains required. No runtime inference
+or writing to chat memory occurs through the preview.
+
 The JavaScript runtime smoke test executes the client bootstrap, configuration,
 composer and selected-model trace against a simulated DOM and HTTP responses
 to catch accidental source truncation; visual verification is separate.

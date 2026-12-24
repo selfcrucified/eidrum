@@ -16,6 +16,9 @@ class ModelProvider:
     def loaded_models(self):
         """None means residency is unknown, not that no model is loaded."""
         return None
+    def model_digests(self):
+        """Exact installed local chat tags and their immutable identities."""
+        return {}
     def embedding_identity(self, model):
         raise NotImplementedError
     def embed(self, model, texts):
@@ -46,6 +49,9 @@ class OllamaProvider(ModelProvider):
                 or family in {"bert", "nomic-bert", "embeddinggemma", "bge"})
     def models(self):
         return [item["name"] for item in self._local_tags() if not self.embedding_candidate(item)]
+    def model_digests(self):
+        return {item["name"]: item.get("digest") for item in self._local_tags()
+                if not self.embedding_candidate(item)}
     def loaded_models(self):
         try:
             with self._open("/api/ps", timeout=3) as response:

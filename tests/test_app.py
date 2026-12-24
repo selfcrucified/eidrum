@@ -133,6 +133,24 @@ class Tests(unittest.TestCase):
         return self.call("/api/chats", "POST",
                          {"model": "mock:8b", "persona": "be concise"})["id"]
 
+    def test_calibration_preview_does_not_change_role_settings(self):
+        from test_model_calibration import TAGS, fixture
+        self.provider.model_digests = lambda: TAGS
+        before = self.call("/api/model-routing")
+        report = fixture()
+        report["results"][0]["answer"] = "bad"
+        payload = {"report": json.dumps(report)}
+        out = self.call("/api/model-routing/recommend", "POST", payload)
+        self.assertEqual(out["suggestions"]["fast"]["model"], "coder:7b")
+        self.assertEqual(self.call("/api/model-routing"), before)
+        for data, auth, status in ((payload, False, 403),
+                                   ({"report": "{}"}, True, 400),
+                                   ({"report": '{"complete":true,"complete":false}'}, True, 400)):
+            with self.assertRaises(HTTPError) as err:
+                self.call("/api/model-routing/recommend", "POST", data, authorized=auth)
+            self.assertEqual(err.exception.code, status)
+        self.assertEqual(self.call("/api/model-routing"), before)
+
     def test_auto_model_routing_persists_base_and_actual_turn_trace(self):
         class DispatchProvider(FakeProvider):
             def __init__(self):

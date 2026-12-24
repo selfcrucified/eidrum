@@ -67,6 +67,14 @@
       <label for="model-routing-deep">Сложный анализ и проверка</label><select id="model-routing-deep" class="model-routing-select"></select>
       <label for="model-routing-vision">Анализ изображений</label><select id="model-routing-vision" class="model-routing-select"></select>
       <p class="memory-help">Без назначения используются основная модель и единственная доступная vision-модель при наличии изображения. Прогретая основная модель не заменяется холодной ради приветствия.</p>
+      <section class="memory-section">
+        <h3>Подбор по бенчмарку</h3>
+        <p class="memory-help">Загрузи calibration.json из локального теста моделей. Роли с низкой точностью или недостаточными данными не будут рекомендованы.</p>
+        <label for="model-calibration-file">Отчёт испытаний</label>
+        <input id="model-calibration-file" type="file" accept=".json,application/json">
+        <div class="memory-actions"><button id="model-calibration-preview" type="button" class="secondary">Проверить отчёт</button><button id="model-calibration-apply" type="button" class="secondary" disabled>Подставить рекомендации</button></div>
+        <div id="model-calibration-results" class="memory-list" aria-live="polite"></div>
+      </section>
       <div class="memory-actions"><button id="model-routing-save" type="button" class="primary">Сохранить</button></div>
       <p id="model-routing-status" class="image-status" role="status"></p>
     </form>
