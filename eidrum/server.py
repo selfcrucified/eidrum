@@ -24,7 +24,8 @@ from urllib.parse import urlsplit, parse_qs, unquote
 from .agent_tools import AGENT_TOOL_DEFINITIONS, execute_agent_tool, infer_project_search
 from .provider import OllamaProvider
 from .storage import Store, DEFAULT_PERSONA, AGENT_EVENT_SCHEMA
-from .dialogue import choose_focus, dialogue_system, disputed_context, strip_model_echo
+from .dialogue import (choose_focus, dialogue_system, disputed_context, strip_model_echo,
+                       quoted_dialogue, LeadingEchoFilter, clarification_text)
 from dataclasses import replace
 from .agent_runner import AgentTaskRunner
 from .chatgpt_import import preview_chatgpt_export, import_chatgpt_export
@@ -1570,8 +1571,14 @@ class Handler(BaseHTTPRequestHandler):
                               if not wants_grounding(grounding_mode, prompt, route) else "")
             if dialogue_focus:
                 route = replace(route, reason={"fact":"standalone_fact", "correction":"correction_request",
-                                               "creative":"creative_turn", "reaction":"social_reaction"}[dialogue_focus],
+                                               "creative":"creative_turn", "reaction":"social_reaction",
+                                               "ack":"confirmed_offer", "clarify":"ambiguous_confirmation",
+                                               "followup":"local_followup", "creative_repeat":"another_joke"}[dialogue_focus],
                                 memory="local")
+                if dialogue_focus == "ack":
+                    # Normalize a confirmed shorthand only for inference; the
+                    # original user message is appended by begin_stream().
+                    current["content"] = "Да, давай."
             routing_result = route.metadata()
             if dialogue_focus:
                 routing_result["dialogue_focus"] = dialogue_focus
@@ -1590,6 +1597,8 @@ class Handler(BaseHTTPRequestHandler):
                                       pinned=pinned)
             except ValueError as exc:
                 raise RequestError(400, str(exc))
+            if dialogue_focus == "clarify":
+                choice = replace(choice, selected_model=None, role="none", reason="no_inference")
             model = choice.selected_model or base_model
             self.server.store.update(chat_id, model=base_model, include_messages=False)
             if model_policy == "auto":
@@ -1662,14 +1671,18 @@ class Handler(BaseHTTPRequestHandler):
                 emit({"type": "tool", "name": route.tool, "arguments": route.arguments, "result": result})
                 return result
 
-            if route.kind in ("calculate", "reasoning", "unavailable"):
+            if route.kind in ("calculate", "reasoning", "unavailable") or dialogue_focus == "clarify":
                 if thinking_mode != "off":
                     routing_result["thinking"] = ThinkingChoice(thinking_mode, reason="no_inference").metadata()
                 # Closed symbolic tasks, pure arithmetic, and unsupported live sources need
                 # no inference at all, so the model cannot invent their results.
                 begin_stream()
                 emit({"type": "route", "route": routing_result})
-                if route.kind == "calculate":
+                if dialogue_focus == "clarify":
+                    answer = clarification_text(prompt,initial_recent or [])
+                    routing_result["deterministic_clarification"] = True
+                    reason = "Неоднозначное короткое подтверждение"
+                elif route.kind == "calculate":
                     calculated = preflight()
                     answer = ("Не удалось вычислить: " + calculated["error"] if "error" in calculated
                               else str(calculated["result"]))
@@ -1767,8 +1780,8 @@ class Handler(BaseHTTPRequestHandler):
             # with history and don't block a later non-vision model.
             image_slots = max(0, 2 - len(current_images))
             first_recent_id = (recent[0]["id"] + 1) if recent else None
-            context_recent = ([] if dialogue_focus in {"fact", "correction", "creative"} else
-                              recent[:4] if dialogue_focus == "reaction" else recent)
+            context_recent = ([] if dialogue_focus in {"fact", "correction", "creative", "reaction", "creative_repeat", "clarify"} else
+                              recent[:6] if dialogue_focus in {"ack", "followup"} else recent)
             for old_message in context_recent:
                 if remaining < 100:
                     break
@@ -1777,7 +1790,13 @@ class Handler(BaseHTTPRequestHandler):
                 if old_message["role"] == "assistant" and old_message.get("persona_name") != chat["persona_name"]:
                     content = ("[Предыдущая реплика другого персонажа: "
                                + (old_message.get("persona_name") or "EIDRUM") + "]\n" + content)
-                if len(content) > remaining - 20:
+                if dialogue_focus == "ack" and old_message is context_recent[0] and len(content)>min(1500,remaining-20):
+                    limit=min(1500,remaining-20)
+                    # Offers tend to be at the end of long answers. Leave room
+                    # for the preceding user request instead of truncating it away.
+                    head=min(300,limit//3)
+                    content=content[:head]+"…"+content[-(limit-head-1):]
+                elif len(content) > remaining - 20:
                     content = excerpt(content, terms, remaining - 20)
                 item = {"role": old_message["role"], "content": content}
                 remaining -= len(content) + 20
@@ -1804,7 +1823,8 @@ class Handler(BaseHTTPRequestHandler):
             # Reserve independent budgets so recent turns cannot crowd out recall.
             fact_budget = min(fact_limit, round(history_budget * fact_limit / total_limit))
             recall_budget = min(recall_limit, max(0, history_budget - recent_budget - fact_budget))
-            memory_context = disputed_context(recent) if dialogue_focus == "correction" else ""
+            memory_context = (disputed_context(recent) if dialogue_focus == "correction" else
+                              quoted_dialogue(recent,dialogue_focus) if dialogue_focus in {"reaction","creative_repeat","clarify"} else "")
             evidence=[]
             watches=[]
             conflict_budget=0
@@ -2184,6 +2204,9 @@ class Handler(BaseHTTPRequestHandler):
                 messages[0]["content"] += GROUNDING_INSTRUCTION
             recorded_calls = 0
             citation_filter = CitationFilter(ledger)
+            echo_filter = (LeadingEchoFilter() if dialogue_focus and not ledger.active
+                           and grounding_mode == "auto" and not re.search(r"\[E\d+\]|［E\d+］|\[неизвестный источник\]",prompt,re.I)
+                           else None)
             if route.kind != "formalize":
                 release_comfyui_memory()
             tool_rounds = 0
@@ -2227,6 +2250,8 @@ class Handler(BaseHTTPRequestHandler):
                         if content:
                             round_content.append(content)
                             visible = citation_filter.feed(content)
+                            if echo_filter:
+                                visible = echo_filter.feed(visible)
                             if visible:
                                 chunks.append(visible)
                                 emit({"type": "delta", "text": visible})
@@ -2238,6 +2263,8 @@ class Handler(BaseHTTPRequestHandler):
                 finally:
                     stream.close()
                 tail = citation_filter.finish()
+                if echo_filter:
+                    tail = echo_filter.feed(tail) + echo_filter.finish()
                 if tail:
                     chunks.append(tail)
                     emit({"type": "delta", "text": tail})

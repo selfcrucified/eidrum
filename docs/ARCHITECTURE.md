@@ -371,6 +371,19 @@ Focused ordinary factual/correction streams use temperature 0 and a bounded
 384-token generation; native thinking retains its own depth budget. No extra
 classifier model call, independent truth verification or model weight change.
 
+The local-focus policy also recognizes a short confirmation after a specific
+offer, an ambiguous selection, small follow-up and explicit joke continuation.
+Confirmation normalization applies only to the inference message, never stored
+user text. The offer's tail is retained under the bounded context budget.
+Reactions and joke continuations quote nearby roles as unverified data rather
+than model-role examples. An ambiguous confirmation is handled by a closed
+clarification reply before acquiring the GPU slot; it never chooses a variant. Long revisions and
+special/context-sensitive routes stay on the original path. No new classifier
+or model invocation is required for these choices. LeadingEchoFilter buffers
+only a possible initial source marker/label in ungrounded focused automatic
+streams, then emits normal chunks. Existing source mode and explicit literal
+text remain untouched.
+
 ## Conversational characters
 
 Ordinary characters are separate from the five task specialists. Shunt (Шунт),

@@ -126,6 +126,25 @@ Focused factual and correction replies use temperature 0 when native thinking
 is not selected. This is a conservative language-pattern heuristic and prompt
 contract, not an external fact checker or a guarantee of correct answers.
 
+### Short conversational turns
+
+For a clear immediately preceding offer, a short confirmation (including
+Russian `д`/`дв`) is interpreted as consent to that offer in inference only;
+the original user message remains stored. Ambiguous choices and isolated
+abbreviations get a small deterministic clarification without GPU inference
+instead of guessing or claiming action.
+Short follow-ups retain the nearest dialogue rather than retrieving unrelated
+archive excerpts. Brief emotional reactions and requests for another joke
+quote nearby unverified replies as data so the model need not imitate them.
+Long revisions, explicit recall, projects, attachments, source requests and
+manual/agent routes retain their context paths.
+
+On focused automatic turns with no evidence, a small streaming filter removes
+leading invented evidence-label metadata even across chunk boundaries. It
+does not edit existing history, remove markers inside normal prose, or affect
+explicit source/literal-text mode. Prompt heuristics and the filter cannot
+guarantee relevance, truth or humour.
+
 ## Local symbolic reasoning
 
 Automatic routing can answer a small, well-defined class of self-contained

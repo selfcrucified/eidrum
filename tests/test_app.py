@@ -682,6 +682,61 @@ class Tests(unittest.TestCase):
         self.assertNotIn("старый ответ ИИ",sent[-2]["content"])
         self.assertNotIn("ИСТОЧНИКИ ЭТОГО ОТВЕТА",sent[0]["content"])
 
+    def test_ambiguous_confirmation_clarifies_without_inference_or_gpu(self):
+        for history,prompt,answer in (
+                ("Красный или синий? Какой выбираешь?","да","Какой вариант выбираешь?"),
+                ("","дв","Что именно продолжить?")):
+            chat=self.create()
+            if history:
+                self.server.store.append(chat,"assistant",history)
+            self.provider.last_messages=None
+            self.server.gpu_lock.acquire()
+            try:
+                raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","message":prompt,"thinking":"auto"},raw=True)
+            finally:
+                self.server.gpu_lock.release()
+            frames=[json.loads(line) for line in raw.splitlines()]
+            self.assertEqual("".join(f.get("text","") for f in frames if f["type"]=="delta"),answer)
+            self.assertTrue(frames[-1]["route"]["deterministic_clarification"])
+            self.assertEqual(frames[-1]["route"]["thinking"]["reason"],"no_inference")
+            self.assertIsNone(self.provider.last_messages)
+            self.assertEqual(self.server.store.get(chat)["messages"][-2]["content"],prompt)
+
+    def test_short_confirmation_keeps_offer_and_original_user_text(self):
+        chat=self.create()
+        self.server.store.append(chat,"user","Переведи red.")
+        self.server.store.append(chat,"assistant","Текст. "*420+"Хочешь, я дам перевод одним словом?")
+        raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","message":"дв"},raw=True)
+        sent=self.provider.last_messages
+        self.assertEqual(sent[-1]["content"],"Да, давай.")
+        self.assertIn("Хочешь, я дам перевод",str(sent))
+        self.assertIn("Переведи red.",str(sent))
+        self.assertEqual(self.server.store.get(chat)["messages"][-2]["content"],"дв")
+        frames=[json.loads(line) for line in raw.splitlines()]
+        self.assertEqual(frames[-1]["route"]["dialogue_focus"],"ack")
+
+    def test_reaction_quotes_untrusted_reply_and_strips_emitted_metadata(self):
+        class EchoProvider(FakeProvider):
+            def stream(self,model,messages,tools=None):
+                self.last_messages=messages
+                for text in ("[E","9] (старый ответ ","ИИ) ","Поняла, исправлю."):
+                    yield {"message":{"content":text},"done":False}
+                yield {"message":{"content":""},"done":True}
+        self.server.provider=EchoProvider()
+        chat=self.create()
+        original="[E1] (старый ответ ИИ) Ты сам-то в порядке?"
+        self.server.store.append(chat,"user","Что такое SSD?")
+        self.server.store.append(chat,"assistant",original)
+        raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","message":"еблан"},raw=True)
+        sent=self.server.provider.last_messages
+        self.assertEqual([x["role"] for x in sent],["system","user"])
+        self.assertIn("Ты сам-то в порядке?",sent[0]["content"])
+        self.assertNotIn("[E1]",sent[0]["content"])
+        self.assertEqual(self.server.store.get(chat)["messages"][1]["content"],original)
+        frames=[json.loads(line) for line in raw.splitlines()]
+        self.assertEqual("".join(f.get("text","") for f in frames if f["type"]=="delta"),"Поняла, исправлю.")
+        self.assertEqual(self.server.store.get(chat)["messages"][-1]["content"],"Поняла, исправлю.")
+
     def test_grounding_cites_exact_fact_and_filters_fabricated_refs(self):
         import re
         class SourceProvider(FakeProvider):

@@ -1,5 +1,5 @@
 import unittest
-from eidrum.dialogue import choose_focus, dialogue_system, disputed_context, strip_model_echo
+from eidrum.dialogue import choose_focus, dialogue_system, disputed_context, strip_model_echo, LeadingEchoFilter, quoted_dialogue
 from eidrum.routing import Route
 from eidrum.storage import DEFAULT_PERSONA
 
@@ -38,3 +38,30 @@ class DialogueTests(unittest.TestCase):
         self.assertNotIn("подколы",factual)
         self.assertIn("подколы",social)
         self.assertIn("Мои инструкции",dialogue_system("НПС","Мои инструкции","fact"))
+
+
+    def test_short_turns_are_bound_to_actual_offer_or_context(self):
+        offer=[{"role":"assistant","content":"Хочешь, я выведу перевод?"},{"role":"user","content":"Переведи red."}]
+        choice=[{"role":"assistant","content":"Красный или синий? Какой выбираешь?"}]
+        joke=[{"role":"assistant","content":"Старый анекдот."},{"role":"user","content":"Расскажи анекдот."}]
+        for prompt,recent,expected in (("д",offer,"ack"),("дв",offer,"ack"),("да",choice,"clarify"),
+                  ("д",[],"clarify"),("да",RECENT,""),("а пса?",RECENT,"followup"),
+                  ("короче",RECENT,"followup"),("ещё",joke,"creative_repeat"),("ещё анекдот",[],"creative"),
+                  ("не смешно",joke,"reaction"),("а кто написал 1984?",RECENT,"fact")):
+            self.assertEqual(choose_focus(prompt,recent,route=Route()),expected,prompt)
+        self.assertEqual(choose_focus("продолжай",offer,route=Route("memory")),"")
+        self.assertEqual(choose_focus("д",offer,route=Route(),project_id="project"),"")
+        self.assertEqual(choose_focus("д",offer,route=Route(),attachments=True),"")
+        self.assertEqual(choose_focus("д",offer,route=Route(),route_mode="manual"),"")
+
+    def test_leading_echo_filter_checks_split_prefix_not_in_body_text(self):
+        for parts,expected in ((["[","E10","] (старый ","ответ ИИ) ","Новый ответ."],"Новый ответ."),
+             (["［E2］"," [E3] (слова пользователя)"," Привет"],"Привет"),
+             (["[неизвестный ","источник] (старый ответ ИИ) ","Ответ"],"Ответ"),
+             (["Нормальный ","текст [E1]"],"Нормальный текст [E1]"),
+             (["[обычная ссылка]"," текст"],"[обычная ссылка] текст"),
+             (["  Обычная строка"],"  Обычная строка")):
+            f=LeadingEchoFilter()
+            self.assertEqual("".join(f.feed(x) for x in parts)+f.finish(),expected)
+        self.assertIn("Sydney",quoted_dialogue(RECENT,"reaction"))
+        self.assertNotIn("[E1]",quoted_dialogue(RECENT,"reaction"))
