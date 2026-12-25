@@ -26,5 +26,7 @@ class WebClientContractTests(unittest.TestCase):
         self.assertIn('id="shunt-stage"', html)
         self.assertIn('left:50%', css)
         self.assertIn('translateX(-50%)', css)
+        self.assertIn('top:calc(-1.34 * var(--shunt-size))', css)
+        self.assertIn('height:calc(var(--shunt-size) * 1.34)', css)
         self.assertIn('pointer-events:none', css)
         self.assertTrue((web / 'shunt-sit.webp').read_bytes().startswith(b'RIFF'))

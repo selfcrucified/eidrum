@@ -6,7 +6,7 @@ const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
 const smooth=t=>{t=clamp(t);return t*t*(3-2*t)};
 const mix=(a,b,t)=>a+(b-a)*t;
 const pulse=(t,start,down,hold,up)=>{const x=t-start;return x<0||x>down+hold+up?0:x<down?smooth(x/down):x<down+hold?1:1-smooth((x-down-hold)/up)};
-const CLIMB=1.75, SETTLE=.44;
+const JUMP=.76, SETTLE=.24, STAGE_RATIO=1.34;
 const STATES=Object.freeze({
  idle:'Шунт · готов к разговору',thinking:'Шунт · обдумывает запрос',answering:'Шунт · отвечает',
  reviewing:'Шунт · проверяет ответ',working:'Шунт · работает с инструментами или файлами',
@@ -45,14 +45,19 @@ function expression(state,t,reduced=false){
  if(reduced){v.nod=0;v.tail=0;v.tilt=0;v.ear=0;v.light=0;if(state==='done')v.look=-.45;}
  return v;
 }
-function climbPose(age,baseline,height,reduced=false){
- const total=CLIMB+SETTLE;
- if(reduced||age>=total)return {y:baseline,climb:0,settle:1,phase:0,age:Math.max(0,age-total)};
- const p=smooth(age/CLIMB),q=smooth((age-CLIMB)/SETTLE);
- // The body starts completely below the field and the paws alternate as it
- // climbs straight up; the final paw contact has a fixed ground coordinate.
- const y=baseline+(height+7)*(1-p);
- return {y:y-4*Math.sin(Math.PI*q),climb:1-q,settle:q,phase:age*2.35*Math.PI*2,age:0};
+function jumpPose(age,baseline,size,reduced=false){
+ const total=JUMP+SETTLE;
+ if(reduced||age>=total)return {y:baseline,sx:1,sy:1,age:Math.max(0,age-total)};
+ if(age>=JUMP){
+  const q=clamp((age-JUMP)/SETTLE),squash=.13*Math.sin(Math.PI*q);
+  return {y:baseline,sx:1+squash*.65,sy:1-squash,age:0};
+ }
+ const p=clamp(age/JUMP),apex=.69;
+ // Launch from entirely behind the field, rise in one arc and accelerate
+ // back down onto the border. No paws or body ever cross the input surface.
+ const offset=p<apex?mix(1.09,-.19,1-(1-p/apex)**2):mix(-.19,0,((p-apex)/(1-apex))**2);
+ const stretch=.075*Math.sin(Math.PI*p);
+ return {y:baseline+size*offset,sx:1-stretch*.6,sy:1+stretch,age:0};
 }
 const eyeData=[
 {x:273,y:552,ex:523,ey:498,cover:'M266 545 L524 489 Q534 490 533 506 Q544 567 513 611 Q478 656 405 660 Q308 667 280 601 Q269 577 266 545Z',white:'M284 558 L511 509 Q527 570 484 609 Q448 646 383 646 Q306 645 284 558Z',pupil:455,lower:[294,628,339,658,395,655,473,653,540,603]},
@@ -97,49 +102,16 @@ function seatBody(ctx,img,wiggle){
  ctx.save();ctx.translate(835,1120);ctx.rotate(-wiggle*.0008);ctx.translate(-835,-1120);clipDraw(ctx,img,SEAT_TAIL);ctx.restore();
  clipDraw(ctx,img,SEAT_BODY);
 }
-function paint(ctx,fill=BODY,line=15){ctx.fillStyle=fill;ctx.strokeStyle=EDGE;ctx.lineWidth=line;ctx.lineCap=ctx.lineJoin='round';ctx.fill();ctx.stroke()}
-function limb(ctx,x,y,kx,ky,fx,fy,width){
- ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo(kx,ky,fx,fy);
- ctx.lineCap=ctx.lineJoin='round';ctx.strokeStyle=EDGE;ctx.lineWidth=width;ctx.stroke();
- ctx.strokeStyle=BODY;ctx.lineWidth=width-20;ctx.stroke();
- ctx.beginPath();ctx.ellipse(fx,fy,77,57,0,0,Math.PI*2);paint(ctx,BODY,13);
-}
-function climbBody(ctx,img,p){
- const q=p.settle,a=p.phase,up=(Math.sin(a)+1)/2,dn=1-up;
- const tailWiggle=22*Math.sin(a*.5);
- ctx.save();ctx.translate(835,1120);ctx.rotate(-tailWiggle*.001);ctx.translate(-835,-1120);clipDraw(ctx,img,SEAT_TAIL);ctx.restore();
- // Hind paws push off, while one forepaw reaches and the other holds.
- for(const [x,k] of [[350,up],[760,dn]]){
-  limb(ctx,x,1065,x+(x<500?-70:70),1190,x+(x<500?-35:35),mix(1190-130*k,1227,q),160);
- }
- for(const [x,k,side] of [[405,up,-1],[725,dn,1]]){
-  const reachY=mix(255+k*320,1227,q),reachX=mix(side<0?76:1095,x+side*60,q);
-  limb(ctx,x,935,x+side*285,mix(748,1120,q),reachX,reachY,166);
- }
- ctx.beginPath();ctx.moveTo(395,805);ctx.bezierCurveTo(340,870,355,950,300,1015);ctx.bezierCurveTo(230,1100,260,1220,355,1246);ctx.bezierCurveTo(500,1265,710,1265,810,1246);ctx.bezierCurveTo(910,1190,898,1050,795,974);ctx.bezierCurveTo(775,910,765,850,736,805);ctx.closePath();paint(ctx);
-}
-const buffers=new WeakMap();
-function blendBody(ctx,img,p,wiggle,canvasFactory,scale){
- const skin=smooth((p.settle-.50)/.50);
- if(skin===0){climbBody(ctx,img,p);return}
- if(skin===1){seatBody(ctx,img,wiggle);return}
- if(!canvasFactory){if(skin<.5)climbBody(ctx,img,p);else seatBody(ctx,img,wiggle);return}
- let pair=buffers.get(img);if(!pair){pair=[canvasFactory(),canvasFactory()];buffers.set(img,pair)}
- const w=Math.ceil(W*scale*3),h=Math.ceil(H*scale*3);
- pair.forEach((c,i)=>{if(c.width!==w||c.height!==h){c.width=w;c.height=h}const x=c.getContext('2d');x.setTransform(w/W,0,0,h/H,0,0);x.clearRect(0,0,W,H);x.globalCompositeOperation='source-over';x.globalAlpha=1;if(i===0)climbBody(x,img,p);else seatBody(x,img,wiggle)});
- ctx.save();ctx.globalAlpha=1-skin;ctx.drawImage(pair[0],0,0,W,H);ctx.globalCompositeOperation='lighter';ctx.globalAlpha=skin;ctx.drawImage(pair[1],0,0,W,H);ctx.restore();
-}
-function draw(ctx,img,{width,height,size,age,state='idle',stateAge=0,reduced=false,canvasFactory}){
+function draw(ctx,img,{width,height,size,age,state='idle',stateAge=0,reduced=false}){
  ctx.clearRect(0,0,width,height);
- const scale=size/H,baseline=size;
- const p=climbPose(age,baseline,height,reduced),r=expression(state,stateAge,reduced);
+ const scale=size/H,baseline=height;
+ const p=jumpPose(age,baseline,size,reduced),r=expression(state,stateAge,reduced);
  const idle=reduced?0:p.age;
  const wiggle=reduced?0:18*Math.sin(idle*1.35)+56*r.tail;
- ctx.save();ctx.translate(width/2-W*scale/2,p.y-size+2.0);ctx.scale(scale,scale);
- if(p.settle===1)seatBody(ctx,img,wiggle);else blendBody(ctx,img,p,wiggle,canvasFactory,scale);
- ctx.save();ctx.translate(0,r.nod*30+Math.sin(p.phase)*18*p.climb);
- head(ctx,img,{idle,phase:p.phase/Math.PI/2,q:1,bob:0},r);
- ctx.restore();
+ ctx.save();ctx.translate(width/2,p.y+2.0);ctx.scale(scale*p.sx,scale*p.sy);ctx.translate(-W/2,-H);
+ seatBody(ctx,img,wiggle);
+ ctx.save();ctx.translate(0,r.nod*30);
+ head(ctx,img,{idle,phase:0,q:1,bob:0},r);ctx.restore();
  if(r.light>.02){ctx.save();ctx.globalAlpha=r.light*.5;ctx.fillStyle=RED;ctx.beginPath();ctx.arc(566,880,43+12*r.light,0,Math.PI*2);ctx.fill();ctx.restore()}
  ctx.restore();
 }
@@ -153,8 +125,8 @@ function mount(){
  let width=0,height=0,size=0;
  const now=()=>performance.now();
  function measure(){
-  const rect=stage.getBoundingClientRect(),formRect=form.getBoundingClientRect();
-  width=rect.width;height=rect.height;size=Math.max(0,height-formRect.height+2);
+  const rect=stage.getBoundingClientRect();
+  width=rect.width;height=rect.height;size=height/STAGE_RATIO;
   // CSS provides the exact baseline; read the custom size to avoid form-border drift.
   const value=parseFloat(getComputedStyle(stage).getPropertyValue('--shunt-size'));
   if(Number.isFinite(value)&&value>0)size=value;
@@ -171,7 +143,7 @@ function mount(){
   raf=0;if(!active||!ready||document.hidden||failed)return;
   if(durations[state]&&(ts-stateSince)/1000>durations[state])setState(online?'idle':'offline');
   if(width>0&&height>0&&size>0){
-   try{draw(ctx,image,{width,height,size,age:(ts-entered)/1000,state,stateAge:(ts-stateSince)/1000,reduced:rm.matches,canvasFactory:()=>document.createElement('canvas')})}
+   try{draw(ctx,image,{width,height,size,age:(ts-entered)/1000,state,stateAge:(ts-stateSince)/1000,reduced:rm.matches})}
    catch(e){failed=true;stage.hidden=true;form.classList.remove('has-shunt');return}
   }
   if(!rm.matches||durations[state])schedule();
@@ -192,6 +164,6 @@ function mount(){
  document.addEventListener('visibilitychange',()=>{if(document.hidden){pausedAt=now();if(raf)cancelAnimationFrame(raf);raf=0}else{if(pausedAt!==null){const delta=now()-pausedAt;entered+=delta;pausedAt=null}resize()}});
  return {sync,setState,frame:f=>{const next=frameState(f);if(next)setState(next)}};
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={isShunt,frameState,expression,climbPose,draw,CLIMB,SETTLE,STATES};
+if(typeof module!=='undefined'&&module.exports)module.exports={isShunt,frameState,expression,jumpPose,draw,JUMP,SETTLE,STAGE_RATIO,STATES};
 if(typeof document!=='undefined'){try{globalThis.EidrumShunt=mount()}catch(_){/* mascot is optional; never block the chat */}}
 })();
