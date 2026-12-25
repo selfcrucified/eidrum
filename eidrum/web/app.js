@@ -229,6 +229,16 @@ function projectMoveControl(item,endpoint,status,refresh,warning){
   group.append(select,btn);return group;
 }
 $("thinking-mode").onchange=()=>{$("thinking-depth").disabled=busy||$("thinking-mode").value==="off";};
+function shuntState(state){ try{globalThis.EidrumShunt?.setState(state);}catch(_){} }
+function shuntFrame(frame){ try{globalThis.EidrumShunt?.frame(frame);}catch(_){} }
+function syncShunt(){
+  try{const mascot=globalThis.EidrumShunt;if(!mascot)return;const profile=current||selectedNewCharacter();
+    const name=String(profile?.persona_name??profile?.name??"").trim().toLowerCase();
+    const id=profile?.persona_profile_id??profile?.id;
+    const active=!!profile&&(name==="шунт"||name==="shunt"||(!name&&defaultPersonaId!=null&&String(id)===String(defaultPersonaId)));
+    mascot.sync({active,online:online&&models.length>0,busy});
+  }catch(_){}
+}
 function controls(){
   $("project-filter").disabled=busy;
   $("new").disabled=busy||projects.some(p=>p.id===selectedProject()&&p.archived_at!=null);
@@ -254,6 +264,7 @@ function controls(){
   $("send").title=busy?"Остановить вывод ответа":"Отправить сообщение";
   $("refresh").disabled=busy;
   renderChats();
+  syncShunt();
 }
 function renderChats(){
   $("chats").replaceChildren();
@@ -652,28 +663,30 @@ async function send(){
   let modelPolicy=modelRouting.enabled?"auto":"fixed";
   if(pendingFiles.some(file=>file.type.startsWith("image/"))&&!isVisionModel(model)){
     if(["manual","agent"].includes($("route-mode").value)){
-      notice("В ручном режиме и режиме агента выбери vision-модель явно.");return;
+      notice("В ручном режиме и режиме агента выбери vision-модель явно.");shuntState("error");return;
     }
-    if(!models.some(isVisionModel)){notice("Установи локальную vision-модель, например qwen2.5vl:3b.");return;}
+    if(!models.some(isVisionModel)){notice("Установи локальную vision-модель, например qwen2.5vl:3b.");shuntState("error");return;}
     // Route the actual image temporarily. Never overwrite the chat's text model.
     modelPolicy="auto";
   }
-  busy=true; controls();
+  busy=true; controls(); shuntState("thinking");
   if(!current){
     try{
       current=await api("/api/chats","POST",{model,project_id:selectedProject(),...(newProfile?{persona_profile_id:newProfile.id}:{})});
       populateModels();await syncChats(); renderMessages([]);
-    } catch(e){busy=false; controls(); notice(e.message); return;}
+    } catch(e){busy=false; controls(); notice(e.message);shuntState("error"); return;}
   }
   aborter=new AbortController(); controls(); notice();
   const uploaded=[];
+  if(pendingFiles.length)shuntState("working");
   try{
     for(const file of pendingFiles){
       const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]);reader.onerror=()=>reject(new Error("Не удалось прочитать файл"));reader.readAsDataURL(file);});
       const result=await api("/api/chats/"+current.id+"/attachments","POST",{filename:file.name,data:dataUrl});
       uploaded.push(result.id);
     }
-  }catch(e){busy=false;aborter=null;controls();notice(e.message);return;}
+  }catch(e){busy=false;aborter=null;controls();notice(e.message);shuntState(e.name==="AbortError"?"cancelled":"error");return;}
+  shuntState("thinking");
   const attachmentLabel=pendingFiles.length?"\n\nВложения: "+pendingFiles.map(file=>file.name).join(", "):"";
   pendingFiles=[];renderPendingFiles();
   $("empty").hidden=true; message("user",text+attachmentLabel); $("prompt").value="";
@@ -695,6 +708,7 @@ async function send(){
       for(const line of lines){
         if(!line)continue;
         const frame=JSON.parse(line);
+        shuntFrame(frame);
         if(frame.type==="delta"){result.textContent+=frame.text;scrollDown();}
         else if(frame.type==="route"){
           $("metrics").textContent=routeLabel(frame.route)||"Генерация ответа…";
@@ -720,6 +734,7 @@ async function send(){
     }
     if(!finished)throw new Error("Поток оборвался");
   } catch(e){
+    shuntState(e.name==="AbortError"?"cancelled":"error");
     notice(e.name==="AbortError"?"Генерация остановлена клиентом. Движок может завершать текущий запрос.":e.message);
     $("metrics").textContent=hint;
   } finally{

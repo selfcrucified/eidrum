@@ -17,3 +17,14 @@ class WebClientContractTests(unittest.TestCase):
         ids = set(re.findall(r'\bid="([^"]+)"', html))
         refs = set(re.findall(r'''\$\(["']([^"']+)["']\)''', script))
         self.assertFalse(refs - ids, f'Missing DOM ids: {refs - ids}')
+
+    def test_shunt_composer_contract(self):
+        web = Path(__file__).resolve().parents[1] / 'eidrum' / 'web'
+        html = (web / 'index.html').read_text(encoding='utf-8')
+        css = (web / 'style.css').read_text(encoding='utf-8')
+        self.assertIn('src="/shunt.js"', html)
+        self.assertIn('id="shunt-stage"', html)
+        self.assertIn('left:50%', css)
+        self.assertIn('translateX(-50%)', css)
+        self.assertIn('pointer-events:none', css)
+        self.assertTrue((web / 'shunt-sit.webp').read_bytes().startswith(b'RIFF'))

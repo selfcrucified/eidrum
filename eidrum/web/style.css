@@ -307,3 +307,12 @@ dialog textarea { width:100%; resize:vertical; max-height:50vh; background:var(-
 .grounding-source button {font-size:11px;}
 .source-highlight {outline:1px solid var(--red);outline-offset:5px;border-radius:6px;}
 .model-routing-select { width:100%; min-width:0; max-width:none; margin:6px 0 12px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); padding:10px; font:inherit; font-size:12px; }
+
+/* Shunt sits on the composer border, relative to the composer — never the viewport. */
+.composer { position:relative; --shunt-size:78px; }
+.composer.has-shunt { margin-top:calc(var(--shunt-size) + 7px); }
+.shunt-stage { position:absolute; left:50%; top:calc(-1 * var(--shunt-size)); transform:translateX(-50%); width:calc(var(--shunt-size) * 1.18); height:calc(100% + var(--shunt-size)); pointer-events:none; z-index:2; overflow:hidden; }
+.shunt-stage[hidden] { display:none !important; }
+.shunt-stage canvas { display:block; width:100%; height:100%; pointer-events:none; }
+@media(max-width:680px) { .composer { --shunt-size:64px; } }
+@media(max-height:500px) { .composer { --shunt-size:48px; } }

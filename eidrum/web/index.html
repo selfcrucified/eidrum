@@ -7,6 +7,7 @@
   <meta name="theme-color" content="#101216">
   <title>EIDRUM · Local Intelligence</title>
   <link rel="stylesheet" href="/style.css">
+  <script defer src="/shunt.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -49,6 +50,7 @@
       <div class="composer-area">
         <div id="notice" class="notice" role="status"></div>
         <form id="composer" class="composer">
+          <div id="shunt-stage" class="shunt-stage" hidden aria-hidden="true"><canvas id="shunt-canvas"></canvas></div>
           <textarea id="prompt" rows="2" placeholder="Напиши сообщение..." aria-label="Сообщение" disabled></textarea>
           <div id="pending-attachments" class="pending-attachments"></div>
           <input id="file-input" type="file" multiple hidden accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.csv,.json,.log,.py,.js,.css,.html,.xml,.yaml,.yml,.pdf,.docx">

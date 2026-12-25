@@ -2,6 +2,7 @@
 // This executes the actual client script, including its async bootstrap, in
 // Node and guards against losing the startup and composer handler tail again.
 const assert = require('node:assert/strict');
+require('./shunt_runtime_smoke.js');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -34,7 +35,7 @@ const el=id=>elements.get(id);
 el('route-mode').value='auto';el('review-mode').value='off';el('thinking-mode').value='auto';el('thinking-depth').value='quick';el('grounding-mode').checked=true;
 const profile={id:1,is_default:true,name:'Шунт',persona:'Характер',model:'',memory_mode:'shared'};
 const chat={id:'a'.repeat(32),model:'mock:8b',title:'Тест',persona_name:'Шунт',persona_profile_id:1,project_id:null,memory_mode:'shared',messages:[]};
-let created=false,sendPayload=null;
+let created=false,sendPayload=null,sendFailure=false;
 let preferences={enabled:false,roles:{fast:'',code:'',deep:'',vision:''}};
 const ground={status:'warning',sources:[{id:'E1',kind:'tool',label:'get_system_status',preview:'RAM 37%'}],claim_audit:{checked:2,matched:1,issues:[{kind:'metric',value:'RAM 95%',sources:['E1']}],weak_only_sources:[],skipped_truncated:0,limited:false}};
 const route={kind:'chat',reason:'ordinary_chat',model_selection:{base_model:'mock:8b',selected_model:'coder:7b',role:'code',reason:'configured_specialist',switched:true},thinking:{mode:'auto',enabled:true,reason:'complex_turn',depth:'quick',budget:512,status:'completed',observed:true}};
@@ -58,13 +59,15 @@ async function fetch(url,options={}){
   if(url==='/api/chats/'+chat.id)return response(chat);
   if(url==='/api/chats/'+chat.id+'/send'){
     sendPayload=payload;
+    if(sendFailure)return new Response(JSON.stringify({error:"Тестовая ошибка"}),{status:500});
     chat.messages=[{id:1,role:'user',content:payload.message},{id:2,role:'assistant',content:'Ответ',routing_result:route,grounding_result:ground}];
     return new Response([{type:'route',route},{type:'thinking',phase:'thinking'},{type:'delta',text:'Ответ'},{type:'done',tokens_per_second:1,route,grounding:ground}].map(x=>JSON.stringify(x)+'\n').join(''));
   }
   throw Error('Unexpected request: '+method+' '+url);
 }
 const document={getElementById:el,createElement:tag=>new Element(tag),createTextNode:text=>({textContent:text})};
-const context=vm.createContext({document,Option,fetch,AbortController,TextDecoder,console,setTimeout,clearTimeout,setInterval,clearInterval});
+const mascotEvents=[];const EidrumShunt={sync:s=>mascotEvents.push(["sync",{...s}]),setState:s=>mascotEvents.push(["state",s]),frame:f=>mascotEvents.push(["frame",f.type])};
+const context=vm.createContext({document,Option,fetch,AbortController,TextDecoder,console,setTimeout,clearTimeout,setInterval,clearInterval,EidrumShunt});
 const wait=()=>new Promise(resolve=>setImmediate(resolve));
 (async()=>{
   // The actual script executes its bootstrap IIFE as soon as it is evaluated.
@@ -111,5 +114,16 @@ const wait=()=>new Promise(resolve=>setImmediate(resolve));
   assert.match(el('messages').textContent,/Не совпадает с текущим показанием: RAM 95% \[E1\]/);
   assert.equal(el('models').value,'mock:8b');
   assert.equal(el('notice').textContent,'');
-  console.log('Web runtime smoke passed: bootstrap, configuration, composer, selected-model trace');
+  assert.ok(mascotEvents.some(([kind,s])=>kind==="sync"&&s.active===true));
+  assert.ok(mascotEvents.some(([kind,s])=>kind==="state"&&s==="thinking"));
+  assert.deepEqual(mascotEvents.filter(([kind])=>kind==="frame").map(([,s])=>s),["route","thinking","delta","done"]);
+  await vm.runInContext('current={...current,persona_profile_id:2,persona_name:"Другой"};controls()',context);
+  assert.equal(mascotEvents.filter(([kind])=>kind==="sync").at(-1)[1].active,false);
+  await vm.runInContext('current={...current,persona_profile_id:1,persona_name:"Шунт"};controls()',context);
+  assert.equal(mascotEvents.filter(([kind])=>kind==="sync").at(-1)[1].active,true);
+  sendFailure=true;el('prompt').value='Проверка ошибки';
+  assert.equal(await vm.runInContext('send()',context),false);
+  assert.ok(mascotEvents.some(([kind,s])=>kind==="state"&&s==="error"));
+  assert.equal(el('notice').textContent,'Тестовая ошибка');
+  console.log('Web runtime smoke passed: bootstrap, configuration, composer, selected-model trace and Shunt NPC lifecycle');
 })().catch(error=>{console.error(error);process.exit(1);});
