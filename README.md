@@ -147,6 +147,8 @@ guarantee relevance, truth or humour.
 
 ## Local symbolic reasoning
 
+In Auto, follow-up changes such as “а от 300?”, “а если 20%?” and “перепроверь ответ” can replay a recent supported arithmetic task exactly, without model inference. This is a bounded same-chat grammar, not unrestricted multi-turn reasoning. Ambiguous changes ask instead of guessing.
+
 Automatic routing can answer a small, well-defined class of self-contained
 questions without inference: exact percentages/changes/ratios, batch yield
 and rework counts, one-variable linear equations, class inclusion/exclusion,

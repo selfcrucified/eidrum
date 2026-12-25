@@ -431,6 +431,25 @@ class Tests(unittest.TestCase):
             self.assertEqual(saved["routing_result"],frames[-1]["route"])
             self.assertEqual(saved["grounding_result"],frames[-1]["grounding"])
 
+    def test_contextual_replay_without_gpu(self):
+        chat=self.create()
+        root=self.server.store.append(chat,"user","15% от 240? Ответь только числом.")
+        self.server.store.append(chat,"assistant","999.")
+        self.server.gpu_lock.acquire()
+        try:
+            for prompt, expected in (("а если 20%?","48"),("а от 360?","72"),("Перепроверь ответ","72")):
+                raw=self.call("/api/chats/"+chat+"/send","POST",
+                              {"model":"mock:8b","message":prompt,"review":"off"},raw=True)
+                frames=[json.loads(line) for line in raw.splitlines()]
+                self.assertEqual("".join(f["text"] for f in frames if f["type"]=="delta"),expected)
+                trace=frames[-1]["route"]["contextual_reasoning"]
+                self.assertEqual(trace["source_message_ids"][0],root)
+                self.assertEqual(frames[-1]["route"]["kind"],"reasoning")
+                self.assertEqual([m for m in self.call("/api/chats/"+chat)["messages"] if m["role"]=="user"][-1]["content"],prompt)
+            self.assertIsNone(self.provider.last_messages)
+        finally:
+            self.server.gpu_lock.release()
+
     def test_symbolic_override_and_unsupported_fallback(self):
         for prompt, route in (("15% от 240?", "manual"),
                               ("Python 3: print(open('x')). Какое число напечатает программа?", "auto"),

@@ -42,6 +42,7 @@ from .episodes import EPISODE_CHARS, episode_intent, episode_terms, recall_episo
 from .continuation import (TASK_CHARS, task_checkpoints, task_reference, resume_snapshot, RESUME_CHARS, RESUME_HEADING, exact_checkpoint_code)
 from .review import migrate_review_schema, reviewed_stream
 from .routing import AUTO_TOOL_NAMES, choose_route, context_limits, migrate_routing_schema
+from .contextual_reasoning import derive_contextual, parse_edit, MAX_CHAIN
 from .model_routing import Choice, choose_model, get_settings as model_routing_settings, save_settings as save_model_routing
 from .model_calibration import MAX_REPORT_CHARS, installed_digests, recommend as recommend_calibrated_models
 from .thinking import DEPTH_MODES, ThinkingChoice, choose_thinking, thinking_stream
@@ -1564,8 +1565,14 @@ class Handler(BaseHTTPRequestHandler):
             # Focused conversational turns must not be swamped by unrelated
             # old replies. Explicit memory/project/agent/manual modes retain
             # the previous retrieval behavior.
-            initial_recent = (self.server.store.recent_messages(chat_id, RECENT_MESSAGES)
-                              if route.kind == "chat" and route_mode == "auto" else None)
+            amendment = (parse_edit(prompt) if route_mode == "auto" and route.kind in {"chat", "review"}
+                         and not files and chat.get("project_id") is None and grounding_mode != "on" else None)
+            initial_recent = (self.server.store.recent_messages(chat_id, max(RECENT_MESSAGES, 2*MAX_CHAIN+2) if amendment else RECENT_MESSAGES)
+                              if route_mode == "auto" and (route.kind == "chat" or amendment) else None)
+            contextual = derive_contextual(prompt, initial_recent or []) if amendment else None
+            if contextual:
+                route = replace(route, kind="reasoning", reason="contextual_" + contextual.operation,
+                                review=False, memory="skip", tool="solve_symbolic", arguments=contextual.result())
             dialogue_focus = (choose_focus(prompt, initial_recent or [], route=route, route_mode=route_mode,
                                             project_id=chat.get("project_id"), attachments=bool(files))
                               if not wants_grounding(grounding_mode, prompt, route) else "")
@@ -1580,6 +1587,8 @@ class Handler(BaseHTTPRequestHandler):
                     # original user message is appended by begin_stream().
                     current["content"] = "Да, давай."
             routing_result = route.metadata()
+            if contextual:
+                routing_result["contextual_reasoning"] = contextual.metadata()
             if dialogue_focus:
                 routing_result["dialogue_focus"] = dialogue_focus
             # The selected model is turn-scoped. The chat continues to store the
@@ -1614,7 +1623,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.knowledge.notify()
                 except ValueError as exc:
                     raise RequestError(400, str(exc))
-            elif prompt and memory_enabled:
+            elif prompt and memory_enabled and not contextual:
                 keyed = keyed_memory_candidate(prompt)
                 if not keyed and not SENSITIVE_MEMORY.search(prompt):
                     keyed = correction_candidate(self.server.store,chat,prompt)
@@ -1689,7 +1698,7 @@ class Handler(BaseHTTPRequestHandler):
                     reason = "Результат локального вычислителя"
                 elif route.kind == "reasoning":
                     # The result was computed by the closed symbolic parser
-                    # from the current user text, never from model/tool input.
+                    # from current or recent user text, never from model/tool input.
                     result = route.arguments
                     routing_result.update(tool="solve_symbolic", tool_status="ok")
                     emit({"type": "tool", "name": "solve_symbolic",

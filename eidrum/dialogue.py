@@ -164,10 +164,21 @@ def disputed_context(recent):
     if latest_assistant is None:
         return ""
     row = recent[latest_assistant]
-    users = [r["content"] for r in recent[latest_assistant+1:] if r["role"] == "user"][:3]
+    users = [r["content"] for r in recent[latest_assistant+1:] if r["role"] == "user"][:8]
     lines = ["\n\nКОНТЕКСТ ИСПРАВЛЕНИЯ — спорный ответ не является фактом или образцом стиля."]
-    if users and FACT.fullmatch(users[0].strip()) and not CONTEXTUAL.search(users[0]):
-        users = users[:1]
+    anchor = next((i for i, user in enumerate(users)
+                   if not (CORRECTION.search(user) or REACTION.fullmatch(user.strip())
+                           or ACK_SHORT.fullmatch(user.strip()))), None)
+    if anchor is not None:
+        original = users[anchor]
+        if FACT.fullmatch(original.strip()) and not CONTEXTUAL.search(original):
+            users = [original]
+        elif anchor:
+            users = users[:min(anchor, 2)] + [original]
+        else:
+            users = users[:3]
+    else:
+        users = users[:3]
     for original in reversed(users):
         lines.append("Предыдущий вопрос пользователя: " + original[:480])
     lines.append("Оспоренный ответ ИИ: " + strip_model_echo(row["content"])[:800])

@@ -192,6 +192,8 @@ thinking quality/latency on the target PC is still unmeasured.
 
 ## Closed symbolic reasoning
 
+Auto can replay up to eight consecutive recognized user amendments/rechecks in the same ordinary chat. The latest full supported numerical task anchors the replay; model answers are never operands. Explicit replacements and typed changes use exact rational arithmetic; ambiguous matches ask for clarification. An unrelated user turn, attachments, project, manual or explicit grounding mode prevents contextual replay. The persisted routing trace includes original user-message IDs, amended task and changed slots; no durable memory suggestion is made for locally solved amendments. Unsupported wording stays on the ordinary path. Correction focus searches past consecutive objections for the original question and quotes only the latest disputed answer as unverified.
+
 `eidrum/reasoning.py` is a bounded CPU solver invoked only by automatic
 routing on the complete current user text (not on retrieved or generated
 content). It recognizes narrow Russian task grammars and formal labels:

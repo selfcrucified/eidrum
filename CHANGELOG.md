@@ -2,6 +2,8 @@
 
 ## 0.5.0-dev
 
+- Added bounded multi-turn exact arithmetic premise replay (user turns only), ambiguous parameter clarification and exact rechecks in Auto. Retained the original question through repeated correction turns; no model weights, role assignments or saved chat edits. Controlled Dude regression: Qwen 4/8 → 8/8, Dolphin 5/8 → 8/8; seven CPU-only cases per model.
+
 - Added context-aware short confirmations, CPU-only ambiguous-choice clarification, nearby follow-ups, brief reaction handling and fresh joke continuation. Kept raw chat history and explicit retrieval modes intact; removed leading fabricated source metadata from ungrounded focused streams with a bounded incremental filter. Added a synthetic paired HTTP conversational benchmark.
 
 - Prioritized task accuracy over character style, isolated short standalone fact/joke requests and explicit corrections from unrelated archive material, and treated the previous disputed answer as unverified context rather than a model-role example. Removed echoed source prefixes only from inference context (history stays intact). Focused factual turns use deterministic sampling; the composer defaults to adaptive thinking with bounded factual/correction handling. Added targeted regressions and a synthetic Russian fact/correction benchmark.
