@@ -9,6 +9,7 @@ import struct
 import threading
 import time
 
+from .background import IdlePolicy, BackgroundDeferred, memory_pressure
 from .documents import DOCUMENT_JOIN, DOCUMENT_FIELDS, DOCUMENT_LIMIT, document_access, diversify
 
 CHUNK_SIZE = 520
@@ -106,12 +107,7 @@ def pack_vector(values):
 
 
 def ram_pressure():
-    try:
-        import psutil
-        memory = psutil.virtual_memory()
-        return memory.percent >= 92 or memory.available < 1536 * 1024 * 1024
-    except (ImportError, OSError):
-        return False
+    return memory_pressure()
 
 
 def hybrid_records(lexical, semantic, limit):
@@ -135,10 +131,11 @@ def hybrid_records(lexical, semantic, limit):
 
 
 class SemanticMemory:
-    def __init__(self, store, provider, inference_lock, *, autostart=True):
+    def __init__(self, store, provider, inference_lock, *, autostart=True, policy=None):
         self.store = store
         self.provider = provider
         self.inference_lock = inference_lock
+        self.policy = policy or IdlePolicy(set())
         self.stop_event = threading.Event()
         self.wake_event = threading.Event()
         self.worker = None
@@ -238,33 +235,34 @@ class SemanticMemory:
                 db.execute("UPDATE semantic_settings SET model_key=? WHERE id=1", (key,))
         return key
 
-    def _pending(self):
+    def _pending(self, batch_size=BATCH_SIZE):
         with self.store.connect() as db:
             # Prefer saved facts, then newest not-yet-indexed messages. A long
             # message is chunked progressively (not silently truncated).
             facts = db.execute("""SELECT 'fact' AS kind,m.id,m.content,m.category,m.fact_key,coalesce(s.next_offset,0) AS offset
                 FROM memories m LEFT JOIN semantic_sources s ON s.kind='fact' AND s.source_id=m.id
                 WHERE m.retired_at IS NULL AND length(trim(m.content))>0 AND coalesce(s.complete,0)=0
-                ORDER BY m.id DESC LIMIT ?""", (BATCH_SIZE,)).fetchall()
+                ORDER BY m.id DESC LIMIT ?""", (batch_size,)).fetchall()
             messages = db.execute("""SELECT 'message' AS kind,m.id,m.content,coalesce(s.next_offset,0) AS offset
                 FROM messages m LEFT JOIN semantic_sources s ON s.kind='message' AND s.source_id=m.id
                 WHERE m.recall_scope>=0 AND length(trim(m.content))>0 AND coalesce(s.complete,0)=0
-                ORDER BY m.id DESC LIMIT ?""", (BATCH_SIZE-len(facts),)).fetchall()
+                ORDER BY m.id DESC LIMIT ?""", (batch_size-len(facts),)).fetchall()
             docs = db.execute("""SELECT 'document' AS kind,p.id,p.content,0 AS offset FROM """
                 + DOCUMENT_JOIN + """ LEFT JOIN document_vectors v ON v.passage_id=p.id
                 WHERE a.recall_enabled=1 AND m.recall_scope>=0 AND v.passage_id IS NULL
-                ORDER BY a.id DESC,p.offset LIMIT ?""",(BATCH_SIZE-len(facts)-len(messages),)).fetchall()
+                ORDER BY a.id DESC,p.offset LIMIT ?""",(batch_size-len(facts)-len(messages),)).fetchall()
         return [dict(row) for row in [*facts, *messages,*docs]]
 
-    def index_batch(self):
+    def index_batch(self, *, background=False):
         """One resumable bounded batch. Caller owns the inference lock."""
+        if background: self.policy.check()
         model = self.settings()["model"]
         if not model:
             return 0
         key = self._prepare_key(model)
         if not key:
             return 0
-        items = self._pending()
+        items = self._pending(3 if background else BATCH_SIZE)
         if not items:
             self.error = ""
             return 0
@@ -278,6 +276,7 @@ class SemanticMemory:
             if chunk.strip():
                 texts.append(embedding_input(model, prefix + chunk, "document"))
                 valid.append(item)
+        if background: self.policy.check()
         vectors = self.provider.embed(model, texts) if texts else []
         if self.stop_event.is_set() or self._identity(model) != key:
             return 0
@@ -337,13 +336,19 @@ class SemanticMemory:
             elif ram_pressure():
                 self.error = "Индексация приостановлена: мало свободной RAM."
                 wait = 5
+            elif not self.policy.ready():
+                wait = 2
             elif not self.inference_lock.acquire(blocking=False):
                 wait = 1
             else:
                 try:
+                    self.policy.check()
+                    if self.stop_event.is_set(): break
                     self.indexing = True
-                    count = self.index_batch()
+                    count = self.index_batch(background=True)
                     wait = .5 if count else 5
+                except BackgroundDeferred:
+                    wait = 2
                 except Exception:
                     self.error = "Семантическая модель недоступна; работает текстовый поиск."
                     self.cooldown = time.monotonic() + 20

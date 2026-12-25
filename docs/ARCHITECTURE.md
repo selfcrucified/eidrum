@@ -468,7 +468,7 @@ embedding-only model families and names are excluded from the chat-model list.
 No automatic model download or cloud endpoint is used.
 
 A background worker takes the existing inference lock only when free and
-indexes up to six overlapping 520-character episode/fact chunks or 840-character document passages per batch. It persists each
+indexes up to three overlapping 520-character episode/fact chunks or 840-character document passages per batch. It persists each
 source's next offset and completion state in SQLite, so long original messages
 remain intact and indexing resumes after restart. New saved facts and recent
 unindexed messages are prioritized. Low available RAM pauses semantic work.
@@ -477,9 +477,20 @@ compact values can be found by the meaning of their labels. The prefix uses
 part of the existing 520-character chunk allowance; offsets always refer
 to the unmodified fact value. Metadata edits invalidate vectors and in-flight
 indexing verifies the original metadata again before committing.
-An in-flight batch may delay a newly arriving chat; real Ollama scheduling
-and hardware performance must still be measured. Errors trigger a cooldown
-and leave lexical retrieval functioning.
+Фоновые граф, куратор и индексация используют общую политику простоя:
+пять секунд после диалога, отсутствие активного чата/агента и пауза при
+занятости RAM от 85% или доступной памяти менее 2 ГиБ. Проверка RAM
+кешируется на 0,5 с; активность диалога проверяется при каждом чанке.
+Граф/куратор обрывают поток при следующем чанке, не сохраняют неполный
+результат и не двигают курсор. Если Ollama уже держит другую разговорную
+модель или состояние резидентности неизвестно, обработка откладывается.
+Фоновые генерации ограничены 1024/2048 токенами и удержанием модели 60 с;
+пользовательский keep-alive не меняется. Эмбеддинги по-прежнему идут на CPU,
+с удержанием 30 с. Ожидание первого чанка модели и уже начатый синхронный
+пакет эмбеддингов нельзя мгновенно прервать; следующие пакеты уступают
+диалогу. Ошибки оставляют лексический поиск доступным.
+Синтетический замер блокировки: python -m benchmark.background_latency.
+Он не измеряет фактическую скорость Ollama или расход VRAM.
 
 Vectors are normalized float32 blobs keyed to the selected model digest and
 index-format version. Searches filter message, saved-fact and document scopes before

@@ -52,6 +52,7 @@ from .grounding import (EvidenceLedger, CitationFilter, INSTRUCTION as GROUNDING
                         wants_grounding, migrate_grounding_schema)
 from .conflicts import migrate_conflict_schema, revision_watch, correction_candidate, conflict_lines, CONFLICT_CHARS
 from .knowledge import KnowledgeGraph, migrate_knowledge_schema
+from .background import IdlePolicy
 from .timeline import migrate_timeline_schema, split_remember, temporal_query, timeline_lines, HISTORY_CHARS, date_label
 from .recall import (RECENT_CHARS, RECENT_MESSAGES, FACT_CHARS, RECALL_CHARS, RECALL_LIMIT,
                      keywords, excerpt, select_facts, recall_lines, resume_intent)
@@ -342,7 +343,7 @@ class RequestError(Exception):
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, path, provider=None, port=0):
+    def __init__(self, path, provider=None, port=0, *, background_workers=None):
         self.store = Store(path)
         with self.store.connect() as db:
             migrate_knowledge_schema(db)
@@ -359,11 +360,17 @@ class Server(ThreadingHTTPServer):
             self.store.path.parent / "agent_workspace", self.gpu_lock
         )
         super().__init__(("127.0.0.1", port), Handler)
-        self.semantic = SemanticMemory(self.store, self.provider, self.gpu_lock)
+        if background_workers is None:
+            background_workers = isinstance(self.provider, OllamaProvider)
+        self.background_policy = IdlePolicy(self.active, lambda: bool(
+            self.agent_runner.thread and self.agent_runner.thread.is_alive()))
+        self.semantic = SemanticMemory(self.store, self.provider, self.gpu_lock,
+                                       autostart=background_workers, policy=self.background_policy)
         self.summaries = SummaryWorker(self.store,self.summary_lock,self.active)
-        self.knowledge = KnowledgeGraph(self.store,self.provider,self.gpu_lock,self.active)
+        self.knowledge = KnowledgeGraph(self.store,self.provider,self.gpu_lock,self.active,
+                                        autostart=background_workers, policy=self.background_policy)
         self.curator = MemoryCurator(self.store,self.provider,self.gpu_lock,self.active,
-                                     autostart=isinstance(self.provider,OllamaProvider))
+                                     autostart=background_workers, policy=self.background_policy)
 
     def server_close(self):
         if hasattr(self,"curator"):
@@ -385,10 +392,12 @@ class Server(ThreadingHTTPServer):
             if chat_id in self.active:
                 raise RequestError(409, "Этот чат уже генерирует ответ")
             self.active.add(chat_id)
+            self.background_policy.note_foreground()
 
     def release(self, chat_id):
         with self.guard:
             self.active.discard(chat_id)
+            self.background_policy.note_foreground()
 
     def ensure_idle(self, chat_id):
         if chat_id in self.active:

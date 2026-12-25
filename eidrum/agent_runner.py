@@ -9,6 +9,7 @@ from uuid import uuid4
 from .agent_tools import AGENT_TOOL_DEFINITIONS, execute_agent_tool
 from .agents import resolve_agent_role, agent_system_prompt, AGENTS
 from .storage import bounded_event_data
+from .background import read_memory, MIB
 
 RUNNER_TOOL_DEFINITIONS = [
     item for item in AGENT_TOOL_DEFINITIONS
@@ -27,12 +28,13 @@ def tool_evidence_text(item, limit=1400):
 class AgentTaskRunner:
     """Runs one user-started task at a time; checkpoints every completed step."""
 
-    def __init__(self, store, provider, project_root, workspace_root, gpu_lock):
+    def __init__(self, store, provider, project_root, workspace_root, gpu_lock, *, memory_probe=read_memory):
         self.store = store
         self.provider = provider
         self.project_root = Path(project_root)
         self.workspace_root = Path(workspace_root)
         self.gpu_lock = gpu_lock
+        self.memory_probe = memory_probe
         self.guard = threading.Lock()
         self.thread = None
         self.pause_event = threading.Event()
@@ -108,13 +110,12 @@ class AgentTaskRunner:
     def _should_pause(self):
         if self.pause_event.is_set():
             return "Пауза запрошена пользователем."
-        try:
-            import psutil
-            memory = psutil.virtual_memory()
+        memory = self.memory_probe()
+        if memory is not None:
             if memory.percent >= 92:
                 return f"Пауза по защите ресурсов: занято {memory.percent:.0f}% RAM."
-        except Exception:
-            pass
+            if memory.available < 1536 * MIB:
+                return "Пауза по защите ресурсов: свободно менее 1,5 ГиБ RAM."
         return None
 
     def _run_step(self, task, index, model, correction=None, role="coordinator", profile_instructions=None, handoff_context="", run_id=None, attempt=1, evidence=None, prior_evidence=""):

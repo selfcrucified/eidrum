@@ -104,7 +104,11 @@ class Tests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.path = Path(self.temp.name) / "test.sqlite"
         self.provider = FakeProvider()
-        self.server = Server(self.path, self.provider)
+        self.server = Server(self.path, self.provider, background_workers=False)
+        # Synthetic agent tests should not depend on host pressure. The real
+        # pause policy is exercised separately with high/low injected samples.
+        from types import SimpleNamespace
+        self.server.agent_runner.memory_probe = lambda: SimpleNamespace(percent=30, available=8*1024**3)
         self.thread = threading.Thread(target=self.server.serve_forever)
         self.thread.start()
         self.token = self.call("/api/bootstrap", authorized=False)["token"]

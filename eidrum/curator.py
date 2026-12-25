@@ -1,5 +1,6 @@
 """Evidence-grounded, model-assisted memory curation."""
 import json
+from .background import BackgroundDeferred, IdlePolicy
 import re
 import time
 
@@ -165,7 +166,7 @@ def _deterministic_candidates(sources):
     return validate_candidates(raw,sources)
 
 
-def curate(provider, model, messages):
+def curate(provider, model, messages, *, stream_factory=None):
     """Run one bounded local extraction pass and validate every citation."""
     source_text, sources = transcript(messages)
     if not source_text or not sources:
@@ -175,7 +176,7 @@ def curate(provider, model, messages):
     if provider is not None and model:
         stream=None
         try:
-            stream=provider.stream(model,[
+            stream=(stream_factory or provider.stream)(model,[
                 {"role":"system","content":SYSTEM_PROMPT},
                 {"role":"user","content":prompt},
             ])
@@ -185,6 +186,8 @@ def curate(provider, model, messages):
                 if message.get("content"): chunks.append(message["content"])
                 if chunk.get("done"): break
             model_candidates=validate_candidates(_json_payload("".join(chunks)),sources)
+        except BackgroundDeferred:
+            raise
         except Exception:
             # Local inference failures must not block exact, user-authored facts.
             model_candidates=[]
@@ -214,9 +217,10 @@ def migrate_curator_schema(db):
 
 class MemoryCurator:
     """Background candidate extraction. Suggestions require explicit user approval."""
-    def __init__(self,store,provider,inference_lock,active,*,autostart=True):
+    def __init__(self,store,provider,inference_lock,active,*,autostart=True,policy=None):
         import threading
         self.store,self.provider,self.lock,self.active=store,provider,inference_lock,active
+        self.policy=policy or IdlePolicy(active)
         self.stop_event=threading.Event(); self.wake_event=threading.Event()
         self.error=""; self.processed=0; self.suggested=0; self.worker=None
         if autostart:
@@ -248,7 +252,8 @@ class MemoryCurator:
         if preferred in models and general(preferred): return preferred
         return next((model for model in models if general(model)),None)
 
-    def process_one(self):
+    def process_one(self, *, background=False):
+        if background: self.policy.check()
         row=self._pending_chat()
         if not row: return False
         chat=self.store.get(row["id"],include_messages=False)
@@ -268,7 +273,11 @@ class MemoryCurator:
         newest=max(user_ids,default=row["last_id"])
         if newest<=row["last_id"]: return False
         model=self.select_model(row["model"])
-        candidates=curate(self.provider if model else None,model,messages)
+        factory=(lambda tag, msgs: self.policy.stream(self.provider,tag,msgs,budget=2048,stopped=self.stop_event.is_set)) if background else None
+        candidates=curate(self.provider if model else None,model,messages,stream_factory=factory)
+        if background:
+            self.policy.check()
+            if self.stop_event.is_set(): raise BackgroundDeferred("Stopped")
         added=0
         for item in candidates:
             if item["source_message_id"]<=row["last_id"]: continue
@@ -294,10 +303,11 @@ class MemoryCurator:
         import time,threading
         while not self.stop_event.is_set():
             wait=4
-            if not self.active and self.lock.acquire(blocking=False):
+            if self.policy.ready() and self.lock.acquire(blocking=False):
                 try:
-                    if not self.stop_event.is_set() and not self.active:
-                        wait=1 if self.process_one() else 5
+                    if not self.stop_event.is_set() and self.policy.ready():
+                        wait=1 if self.process_one(background=True) else 5
+                except BackgroundDeferred: wait=5
                 except Exception as exc:
                     self.error=str(exc)[:240]; wait=20
                 finally: self.lock.release()

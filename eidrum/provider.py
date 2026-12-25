@@ -8,6 +8,8 @@ class ModelProvider:
         raise NotImplementedError
     def stream(self, model, messages):
         raise NotImplementedError
+    def stream_background(self, model, messages, budget):
+        return self.stream(model, messages)
     def stream_factual(self, model, messages):
         return self.stream(model, messages)
     def stream_structured(self, model, messages, schema):
@@ -82,9 +84,9 @@ class OllamaProvider(ModelProvider):
         raise ValueError("Локальная модель эмбеддингов не найдена")
     def embed(self, model, texts):
         # The model is selected from local /api/tags only. Avoid consuming VRAM
-        # needed for conversational inference; keep the small CPU model warm.
+        # needed for conversational inference; release the small CPU model sooner.
         self.embedding_identity(model)
-        payload = {"model": model, "input": texts, "keep_alive": "2m", "truncate": False,
+        payload = {"model": model, "input": texts, "keep_alive": "30s", "truncate": False,
                    "options": {"num_gpu": 0, "num_thread": 2}}
         with self._open("/api/embed", payload, timeout=12) as response:
             result = json.load(response)
@@ -120,6 +122,14 @@ class OllamaProvider(ModelProvider):
             raise ValueError("Некорректный лимит мышления")
         return self._chat_stream({"model": model, "messages": messages, "stream": True,
                                   "think": True, "keep_alive": self.keep_alive,
+                                  "options": {"num_predict": budget, "temperature": 0}})
+    def stream_background(self, model, messages, budget):
+        # Optional maintenance is finite and does not pin the chat weights for
+        # the ordinary ten-minute interactive keep-alive period.
+        if type(budget) is not int or not 1 <= budget <= 2048:
+            raise ValueError("Invalid background output budget")
+        return self._chat_stream({"model": model, "messages": messages, "stream": True,
+                                  "think": False, "keep_alive": "60s",
                                   "options": {"num_predict": budget, "temperature": 0}})
     def stream_factual(self, model, messages):
         # Only focused factual/correction turns use a lower-variance decode.

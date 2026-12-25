@@ -122,7 +122,7 @@ class ChatGPTImportTests(unittest.TestCase):
         self.assertEqual(self.store.list_chats()[0]["title"], "Imported project chat")
 
     def test_preview_and_import_api(self):
-        server = Server(self.store.path, port=0)
+        server = Server(self.store.path, port=0, background_workers=False)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         encoded = base64.b64encode(payload()).decode("ascii")

@@ -56,7 +56,9 @@ class SemanticTests(unittest.TestCase):
         self.store = Store(self.path)
         self.provider = FakeEmbeddingProvider()
         self.lock = threading.Lock()
-        self.index = SemanticMemory(self.store,self.provider,self.lock,autostart=False)
+        from eidrum.background import IdlePolicy
+        self.index = SemanticMemory(self.store,self.provider,self.lock,autostart=False,
+                                   policy=IdlePolicy(set(), quiet_seconds=0, pressure=lambda: False))
         self.index.configure("mock-embedding:latest")
         self.ram = patch("eidrum.semantic.ram_pressure", return_value=False)
         self.ram.start()
@@ -113,7 +115,9 @@ class SemanticTests(unittest.TestCase):
         self.index.index_batch()
         self.assertLess(self.index.status()["indexed"], self.index.status()["total"])
         self.index.close()
-        self.index = SemanticMemory(self.store,self.provider,self.lock,autostart=False)
+        from eidrum.background import IdlePolicy
+        self.index = SemanticMemory(self.store,self.provider,self.lock,autostart=False,
+                                   policy=IdlePolicy(set(), quiet_seconds=0, pressure=lambda: False))
         self.finish_index()
         self.assertEqual(self.index.status()["indexed"],1)
         self.assertGreater(self.index.status()["chunks"],2)
@@ -310,6 +314,7 @@ class AdapterTests(unittest.TestCase):
         path,payload,timeout = calls[-1]
         self.assertEqual(path,"/api/embed")
         self.assertEqual(payload["options"]["num_gpu"],0)
+        self.assertEqual(payload["keep_alive"],"30s")
         self.assertEqual(payload["input"],["a","b"])
         self.assertLess(timeout,20)
         with self.assertRaises(ValueError):

@@ -2,6 +2,8 @@
 
 ## 0.5.0-dev
 
+- Диалог получил приоритет над фоновой индексацией, графом знаний и куратором памяти. Фон ждёт 5 секунд простоя, уступает при активном диалоге или агенте и при нехватке RAM; прерванные задачи сохраняют курсоры. Ollama не переключает чужую загруженную разговорную модель ради фоновой работы, ограничивает фоновую генерацию и время удержания весов. Эмбеддинги остаются на CPU с меньшими пакетами. Тестовые провайдеры не запускают фоновые inference-потоки; проверка RAM агентов изолирована от реальной нагрузки стенда. Добавлены девять регрессионных тестов и синтетический замер ожидания блокировки.
+
 - Added bounded multi-turn exact arithmetic premise replay (user turns only), ambiguous parameter clarification and exact rechecks in Auto. Retained the original question through repeated correction turns; no model weights, role assignments or saved chat edits. Controlled Dude regression: Qwen 4/8 → 8/8, Dolphin 5/8 → 8/8; seven CPU-only cases per model.
 
 - Added context-aware short confirmations, CPU-only ambiguous-choice clarification, nearby follow-ups, brief reaction handling and fresh joke continuation. Kept raw chat history and explicit retrieval modes intact; removed leading fabricated source metadata from ungrounded focused streams with a bounded incremental filter. Added a synthetic paired HTTP conversational benchmark.

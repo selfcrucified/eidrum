@@ -1,5 +1,6 @@
 """Local, evidence-grounded knowledge graph built from approved memories."""
 import json, re, threading, time
+from .background import BackgroundDeferred, IdlePolicy
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS knowledge_state(memory_id INTEGER PRIMARY KEY REFERENCES memories(id) ON DELETE CASCADE, version INTEGER NOT NULL, processed REAL NOT NULL);
@@ -24,8 +25,9 @@ PROMPT = """Extract up to five explicit relationships from the supplied fact. Re
 
 def migrate_knowledge_schema(db): db.executescript(SCHEMA)
 
-def extract(provider, model, content):
-    stream=provider.stream(model,[{"role":"system","content":PROMPT},{"role":"user","content":content[:1600]}]); chunks=[]
+def extract(provider, model, content, *, stream_factory=None):
+    messages=[{"role":"system","content":PROMPT},{"role":"user","content":content[:1600]}]
+    stream=(stream_factory or provider.stream)(model,messages); chunks=[]
     try:
         for chunk in stream:
             part=chunk.get("message",{}).get("content","")
@@ -85,16 +87,18 @@ def extract(provider, model, content):
 
 
 class KnowledgeGraph:
-    def __init__(self,store,provider,inference_lock,active=None,autostart=True):
+    def __init__(self,store,provider,inference_lock,active=None,autostart=True,*,policy=None):
         self.store,self.provider,self.lock=store,provider,inference_lock
         self.active=active if active is not None else set()
+        self.policy=policy or IdlePolicy(self.active)
         self.stop=threading.Event(); self.wake=threading.Event(); self.error=""; self.thread=None
         if autostart: self.thread=threading.Thread(target=self._run,name="eidrum-knowledge",daemon=True); self.thread.start()
     def notify(self): self.wake.set()
     def close(self):
         self.stop.set(); self.wake.set()
         if self.thread: self.thread.join(timeout=10)
-    def process_one(self):
+    def process_one(self, *, background=False):
+        if background: self.policy.check()
         with self.store.connect() as db:
             row=db.execute("SELECT m.* FROM memories m LEFT JOIN knowledge_state s ON s.memory_id=m.id AND s.version=m.version_no WHERE m.retired_at IS NULL AND s.memory_id IS NULL ORDER BY m.updated DESC LIMIT 1").fetchone()
         if not row: return False
@@ -106,7 +110,11 @@ class KnowledgeGraph:
             with self.store.connect() as db:
                 source=db.execute("SELECT model FROM chats WHERE id=?",(item["source_chat"],)).fetchone()
             if source and source["model"] in models: model=source["model"]
-        relations=extract(self.provider,model,item["content"])
+        factory=(lambda tag, msgs: self.policy.stream(self.provider,tag,msgs,budget=1024,stopped=self.stop.is_set)) if background else None
+        relations=extract(self.provider,model,item["content"],stream_factory=factory)
+        if background:
+            self.policy.check()
+            if self.stop.is_set(): raise BackgroundDeferred("Stopped")
         with self.store.connect() as db:
             current=db.execute("SELECT version_no,retired_at FROM memories WHERE id=?",(item["id"],)).fetchone()
             if not current or current["retired_at"] is not None: return True
@@ -139,9 +147,10 @@ class KnowledgeGraph:
     def _run(self):
         while not self.stop.is_set():
             wait=4
-            if not self.active and self.lock.acquire(blocking=False):
+            if self.policy.ready() and self.lock.acquire(blocking=False):
                 try:
-                    if not self.stop.is_set() and not self.active: self.error=""; wait=1 if self.process_one() else 5
+                    if not self.stop.is_set() and self.policy.ready(): self.error=""; wait=1 if self.process_one(background=True) else 5
+                except BackgroundDeferred: wait=5
                 except Exception as exc: self.error=str(exc)[:240]; wait=20
                 finally: self.lock.release()
             self.wake.wait(wait); self.wake.clear()

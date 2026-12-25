@@ -412,3 +412,7 @@ python -m benchmark.contextual_quality --models huihui_ai/qwen3-abliterated:8b d
 ```
 
 Dude, RTX 3060 Ti 8 GB, 25 Dec 2026: 8 cases per model, identical synthetic history and expected outputs, controlled decoding, thinking/review off. Qwen 4/8 → 8/8; Dolphin 5/8 → 8/8. Seven exact CPU cases per model took 0.046–0.063 s; one factual correction still used inference (17.219 s / 16.032 s cold). The correction score checks the presence of the expected city, not strict output formatting. This small targeted regression does not establish general model intelligence. No personal conversations published.
+
+## Приоритет диалога над фоновой памятью
+
+`python -m benchmark.background_latency` — три парных замера ожидания общей блокировки при имитации медленного потока (20 чанков с интервалом 100 мс). Сравнивается непрерываемая обработка и новая политика простоя; проверяется сохранение очереди. Реальная модель, GPU и личные чаты не используются.
