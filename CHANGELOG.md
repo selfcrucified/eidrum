@@ -2,6 +2,8 @@
 
 ## 0.5.0-dev
 
+- Prioritized task accuracy over character style, isolated short standalone fact/joke requests and explicit corrections from unrelated archive material, and treated the previous disputed answer as unverified context rather than a model-role example. Removed echoed source prefixes only from inference context (history stays intact). Focused factual turns use deterministic sampling; the composer defaults to adaptive thinking with bounded factual/correction handling. Added targeted regressions and a synthetic Russian fact/correction benchmark.
+
 - Added a bounded, CPU-only cited-literal audit for dates, versions, explicit quotations and structured current RAM/CPU readings. Distinguishes mismatches, truncated evidence and weak provenance, retains copy-safe warning text and persisted source diagnostics. No additional inference, semantic entailment or truth claims.
 
 - Added adaptive and explicit 512/1024/2048-token thinking depth with traceable decisions, a rotated 48-probe depth calibration, and read-only report preview with exact digest matching and strict no-regression quality recommendations. Previous pair benchmark, default-off behavior and bounded ordinary fallback preserved. Real-device sweep pending.

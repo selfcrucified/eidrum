@@ -24,6 +24,8 @@ from urllib.parse import urlsplit, parse_qs, unquote
 from .agent_tools import AGENT_TOOL_DEFINITIONS, execute_agent_tool, infer_project_search
 from .provider import OllamaProvider
 from .storage import Store, DEFAULT_PERSONA, AGENT_EVENT_SCHEMA
+from .dialogue import choose_focus, dialogue_system, disputed_context, strip_model_echo
+from dataclasses import replace
 from .agent_runner import AgentTaskRunner
 from .chatgpt_import import preview_chatgpt_export, import_chatgpt_export
 from .curator import curate as curate_memory, MemoryCurator, migrate_curator_schema
@@ -1558,7 +1560,21 @@ class Handler(BaseHTTPRequestHandler):
                                  attachments=bool(files), memory_enabled=memory_enabled,
                                  memory_intent=(resuming or chronology or temporal_query(prompt)[0]
                                                 or selected_doc is not None or latest_doc))
+            # Focused conversational turns must not be swamped by unrelated
+            # old replies. Explicit memory/project/agent/manual modes retain
+            # the previous retrieval behavior.
+            initial_recent = (self.server.store.recent_messages(chat_id, RECENT_MESSAGES)
+                              if route.kind == "chat" and route_mode == "auto" else None)
+            dialogue_focus = (choose_focus(prompt, initial_recent or [], route=route, route_mode=route_mode,
+                                            project_id=chat.get("project_id"), attachments=bool(files))
+                              if not wants_grounding(grounding_mode, prompt, route) else "")
+            if dialogue_focus:
+                route = replace(route, reason={"fact":"standalone_fact", "correction":"correction_request",
+                                               "creative":"creative_turn", "reaction":"social_reaction"}[dialogue_focus],
+                                memory="local")
             routing_result = route.metadata()
+            if dialogue_focus:
+                routing_result["dialogue_focus"] = dialogue_focus
             # The selected model is turn-scoped. The chat continues to store the
             # user's base tag, not a specialist used for a single task.
             roles = model_routing_settings(self.server.store)["roles"] if model_policy == "auto" else {}
@@ -1605,7 +1621,13 @@ class Handler(BaseHTTPRequestHandler):
             mark_sources = grounding_mode != "off" and (route.kind != "fast" or grounding_mode == "on")
 
             def tag(kind, line, label, **refs):
-                return ledger.tag(kind, line, label, **refs) if mark_sources else line
+                # Auto provenance is for substantive stored records, not an
+                # invitation to echo every historical assistant/user label.
+                # Explicit memory/source/agent turns may still cite archives.
+                weak = kind in {"user", "assistant", "archive", "relationship"}
+                if not mark_sources or (weak and (not ledger.required or dialogue_focus)):
+                    return line
+                return ledger.tag(kind, line, label, **refs)
 
             def begin_stream():
                 nonlocal response_started, user_message_id
@@ -1736,7 +1758,8 @@ class Handler(BaseHTTPRequestHandler):
                                  - max(0, len(current["content"]) - 2000)
                                  - max(0, len(chat["persona"]) - 2400))
             recent_budget = min(recent_limit, round(history_budget * recent_limit / total_limit))
-            recent = self.server.store.recent_messages(chat_id, RECENT_MESSAGES)
+            recent = (initial_recent if initial_recent is not None else
+                      self.server.store.recent_messages(chat_id, RECENT_MESSAGES))
             recent_items = []
             remaining = recent_budget
             vision = any(tag in model.lower() for tag in ("vl", "llava", "minicpm-v", "moondream"))
@@ -1744,10 +1767,13 @@ class Handler(BaseHTTPRequestHandler):
             # with history and don't block a later non-vision model.
             image_slots = max(0, 2 - len(current_images))
             first_recent_id = (recent[0]["id"] + 1) if recent else None
-            for old_message in recent:
+            context_recent = ([] if dialogue_focus in {"fact", "correction", "creative"} else
+                              recent[:4] if dialogue_focus == "reaction" else recent)
+            for old_message in context_recent:
                 if remaining < 100:
                     break
-                content = old_message["content"]
+                content = (strip_model_echo(old_message["content"]) if old_message["role"] == "assistant"
+                           else old_message["content"])
                 if old_message["role"] == "assistant" and old_message.get("persona_name") != chat["persona_name"]:
                     content = ("[Предыдущая реплика другого персонажа: "
                                + (old_message.get("persona_name") or "EIDRUM") + "]\n" + content)
@@ -1778,7 +1804,7 @@ class Handler(BaseHTTPRequestHandler):
             # Reserve independent budgets so recent turns cannot crowd out recall.
             fact_budget = min(fact_limit, round(history_budget * fact_limit / total_limit))
             recall_budget = min(recall_limit, max(0, history_budget - recent_budget - fact_budget))
-            memory_context = ""
+            memory_context = disputed_context(recent) if dialogue_focus == "correction" else ""
             evidence=[]
             watches=[]
             conflict_budget=0
@@ -1786,8 +1812,8 @@ class Handler(BaseHTTPRequestHandler):
                 evidence.append({"text":item["content"],"label":"запись #"+str(old_message["id"]),"chat_id":chat_id,"message_id":old_message["id"]})
             if proposed_correction and proposed_correction.get("target_id"):
                 memory_context += "\n\nПользователь предложил новое значение сохранённого факта. Для текущего ответа учитывай явно сообщённое новое значение; долгосрочный факт ещё не изменён и требует подтверждения пользователя."
-            if not memory_enabled:
-                memory_context = "\n\nДолговременная память выключена. Доступна история текущего диалога и явные настройки проекта."
+            if not memory_enabled and not dialogue_focus:
+                memory_context += "\n\nДолговременная память выключена. Доступна история текущего диалога и явные настройки проекта."
             semantic_records, fact_scores, semantic_docs = [], {}, []
             if route.memory != "skip" and memory_enabled and (fact_budget or recall_budget) and terms:
                 semantic_records, fact_scores, semantic_docs = self.server.semantic.search(
@@ -2001,16 +2027,15 @@ class Handler(BaseHTTPRequestHandler):
                         "При вопросе о текущем состоянии не подменяй действующее значение старым. Это совпадение текста, "
                         "не доказательство ошибки источника: прежняя версия допустима в историческом контексте. "
                         "Новые явные сведения пользователя важнее.\n"+"\n".join(warnings))
-            if recent and (not recent_items or first_recent_id > recent[-1]["id"] or len(recent) == RECENT_MESSAGES):
+            if not dialogue_focus and recent and (not recent_items or first_recent_id > recent[-1]["id"] or len(recent) == RECENT_MESSAGES):
                 memory_context += "\n\nИстория передана частично по бюджету контекста; полный архив сохранён. Не утверждай, что видел все сообщения."
-            identity = ("Твоё имя — " + chat["persona_name"] + ". Ты персонаж EIDRUM.\n"
-                        if chat["persona_name"] != "EIDRUM" else "")
-            messages = [{"role": "system", "content": identity + chat["persona"] + ("\n\n" + project_prompt if project_prompt else "") + memory_context}]
+            messages = [{"role": "system", "content": dialogue_system(chat["persona_name"], chat["persona"], dialogue_focus)
+                         + ("\n\n" + project_prompt if project_prompt else "") + memory_context}]
             messages.extend(reversed(recent_items))
             messages.append(current)
 
             begin_stream()
-            if ledger.active:
+            if ledger.active and not dialogue_focus:
                 for old,item in zip(recent,recent_items):
                     kind = "archive" if old.get("attachments") else ("user" if old["role"]=="user" else "assistant")
                     item["content"] = tag(kind,item["content"],"Предыдущая запись #"+str(old["id"]),
@@ -2183,10 +2208,13 @@ class Handler(BaseHTTPRequestHandler):
                 elif thought.enabled:
                     stream = thinking_stream(self.server.provider, model, messages, thought,
                                              routing_result["thinking"],
-                                             lambda phase: emit({"type": "thinking", "phase": phase}))
+                                             lambda phase: emit({"type": "thinking", "phase": phase}),
+                                             fallback_stream=self.server.provider.stream_factual if dialogue_focus in {"fact","correction"} else None)
                 elif should_review and not review_result:
                     stream = reviewed_stream(self.server.provider, model, messages, review_result,
                                              lambda phase: emit({"type": "review", "phase": phase}))
+                elif dialogue_focus in {"fact", "correction"}:
+                    stream = self.server.provider.stream_factual(model, messages)
                 else:
                     stream = self.server.provider.stream(model, messages)
                 tool_calls = []

@@ -1,0 +1,40 @@
+import unittest
+from eidrum.dialogue import choose_focus, dialogue_system, disputed_context, strip_model_echo
+from eidrum.routing import Route
+from eidrum.storage import DEFAULT_PERSONA
+
+RECENT = [
+    {"role":"assistant","content":"[E1] (старый ответ ИИ) [E2] (слова пользователя) Sydney is the capital."},
+    {"role":"user","content":"Столица Австралии?"},
+    {"role":"assistant","content":"Unrelated prior answer"},
+    {"role":"user","content":"Не относящийся к вопросу запрос"},
+]
+
+class DialogueTests(unittest.TestCase):
+    def test_focus_and_exclusions(self):
+        for prompt, expected in (("кто убил кенеди","fact"),("Какая столица Канады? Только название.","fact"),("Назови ближайшую к Солнцу планету. Только название.","fact"),("Какой химический символ кислорода? Только символ.","fact"),("Нет, предыдущий ответ неверный. Исправь его и верни только правильный ответ.","correction"),("кто написал роман 1984","fact"),
+                ("какой нахуй линкольн","correction"),("какое кино? при чем здесь кино","correction"),
+                ("пиздец ты что несешь","correction"),("блять","reaction"),("да",""),("нет",""),("анекдот","creative"),
+                ("кто убил моего кота",""),("кто написал это",""),("напомни что мы обсуждали","")):
+            self.assertEqual(choose_focus(prompt,RECENT,route=Route()),expected,prompt)
+        for kwargs in ({"project_id":"p"},{"attachments":True},{"route_mode":"manual"}):
+            self.assertEqual(choose_focus("кто убил кенеди",RECENT,route=Route(),**kwargs),"")
+        self.assertEqual(choose_focus("кто убил кенеди",RECENT,route=Route("memory")),"")
+        self.assertEqual(choose_focus("пиздец ты что несешь",[],route=Route()),"")
+
+    def test_echo_stripped_from_inference_only_and_disputed_context(self):
+        self.assertEqual(strip_model_echo(RECENT[0]["content"]),"Sydney is the capital.")
+        text=disputed_context(RECENT)
+        self.assertIn("Столица Австралии?",text)
+        self.assertIn("Оспоренный ответ ИИ: Sydney is the capital.",text)
+        self.assertNotIn("[E1]",text)
+        self.assertIn("[E1]",RECENT[0]["content"])
+        self.assertNotIn("Unrelated prior answer",text)
+
+    def test_core_overrides_style_but_keeps_custom_profile(self):
+        factual=dialogue_system("Шунт",DEFAULT_PERSONA,"fact")
+        social=dialogue_system("Шунт",DEFAULT_PERSONA,"reaction")
+        self.assertIn("без шуток",factual)
+        self.assertNotIn("подколы",factual)
+        self.assertIn("подколы",social)
+        self.assertIn("Мои инструкции",dialogue_system("НПС","Мои инструкции","fact"))

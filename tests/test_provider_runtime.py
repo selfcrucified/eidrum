@@ -65,7 +65,7 @@ class ProviderRuntimeTests(unittest.TestCase):
         list(provider.stream_thinking("local:8b",[{"role":"user","content":"hi"}],1024))
         payload=calls[-1][1]
         self.assertIs(payload["think"],True)
-        self.assertEqual(payload["options"],{"num_predict":1024})
+        self.assertEqual(payload["options"],{"num_predict":1024,"temperature":0})
         self.assertNotIn("tools",payload)
         self.assertNotIn("format",payload)
         for data, expected in ((b'{"capabilities":["completion"]}',False),
@@ -79,6 +79,19 @@ class ProviderRuntimeTests(unittest.TestCase):
             self.assertIs(provider.supports_thinking("local:8b"),expected)
         with self.assertRaises(ValueError):
             provider.stream_thinking("local:8b",[],2049)
+
+    def test_factual_stream_low_variance_only_for_focused_turns(self):
+        provider = OllamaProvider()
+        captured = []
+        def fake_open(path, payload, timeout=300):
+            captured.append(payload)
+            return FakeResponse()
+        provider._open = fake_open
+        list(provider.stream_factual("local:8b", [{"role":"user","content":"fact"}]))
+        self.assertEqual(captured[0]["options"], {"temperature":0,"num_predict":384})
+        self.assertFalse(captured[0]["think"])
+        list(provider.stream("local:8b", [{"role":"user","content":"chat"}]))
+        self.assertNotIn("options",captured[1])
 
     def test_structured_stream_is_single_constrained_request(self):
         provider = OllamaProvider()

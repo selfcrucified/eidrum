@@ -122,6 +122,7 @@ def archive_access(chat, before_id=None):
 
 
 def recall_lines(records, terms, budget=RECALL_CHARS):
+    from .dialogue import strip_model_echo
     lines = []
     for item in records:
         # Dates and opaque record IDs allow checking the original conversation;
@@ -131,7 +132,8 @@ def recall_lines(records, terms, budget=RECALL_CHARS):
         label = f"- [{date}; {speaker[:40]}; запись {item['id']}] "
         if budget < len(label) + 40:
             break
-        line = label + excerpt(item["content"], terms, min(EXCERPT_CHARS, budget - len(label) - 1))
+        content = strip_model_echo(item["content"]) if item["role"] == "assistant" else item["content"]
+        line = label + excerpt(content, terms, min(EXCERPT_CHARS, budget - len(label) - 1))
         lines.append(line)
         budget -= len(line) + 1
     return lines

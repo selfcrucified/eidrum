@@ -231,6 +231,10 @@ class CuratorTests(unittest.TestCase):
                      "source_message_id": 1, "evidence_quote": quote, "confidence": .94}
         provider = CuratorProvider(candidate)
         server = Server(Path(self.temp.name) / "memory.sqlite", provider)
+        # This tests the explicit curator API, not concurrent graph indexing.
+        # The idle background graph otherwise briefly acquires the same GPU
+        # lock and can nondeterministically return HTTP 409.
+        server.knowledge.close()
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:

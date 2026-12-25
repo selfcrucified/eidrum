@@ -114,6 +114,18 @@ accepts `grounding: "auto" | "on" | "off"`; auto marks actual retrieved evidence
 and explicit evidence/tool/review turns, while ordinary unsupported dialogue
 remains streamed normally. Turn off **Источники** for literal text/citation tasks.
 
+## Dialogue quality and error correction
+
+The active character controls the tone, not factual accuracy. Short, clearly
+standalone factual requests and jokes avoid unrelated archive excerpts.
+Explicit corrections retain the previous question and disputed assistant reply
+as unverified data, not a continuation example. Empty reactions keep a small
+recent window. The original chats and archive are untouched; explicit recall,
+projects, attachments and manual/special routes retain their context paths.
+Focused factual and correction replies use temperature 0 when native thinking
+is not selected. This is a conservative language-pattern heuristic and prompt
+contract, not an external fact checker or a guarantee of correct answers.
+
 ## Local symbolic reasoning
 
 Automatic routing can answer a small, well-defined class of self-contained
@@ -208,11 +220,11 @@ vision test, or evaluation of EIDRUM's memory and tools. Reports are local;
 no downloads, database writes, or code execution are needed. See
 [calibration methodology](benchmark/README.md).
 
-## Adaptive native thinking (experimental, opt-in)
+## Adaptive native thinking (experimental)
 
-The composer has **Мышление: Выкл. / Авто / Всегда**. Off is the default
-(including existing API calls). Auto uses a single native thinking pass on
-explicit deep analysis and complex debugging/review/refactoring requests,
+The composer has **Мышление: Выкл. / Авто / Всегда**. Auto is the composer default; existing API calls without a mode still default
+to off. Auto uses a single native thinking pass on recognized standalone facts, explicit corrections,
+deep analysis and complex debugging/review/refactoring requests,
 only if the selected local model explicitly advertises the capability.
 Always requests thinking for normal text inference even in manual chat.
 The adjacent **Глубина: Авто / Быстро / Средняя / Глубоко** selects a

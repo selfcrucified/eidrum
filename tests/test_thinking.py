@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from eidrum.provider import ModelProvider
-from eidrum.routing import choose_route
+from eidrum.routing import choose_route, Route
 from eidrum.thinking import choose_thinking, thinking_stream, AUTO_BUDGET, MANUAL_BUDGET, select_depth
 from eidrum import thinking_calibration as calibration
 
@@ -53,6 +53,16 @@ class ThinkingPolicyTests(unittest.TestCase):
         for prompt in ("Привет", "Расскажи о Linux", "Напиши скрипт на Python", "Вспомни наш разговор"):
             self.assertFalse(select(p, prompt).enabled)
         self.assertEqual(p.capabilities, [])
+
+    def test_factual_and_correction_focus_use_bounded_auto_thinking(self):
+        for reason in ("standalone_fact", "correction_request"):
+            route = Route("chat", reason, False, "local")
+            p = NativeProvider()
+            choice = choose_thinking("auto", route, "Вопрос", "local:8b", p)
+            self.assertEqual(choice.budget, 1024)
+            self.assertTrue(choice.enabled)
+            self.assertFalse(choose_thinking("off", route, "Вопрос", "local:8b", p).enabled)
+            self.assertFalse(choose_thinking("auto", route, "Вопрос", "local:8b", NativeProvider(support=False)).enabled)
 
     def test_auto_complex_and_manual_explicit_use_bounded_native_mode(self):
         p = NativeProvider()

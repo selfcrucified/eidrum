@@ -109,6 +109,8 @@ def choose_route(prompt, mode="auto", review_mode="auto", *, agent=False, attach
 
 def context_limits(route, recent, facts, recall):
     """Reallocate the same total character budget; never increase it."""
+    if route.memory == "local":
+        return min(recent, 2600), 0, 0
     if route.memory == "skip":
         return min(recent, 3000), facts, 0
     if route.memory == "focus":

@@ -83,7 +83,7 @@ def choose_thinking(mode, route, prompt, model, provider, *, route_mode="auto",
         if route_mode != "auto" or route.kind not in {"chat", "review"}:
             return ThinkingChoice(mode, reason="ordinary_turn")
         instruction = prompt.strip().split("```", 1)[0][:600]
-        if not (DEEP.search(prompt) or QUICK_THINK.search(instruction) or STRONG_THINK.search(instruction)
+        if not (route.reason in {"standalone_fact", "correction_request"} or DEEP.search(prompt) or QUICK_THINK.search(instruction) or STRONG_THINK.search(instruction)
                 or (code_intent(prompt) and COMPLEX_CODE.search(prompt[:600]))):
             return ThinkingChoice(mode, reason="ordinary_turn")
     # Capability metadata is authoritative for the local installed model,
@@ -95,11 +95,13 @@ def choose_thinking(mode, route, prompt, model, provider, *, route_mode="auto",
     if support is not True:
         return ThinkingChoice(mode, reason="unsupported" if support is False else "capability_unknown")
     selected, reason = select_depth(mode, prompt, depth)
-    return ThinkingChoice(mode, True, "manual" if mode == "on" else "complex_turn",
+    return ThinkingChoice(mode, True, "manual" if mode == "on" else
+                          "factual_turn" if route.reason == "standalone_fact" else
+                          "correction_turn" if route.reason == "correction_request" else "complex_turn",
                           DEPTH_BUDGETS[selected], selected, reason)
 
 
-def thinking_stream(provider, model, messages, choice, metadata, stage):
+def thinking_stream(provider, model, messages, choice, metadata, stage, *, fallback_stream=None):
     """Stream final content only; at most one ordinary retry if no answer began.
 
     Never retry after visible content or on generator cancellation. A budget
@@ -171,7 +173,7 @@ def thinking_stream(provider, model, messages, choice, metadata, stage):
     fallback_visible = False
     fallback_finished = False
     try:
-        fallback = provider.stream(model, messages)
+        fallback = (fallback_stream or provider.stream)(model, messages)
         for chunk in fallback:
             msg = chunk.get("message", {})
             content = msg.get("content", "")

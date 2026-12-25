@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
+from eidrum.dialogue import CORE
 from eidrum.provider import OllamaProvider, ModelProvider
 from eidrum.server import Server
 from eidrum.storage import Store
@@ -291,6 +292,14 @@ class Tests(unittest.TestCase):
         self.assertEqual(saved["messages"][-1]["content"],"Готовый ответ")
         self.assertEqual(saved["messages"][-1]["routing_result"]["thinking"],frames[-1]["route"]["thinking"])
         self.assertNotIn("SECRET_NATIVE_TRANSCRIPT",json.dumps(saved))
+        before=len(provider.calls)
+        frames=send("Какая столица Австралии?")
+        self.assertEqual(provider.calls[-1],("native","mock:8b",1024))
+        self.assertEqual(frames[-1]["route"]["dialogue_focus"],"fact")
+        self.assertEqual(frames[-1]["route"]["thinking"]["reason"],"factual_turn")
+        frames=send("Ты ошиблась. Исправь ошибку.",thinking="off")
+        self.assertEqual(provider.calls[-1],("normal","mock:8b"))
+        self.assertEqual(frames[-1]["route"]["dialogue_focus"],"correction")
         before=len(provider.calls)
         frames=send("Подумай тщательно над вариантами")
         self.assertEqual(len(provider.calls),before+1)
@@ -621,6 +630,57 @@ class Tests(unittest.TestCase):
         frames=[json.loads(line) for line in raw.splitlines()]
         self.assertEqual(frames[-1]["route"]["kind"],"fast")
         self.assertTrue(any("Remember the recent context" in m["content"] for m in self.provider.last_messages))
+
+    def test_self_contained_fact_does_not_retrieve_poisoned_archive(self):
+        chat=self.create()
+        other=self.create()
+        self.server.store.append(other,"assistant","Австралия: столица Сидней. [E99]")
+        self.server.store.append(chat,"assistant","[E1] (старый ответ ИИ) Австралия: столица Сидней.")
+        raw=self.call("/api/chats/"+chat+"/send","POST",
+            {"model":"mock:8b","message":"Какая столица Австралии?"},raw=True)
+        sent=self.provider.last_messages
+        self.assertEqual(len(sent),2)
+        self.assertNotIn("Сидней",sent[0]["content"])
+        self.assertNotIn("[E1]",sent[0]["content"])
+        self.assertIn("без шуток",sent[0]["content"])
+        frames=[json.loads(line) for line in raw.splitlines()]
+        self.assertEqual(frames[-1]["route"]["dialogue_focus"],"fact")
+        self.assertEqual(self.server.store.get(chat)["messages"][0]["content"],
+                         "[E1] (старый ответ ИИ) Австралия: столица Сидней.")
+
+    def test_explicit_source_request_keeps_normal_context(self):
+        chat=self.create()
+        self.server.store.append(chat,"user","Столица Австралии?")
+        self.server.store.append(chat,"assistant","Сидней.")
+        raw=self.call("/api/chats/"+chat+"/send","POST",
+            {"model":"mock:8b","message":"Какая столица Австралии? Укажи источники.","grounding":"on"},raw=True)
+        self.assertIn("Сидней",str(self.provider.last_messages))
+        frames=[json.loads(line) for line in raw.splitlines()]
+        self.assertNotIn("dialogue_focus",frames[-1].get("route",{}))
+
+    def test_correction_retains_question_not_disputed_assistant_role(self):
+        chat=self.create()
+        self.server.store.append(chat,"user","Столица Австралии?")
+        self.server.store.append(chat,"assistant","[E2] (старый ответ ИИ) Сидней.")
+        self.call("/api/chats/"+chat+"/send","POST",
+            {"model":"mock:8b","message":"Ты ошиблась. Исправь ошибку."},raw=True)
+        sent=self.provider.last_messages
+        self.assertEqual([x["role"] for x in sent],["system","user"])
+        self.assertIn("Оспоренный ответ ИИ: Сидней.",sent[0]["content"])
+        self.assertIn("Столица Австралии?",sent[0]["content"])
+        self.assertNotIn("[E2]",sent[0]["content"])
+        self.assertIn("Не защищай его",sent[0]["content"])
+
+    def test_ordinary_turn_retains_context_without_auto_history_source_labels(self):
+        chat=self.create()
+        self.server.store.append(chat,"assistant","[E1] (старый ответ ИИ) Привет!")
+        self.call("/api/chats/"+chat+"/send","POST",
+            {"model":"mock:8b","message":"Что нового?"},raw=True)
+        sent=self.provider.last_messages
+        self.assertIn("Привет!",sent[-2]["content"])
+        self.assertNotIn("[E1]",sent[-2]["content"])
+        self.assertNotIn("старый ответ ИИ",sent[-2]["content"])
+        self.assertNotIn("ИСТОЧНИКИ ЭТОГО ОТВЕТА",sent[0]["content"])
 
     def test_grounding_cites_exact_fact_and_filters_fabricated_refs(self):
         import re
@@ -1320,7 +1380,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(frames[0], {"type": "delta", "text": "hello"})
         self.assertEqual(frames[-1], {"type": "done", "tokens_per_second": 2.0})
         self.assertEqual(self.provider.last_messages, [
-            {"role": "system", "content": "be direct"},
+            {"role": "system", "content": CORE + "\n\nbe direct"},
             {"role": "user", "content": "test prompt"},
         ])
         stored = Store(self.path).get(chat)
@@ -1822,7 +1882,8 @@ class Tests(unittest.TestCase):
         self.assertEqual(chat["persona"], shunt["persona"])
         path = "/api/chats/" + chat["id"]
         self.call(path + "/send", "POST", {"message": "Привет", "model": "mock:8b"}, raw=True)
-        self.assertIn("Ты — Шунт", self.provider.last_messages[0]["content"])
+        self.assertIn("Твоё имя — Шунт", self.provider.last_messages[0]["content"])
+        self.assertIn(CORE, self.provider.last_messages[0]["content"])
         npc = self.call("/api/personas", "POST", {
             "name": "Мара", "persona": "Говори спокойно и точно.", "model": "mock-vl:8b"
         })

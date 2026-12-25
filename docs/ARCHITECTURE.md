@@ -145,11 +145,11 @@ The JavaScript runtime smoke test executes the client bootstrap, configuration,
 composer and selected-model trace against a simulated DOM and HTTP responses
 to catch accidental source truncation; visual verification is separate.
 
-## Opt-in native thinking
+## Adaptive native thinking
 
 `thinking.py` is a turn-scoped policy after local model selection, independent
 of the model routing settings. The chat API accepts `thinking: "off" | "auto" | "on"`
-(off by default) and `thinking_depth: "auto" | "quick" | "standard" | "deep"`
+(API default off; composer default auto) and `thinking_depth: "auto" | "quick" | "standard" | "deep"`
 (auto by default). Budgets are 512/1024/2048 total generation tokens. Only
 eligible turns can use a manual depth; automatic depth considers the user's
 instruction prefix: explicit brief-thinking request (512), strong deep or
@@ -163,7 +163,7 @@ boolean controls are required; older capability lists are supported as a
 compatibility path. Model-defined string levels are not guessed (see the
 [Ollama thinking controls documentation](https://docs.ollama.com/capabilities/thinking)).
 Failures, unknown metadata and unsupported models remain on ordinary inference. Rules inspect only the actual user prompt:
-explicit deep analysis or complex coding action in auto; no additional
+standalone factual/correction focus, explicit deep analysis or complex coding action in auto; no additional
 classifier pass. Native thinking is not invoked for symbolic/no-source/exact
 recall answers, agents, planner/tool routes, attachments or vision.
 Explicit self-review takes priority; native thinking replaces implicit review
@@ -354,6 +354,22 @@ Ollama and ComfyUI share the GPU. The server serializes inference through a GPU 
 - `benchmark/`: offline benchmark harness smoke tests.
 - `node --check eidrum/web/app.js`: browser JavaScript syntax check.
 - `.github/workflows/ci.yml`: runs compilation, JavaScript syntax validation, application tests and benchmark smoke tests on pushes and pull requests.
+
+## Dialogue focus
+
+`dialogue.py` selects conservative lexical focus only for automatic ordinary
+chat without project/attachment context. A standalone fact or joke bypasses
+archive and recent example turns; explicit correction retains the bounded
+original user requests and disputed reply in the system context as unverified
+data. Short reactions keep only a small recent window. The full stored history
+is unchanged. User and saved source text are not rewritten; the inference
+view of assistant history removes leading echoed evidence metadata. Automatic
+source markup does not promote weak history and persona text to authoritative
+claims. Explicit recall, agents, projects and manual routes remain separate.
+Task accuracy precedes the active persona, whose stored profile is preserved.
+Focused ordinary factual/correction streams use temperature 0 and a bounded
+384-token generation; native thinking retains its own depth budget. No extra
+classifier model call, independent truth verification or model weight change.
 
 ## Conversational characters
 

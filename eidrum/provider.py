@@ -8,6 +8,8 @@ class ModelProvider:
         raise NotImplementedError
     def stream(self, model, messages):
         raise NotImplementedError
+    def stream_factual(self, model, messages):
+        return self.stream(model, messages)
     def stream_structured(self, model, messages, schema):
         # Legacy local provider: the application still validates the result.
         return self.stream(model, messages)
@@ -118,7 +120,13 @@ class OllamaProvider(ModelProvider):
             raise ValueError("Некорректный лимит мышления")
         return self._chat_stream({"model": model, "messages": messages, "stream": True,
                                   "think": True, "keep_alive": self.keep_alive,
-                                  "options": {"num_predict": budget}})
+                                  "options": {"num_predict": budget, "temperature": 0}})
+    def stream_factual(self, model, messages):
+        # Only focused factual/correction turns use a lower-variance decode.
+        # Ordinary chat and creative/persona interactions keep model defaults.
+        return self._chat_stream({"model": model, "messages": messages, "stream": True,
+                                  "think": False, "keep_alive": self.keep_alive,
+                                  "options": {"temperature": 0, "num_predict": 384}})
     def stream_structured(self, model, messages, schema):
         # Constrain only this dedicated planning pass; ordinary chat options
         # and tool calling remain unchanged.
