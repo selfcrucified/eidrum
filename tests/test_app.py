@@ -803,12 +803,50 @@ class Tests(unittest.TestCase):
         self.server.store.append(chat,"assistant","Текст. "*420+"Хочешь, я дам перевод одним словом?")
         raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","message":"дв"},raw=True)
         sent=self.provider.last_messages
-        self.assertEqual(sent[-1]["content"],"Да, давай.")
+        self.assertIn("Да, подтверждаю последнее конкретное предложение",sent[-1]["content"])
+        self.assertIn("Хочешь, я дам перевод одним словом?",sent[-1]["content"])
         self.assertIn("Хочешь, я дам перевод",str(sent))
         self.assertIn("Переведи red.",str(sent))
         self.assertEqual(self.server.store.get(chat)["messages"][-2]["content"],"дв")
         frames=[json.loads(line) for line in raw.splitlines()]
         self.assertEqual(frames[-1]["route"]["dialogue_focus"],"ack")
+
+    def test_execution_contract_restates_offer_and_normalizes_literal(self):
+        class LiteralProvider(FakeProvider):
+            def stream(self,model,messages,tools=None):
+                self.last_messages=messages
+                yield {"message":{"content":"Код: "},"done":False}
+                yield {"message":{"content":"ZK-71"},"done":True,"eval_count":2,"eval_duration":1_000_000_000}
+        self.server.provider=LiteralProvider()
+        chat=self.create()
+        root=self.server.store.append(chat,"user","Выведи обозначение. Ответь только кодом.")
+        self.server.store.append(chat,"assistant","Следующий этап — вывести код ZK-71.")
+        raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","message":"д","thinking":"off"},raw=True)
+        frames=[json.loads(line) for line in raw.splitlines()]
+        self.assertEqual("".join(f.get("text","") for f in frames if f["type"]=="delta"),"ZK-71")
+        trace=frames[-1]["route"]["execution_contract"]
+        self.assertEqual(trace["format_source_message_id"],root)
+        self.assertTrue(trace["output_format_normalized"])
+        self.assertIn("Соблюдай прежний явный формат",self.server.provider.last_messages[-1]["content"])
+        self.assertIn("Следующий этап — вывести код ZK-71",self.server.provider.last_messages[-1]["content"])
+        messages=self.server.store.get(chat)["messages"]
+        self.assertEqual([m["content"] for m in messages[-2:]],["д","ZK-71"])
+        self.assertTrue(messages[-1]["routing_result"]["execution_contract"]["output_format_normalized"])
+
+    def test_execution_contract_keeps_new_request_and_programming_intact(self):
+        for task,answer,prompt in (
+                ("Ответь только одним словом.","Красный.","подробнее"),
+                ("Напиши Python-скрипт для вывода ZK-71. Ответь только кодом.","Следующий этап — вывести код ZK-71.","д")):
+            chat=self.create()
+            self.server.store.append(chat,"user",task)
+            self.server.store.append(chat,"assistant",answer)
+            raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","message":prompt,"thinking":"off"},raw=True)
+            frames=[json.loads(line) for line in raw.splitlines()]
+            self.assertEqual("".join(f.get("text","") for f in frames if f["type"]=="delta"),"hello!")
+            self.assertFalse(frames[-1]["route"].get("execution_contract",{}).get("output_format_normalized"))
+            if prompt=="подробнее":
+                self.assertNotIn("Соблюдай прежний явный формат",self.provider.last_messages[-1]["content"])
+                self.assertEqual(self.provider.last_messages[-1]["content"],prompt)
 
     def test_choice_after_deterministic_clarification_persists_original_prompt(self):
         chat=self.create()

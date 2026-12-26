@@ -391,7 +391,21 @@ and nearby short user turns; long text retains both ends and, when matched,
 a relevant middle excerpt. A recent explicit courtesy exchange may be skipped.
 The rules do not recognize arbitrary implicit intent and are disabled for
 explicit grounding/review, manual, project and attachment routes.
-Long revisions and special/context-sensitive routes stay on the original path. No new classifier
+Long revisions and special/context-sensitive routes stay on the original path.
+Confirmed assent includes the exact bounded terminal offer in the inference
+user message. A terminal direct output-format instruction is repeated only
+from retained user rows, with the original user message ID in the route
+trace; an explicit change of format or explanatory follow-up overrides it.
+`execution.py` has a small streaming format normalizer (200 characters
+maximum) for one-word punctuation and complete, unambiguous single
+letter-digit identifiers already present in the retained context. A literal
+one-line print wrapper can be removed only when the user confirmed an exact
+literal-output offer, never for a programming request; no generated code is
+executed. Incomplete/long/ambiguous streams pass through unchanged, as do
+explicit review, native thinking, grounding and agent routes. Normalization
+is a formatting operation, not factual verification. No added inference
+call or persisted user-text mutation.
+ No new classifier
 or model invocation is required for these choices. LeadingEchoFilter buffers
 only a possible initial source marker/label in ungrounded focused automatic
 streams, then emits normal chunks. Existing source mode and explicit literal

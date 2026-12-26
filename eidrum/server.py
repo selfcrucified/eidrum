@@ -27,6 +27,7 @@ from .storage import Store, DEFAULT_PERSONA, AGENT_EVENT_SCHEMA
 from .dialogue import (DialogueIntent, resolve_intent, dialogue_system, disputed_context, strip_model_echo,
                        quoted_dialogue, LeadingEchoFilter, clarification_text, decline_text,
                        choice_context, focused_history, LOCAL_CONTINUE)
+from .execution import FOCUSED as EXECUTION_FOCUS, EXECUTION_STYLE, confirmation_prompt, execution_contract, formatted_stream
 from dataclasses import replace
 from .agent_runner import AgentTaskRunner
 from .chatgpt_import import preview_chatgpt_export, import_chatgpt_export
@@ -1612,7 +1613,7 @@ class Handler(BaseHTTPRequestHandler):
                 if dialogue_focus == "ack":
                     # Normalize a confirmed shorthand only for inference; the
                     # original user message is appended by begin_stream().
-                    current["content"] = "Да, давай."
+                    current["content"] = confirmation_prompt(dialogue_intent,prompt)
                 elif dialogue_focus=="selection":
                     current["content"] = f"Выбираю вариант {dialogue_intent.selected}."
             routing_result = route.metadata()
@@ -1830,6 +1831,12 @@ class Handler(BaseHTTPRequestHandler):
                 context_recent=focused_history(recent,dialogue_intent,max(0,recent_budget-len(selection_context)),terms)
             else:
                 context_recent=[] if dialogue_focus in {"fact","correction","creative","reaction","creative_repeat","clarify","decline"} else recent
+            # Restore one explicitly requested format from the retained user
+            # task, without turning prior assistant text into a new authority.
+            execution = execution_contract(dialogue_intent,prompt,recent,context_recent)
+            if execution.instruction:
+                current["content"] += execution.prompt_suffix()
+                routing_result["execution_contract"] = execution.metadata()
             for old_message in context_recent:
                 if remaining < 100:
                     break
@@ -2092,6 +2099,7 @@ class Handler(BaseHTTPRequestHandler):
             if not dialogue_focus and recent and (not recent_items or first_recent_id > recent[-1]["id"] or len(recent) == RECENT_MESSAGES):
                 memory_context += "\n\nИстория передана частично по бюджету контекста; полный архив сохранён. Не утверждай, что видел все сообщения."
             messages = [{"role": "system", "content": dialogue_system(chat["persona_name"], chat["persona"], dialogue_focus)
+                         + ("\n"+EXECUTION_STYLE if dialogue_focus in EXECUTION_FOCUS else "")
                          + ("\n\n" + project_prompt if project_prompt else "") + memory_context}]
             messages.extend(reversed(recent_items))
             messages.append(current)
@@ -2282,6 +2290,8 @@ class Handler(BaseHTTPRequestHandler):
                     stream = self.server.provider.stream_factual(model, messages)
                 else:
                     stream = self.server.provider.stream(model, messages)
+                if execution.bounded and not (thought.enabled or should_review or agent_mode or ledger.active):
+                    stream = formatted_stream(stream,execution,routing_result["execution_contract"])
                 tool_calls = []
                 round_content = []
                 final_chunk = {}

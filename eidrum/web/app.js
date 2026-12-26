@@ -400,6 +400,7 @@ function routeLabel(route){
   if(route?.dialogue_focus)name=({fact:"Фактический вопрос",correction:"Исправление ответа",creative:"Творческий ответ",reaction:"Реплика диалога",ack:"Подтверждённое предложение",clarify:"Уточнение",selection:"Выбранный вариант",decline:"Отказ от предложения",followup:"Продолжение реплики",creative_repeat:"Новая шутка"})[route.dialogue_focus]||name;
   if(route?.contextual_reasoning)name=({amend:"Пересчёт условий",recheck:"Точная перепроверка",clarify:"Уточнение условий"}[route.contextual_reasoning.operation]||name);
   if(route?.checkpoint_extract)name="Код из памяти · дословно";
+  if(route?.execution_contract?.output_format_normalized)name=[name,"формат уточнён"].filter(Boolean).join(" · ");
   if(route?.kind==="formalize"){
     if(route.plan_status==="fallback")name="План отклонён · обычный ответ";
     if(route.plan_status==="calculated")name="Расчёт по плану модели";
