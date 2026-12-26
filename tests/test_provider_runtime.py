@@ -92,6 +92,12 @@ class ProviderRuntimeTests(unittest.TestCase):
         self.assertFalse(captured[0]["think"])
         list(provider.stream("local:8b", [{"role":"user","content":"chat"}]))
         self.assertNotIn("options",captured[1])
+        list(provider.stream_factual("huihui_ai/qwen3-abliterated:8b",[{"role":"user","content":"fact"}]))
+        self.assertEqual(captured[2]["options"],{"temperature":0,"num_predict":384,"repeat_penalty":1.18,"repeat_last_n":128})
+        list(provider.stream_factual("dolphin3:8b",[{"role":"user","content":"fact"}]))
+        self.assertEqual(captured[3]["options"],{"temperature":0,"num_predict":384})
+        list(provider.stream("huihui_ai/qwen3-abliterated:8b",[{"role":"user","content":"chat"}]))
+        self.assertNotIn("options",captured[4])
 
     def test_structured_stream_is_single_constrained_request(self):
         provider = OllamaProvider()

@@ -134,9 +134,14 @@ class OllamaProvider(ModelProvider):
     def stream_factual(self, model, messages):
         # Only focused factual/correction turns use a lower-variance decode.
         # Ordinary chat and creative/persona interactions keep model defaults.
+        options = {"temperature": 0, "num_predict": 384}
+        # Paired live calibration: this exact Qwen tag loops at temperature
+        # zero. The same penalty hurt Dolphin, so do not generalize by family.
+        if model == "huihui_ai/qwen3-abliterated:8b":
+            options.update(repeat_penalty=1.18, repeat_last_n=128)
         return self._chat_stream({"model": model, "messages": messages, "stream": True,
                                   "think": False, "keep_alive": self.keep_alive,
-                                  "options": {"temperature": 0, "num_predict": 384}})
+                                  "options": options})
     def stream_structured(self, model, messages, schema):
         # Constrain only this dedicated planning pass; ordinary chat options
         # and tool calling remain unchanged.

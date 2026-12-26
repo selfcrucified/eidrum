@@ -29,6 +29,7 @@ from .dialogue import (DialogueIntent, resolve_intent, dialogue_system, disputed
                        choice_context, focused_history, LOCAL_CONTINUE)
 from .execution import FOCUSED as EXECUTION_FOCUS, EXECUTION_STYLE, confirmation_prompt, execution_contract, formatted_stream
 from .source_lookup import parse_source_request, exact_field, extract_text
+from .generation_guard import guarded_factual_stream
 from dataclasses import replace
 from .agent_runner import AgentTaskRunner
 from .chatgpt_import import preview_chatgpt_export, import_chatgpt_export
@@ -2334,6 +2335,10 @@ class Handler(BaseHTTPRequestHandler):
                     stream = self.server.provider.stream_factual(model, messages)
                 else:
                     stream = self.server.provider.stream(model, messages)
+                generation_trace = {}
+                if (dialogue_focus in {"fact","correction"} and not (thought.enabled or should_review or agent_mode)
+                        and not re.search(r"\b(?:повтори|повторять|дословно|цитируй|repeat|verbatim)\b",prompt,re.I)):
+                    stream = guarded_factual_stream(stream,generation_trace)
                 if execution.bounded and not (thought.enabled or should_review or agent_mode or ledger.active):
                     stream = formatted_stream(stream,execution,routing_result["execution_contract"])
                 tool_calls = []
@@ -2365,6 +2370,14 @@ class Handler(BaseHTTPRequestHandler):
                     chunks.append(tail)
                     emit({"type": "delta", "text": tail})
                 if not tool_calls:
+                    incomplete_generation = generation_trace.get("status")
+                    if incomplete_generation:
+                        routing_result["generation_guard"] = generation_trace
+                        notice = ("Модель зациклилась. Ответ не завершён." if incomplete_generation == "repetition"
+                                  else "Модель достигла лимита генерации. Ответ не завершён.")
+                        notice = ("\n\n" if chunks else "") + notice
+                        chunks.append(notice)
+                        emit({"type":"delta","text":notice})
                     count = final_chunk.get("eval_count", 0)
                     duration = final_chunk.get("eval_duration", 0)
                     done = {"type": "done", "tokens_per_second": round(count * 1e9 / duration, 1) if duration else None}
@@ -2391,7 +2404,7 @@ class Handler(BaseHTTPRequestHandler):
                         notice = "\n\nПроверка EIDRUM: автоматическая формализация не подтверждена; это обычный ответ модели."
                         chunks.append(notice)
                         emit({"type":"delta","text":notice})
-                    grounding_result = ledger.result("".join(chunks), plan_fallback=plan_fallback)
+                    grounding_result = ledger.result("".join(chunks), complete=not incomplete_generation, plan_fallback=plan_fallback)
                     if grounding_result:
                         done["grounding"] = grounding_result
                         # Ensure copying plain answer text cannot silently drop

@@ -743,6 +743,32 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.server.store.get(chat)["messages"][0]["content"],
                          "[E1] (старый ответ ИИ) Австралия: столица Сидней.")
 
+    def test_fact_repetition_guard_stops_stream_and_persists_notice(self):
+        class LoopProvider(FakeProvider):
+            closed=False
+            emitted=0
+            def stream_factual(self,model,messages):
+                try:
+                    for _ in range(384):
+                        self.emitted+=1
+                        yield {"message":{"content":"Ответ: "},"done":False}
+                    yield {"message":{"content":""},"done":True,"done_reason":"length"}
+                finally:self.closed=True
+        provider=LoopProvider()
+        self.server.provider=provider
+        chat=self.create()
+        raw=self.call("/api/chats/"+chat+"/send","POST",
+                      {"model":"mock:8b","message":"Какая столица Канады? Только название.","thinking":"off","review":"off"},raw=True)
+        frames=[json.loads(line) for line in raw.splitlines()]
+        answer="".join(f.get("text","") for f in frames if f["type"]=="delta")
+        self.assertEqual(answer,"Модель зациклилась. Ответ не завершён.")
+        self.assertTrue(provider.closed)
+        self.assertLess(provider.emitted,20)
+        self.assertEqual(frames[-1]["route"]["generation_guard"]["status"],"repetition")
+        saved=self.server.store.get(chat)["messages"][-1]
+        self.assertEqual(saved["content"],answer)
+        self.assertEqual(saved["routing_result"]["generation_guard"]["status"],"repetition")
+
     def test_explicit_source_request_keeps_normal_context(self):
         chat=self.create()
         self.server.store.append(chat,"user","Столица Австралии?")

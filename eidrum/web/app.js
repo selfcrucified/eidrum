@@ -401,6 +401,7 @@ function routeLabel(route){
   if(route?.contextual_reasoning)name=({amend:"Пересчёт условий",recheck:"Точная перепроверка",clarify:"Уточнение условий"}[route.contextual_reasoning.operation]||name);
   if(route?.checkpoint_extract)name="Код из памяти · дословно";
   if(route?.kind==="source_lookup")name=({field_found:"Точное поле записи",field_missing:"Поле не указано",field_conflict:"Противоречивые значения",text_found:"Дословное извлечение из текста",text_unknown:"Источник не даёт однозначного ответа",text_unverified:"Цитата не подтверждена",text_error:"Сбой извлечения",source_invalid:"Некорректный блок источника"})[route?.source_lookup?.status]||"Только текущий источник";
+  if(route?.generation_guard?.status)name=[name,({repetition:"Зацикливание остановлено",truncated:"Ответ неполный (лимит)"})[route.generation_guard.status]].filter(Boolean).join(" · ");
   if(route?.execution_contract?.output_format_normalized)name=[name,"формат уточнён"].filter(Boolean).join(" · ");
   if(route?.kind==="formalize"){
     if(route.plan_status==="fallback")name="План отклонён · обычный ответ";

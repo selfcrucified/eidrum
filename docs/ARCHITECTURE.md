@@ -863,3 +863,18 @@ and CPU retrieval cost increase with the amount of extracted text, not with the
 amount actually injected into the model. Arbitrary disk files and agent workspace
 artifacts require explicit attachment; image/OCR and full multi-document
 summarization are separate future work.
+
+## Direct factual generation stability
+
+Focused factual/correction calls keep the existing deterministic decode budget.
+Only the exact calibrated tag `huihui_ai/qwen3-abliterated:8b` adds
+repeat_penalty 1.18 and repeat_last_n 128; applying the same options to
+Dolphin degraded the paired score. No settings/weights are changed.
+The bounded lexical generation guard observes direct factual/correction streams
+(excluding explicit repetition requests, agents, review and native thinking).
+It withholds a short tail, stops six consecutive exact short token-phrase
+repetitions with substantial length, and reports a partial answer or a clear
+failure instead of retaining the loop. The stream is closed, no implicit
+second invocation is made, and incomplete generations are labelled rather
+than treated as successful grounding. This is not a semantic repetition or
+factual truth checker; long answers can contain a visible prefix before abort.
