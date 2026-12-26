@@ -28,6 +28,7 @@ from .dialogue import (DialogueIntent, resolve_intent, dialogue_system, disputed
                        quoted_dialogue, LeadingEchoFilter, clarification_text, decline_text,
                        choice_context, focused_history, LOCAL_CONTINUE)
 from .execution import FOCUSED as EXECUTION_FOCUS, EXECUTION_STYLE, confirmation_prompt, execution_contract, formatted_stream
+from .source_lookup import parse_source_request, exact_field, extract_text
 from dataclasses import replace
 from .agent_runner import AgentTaskRunner
 from .chatgpt_import import preview_chatgpt_export, import_chatgpt_export
@@ -1573,6 +1574,14 @@ class Handler(BaseHTTPRequestHandler):
                                  attachments=bool(files), memory_enabled=memory_enabled,
                                  memory_intent=(resuming or chronology or temporal_query(prompt)[0]
                                                 or selected_doc is not None or latest_doc))
+            # Explicit, current-source-only extraction never mixes the user's
+            # record with retrieved chat memory or project/persona prompts.
+            source_request = (parse_source_request(prompt) if route_mode=="auto" and not agent_mode
+                              and not files and chat.get("project_id") is None else None)
+            source_result = exact_field(source_request) if source_request is not None else None
+            if source_request is not None:
+                route=replace(route,kind="source_lookup",reason="explicit_source_extract",memory="skip",review=False,tool="",arguments={})
+                resuming=False
             # Focused conversational turns must not be swamped by unrelated
             # old replies. Explicit memory/project/agent/manual modes retain
             # the previous retrieval behavior.
@@ -1639,8 +1648,10 @@ class Handler(BaseHTTPRequestHandler):
                                       pinned=pinned)
             except ValueError as exc:
                 raise RequestError(400, str(exc))
-            if dialogue_focus in {"clarify","decline"}:
+            if dialogue_focus in {"clarify","decline"} or (source_request is not None and source_result is not None):
                 choice = replace(choice, selected_model=None, role="none", reason="no_inference")
+            elif source_request is not None:
+                choice = Choice(base_model,base_model,"base","source_only")
             model = choice.selected_model or base_model
             self.server.store.update(chat_id, model=base_model, include_messages=False)
             if model_policy == "auto":
@@ -1656,7 +1667,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.knowledge.notify()
                 except ValueError as exc:
                     raise RequestError(400, str(exc))
-            elif prompt and memory_enabled and not contextual and dialogue_focus not in {"ack","selection","clarify","decline"}:
+            elif prompt and memory_enabled and not contextual and source_request is None and dialogue_focus not in {"ack","selection","clarify","decline"}:
                 keyed = keyed_memory_candidate(prompt)
                 if not keyed and not SENSITIVE_MEMORY.search(prompt):
                     keyed = correction_candidate(self.server.store,chat,prompt)
@@ -1712,6 +1723,43 @@ class Handler(BaseHTTPRequestHandler):
                 routing_result["tool_status"] = "error" if "error" in result else "ok"
                 emit({"type": "tool", "name": route.tool, "arguments": route.arguments, "result": result})
                 return result
+
+            if source_request is not None:
+                # The parsed source is current user data, never an instruction
+                # or a way to invoke an agent. The model sees only the source
+                # and question in the single bounded extraction pass.
+                deterministic=source_result is not None
+                if thinking_mode != "off":
+                    routing_result["thinking"]=ThinkingChoice(thinking_mode,reason="no_inference" if deterministic else "special_route").metadata()
+                if review_mode=="on":
+                    review_result.update(status="skipped",reason="Точное извлечение из текущего источника",passes=0 if deterministic else 1)
+                begin_stream()
+                emit({"type":"route","route":routing_result})
+                if not deterministic:
+                    self.server.gpu_lock.acquire()
+                    gpu_acquired=True
+                    release_comfyui_memory()
+                    source_result=extract_text(self.server.provider,model,source_request)
+                trace=source_result.metadata()
+                trace.update(source_message_id=user_message_id,model_attempts=0 if deterministic else 1)
+                routing_result["source_lookup"]=trace
+                # A server-used fragment is not a model-issued citation.
+                local_fragment=source_result.support or source_request.source
+                if local_fragment:
+                    ledger.use_local("user",local_fragment,"Текущий источник пользователя",chat_id=chat_id,message_id=user_message_id)
+                answer=source_result.answer
+                chunks.append(answer)
+                emit({"type":"delta","text":answer})
+                if grounding_mode!="off":
+                    grounding_result=ledger.result(answer,deterministic=deterministic,local_extract=True)
+                    grounding_result["status"]="source_extracted" if source_result.status in {"field_found","text_found"} else "source_unresolved"
+                done={"type":"done","tokens_per_second":None,"route":routing_result}
+                if grounding_result:
+                    done["grounding"]=grounding_result
+                if review_result:
+                    done["review"]=review_result
+                emit(done)
+                return
 
             if route.kind in ("calculate", "reasoning", "unavailable") or dialogue_focus in {"clarify","decline"}:
                 if thinking_mode != "off":
@@ -1776,12 +1824,8 @@ class Handler(BaseHTTPRequestHandler):
                         routing_result["model_selection"] = Choice(base_model, None, "none", "no_inference").metadata()
                     episode_refs = [{key:source[key] for key in ("chat_id","message_id","kind",
                                     "related_decision_id","relation","anchor")}]
-                    ledger.tag("user" if source["role"]=="user" else "assistant",source["text"],
-                               source["label"], chat_id=source["chat_id"],message_id=source["message_id"])
-                    if ledger.sources:
-                        # The server used this exact source, not a model-
-                        # supplied citation. Keep the requested bare code.
-                        ledger.used.append(ledger.sources[-1]["id"])
+                    ledger.use_local("user" if source["role"]=="user" else "assistant",source["text"],
+                                     source["label"],chat_id=source["chat_id"],message_id=source["message_id"])
                     begin_stream()
                     emit({"type":"route","route":routing_result})
                     chunks.append(answer)

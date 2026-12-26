@@ -36,15 +36,14 @@ additional model or independent external verification is performed.
 Grounded turns expose short source markers in context and native tool references
 in a small system manifest; native tool content remains JSON. The bounded
 streaming citation filter retains only incomplete marker suffixes, validates
-references against the turn ledger and substitutes a visible marker for
-invented references. After generation a CPU-only audit compares external URLs
+references against identifiers actually rendered/delivered to the model, not merely registered in the turn ledger, and substitutes a visible marker for invented or undelivered references. Exact URL provenance uses only delivered or server-used fragments. After generation a CPU-only audit compares external URLs
 with tagged input fragments and checks a deliberately narrow set of affirmative first-person, omitted-subject
 and passive test/Git completion claims against current successful tool events.
 An unsupported execution claim also receives a server-authored correction note
 in the answer, so copying the text retains the warning.
 `eidrum/claim_audit.py` additionally checks a narrow set of cited literals
 after completed non-deterministic generation: explicit dates (ISO or DMY),
-version identifiers, marked direct quotes, and RAM/CPU percentages citing
+version identifiers, explicitly labeled letter-digit identifiers, marked direct quotes, and RAM/CPU percentages citing
 one current successful system-status result. The latter uses the exact
 structured field with display-precision rounding, never a different metric.
 Only citations in the same sentence and actually delivered excerpts are
@@ -52,13 +51,13 @@ considered. The audit skips code, hedged examples and ambiguous metrics.
 It uses at most 12,000 characters per ephemeral source, 24,000 answer
 characters and 24 comparisons; truncated unmatched excerpts are inconclusive.
 It adds an audit warning and copy-safe notice for observed mismatches, and
-records weak-only archival/historical provenance separately. Exact literal
+records weak-only archival/historical provenance separately and labels answers relying entirely on such sources as unverified, not false. Exact literal
 presence is not entailment, independent fact-checking, or a confidence score.
 Mentions in quotes/code and general factual claims are not treated as verified.
 A valid marker establishes source availability only, never semantic entailment,
 truth or confidence. Failed/incomplete/uncited responses remain visibly distinct.
 
-The final `grounding_result` stores status, used references with compact previews,
+The final `grounding_result` stores status, separate delivered and locally used counts (the legacy available count remains registered entries), used references with compact previews,
 invalid markers, unmatched action/URL warnings, bounded literal audit results
 and a bounded execution list (not full source text);
 original archive records remain intact. Migration runs on startup and backup
@@ -66,6 +65,41 @@ restore. Current tool result persistence uses valid bounded JSON, including
 explicitly marked previews for oversized outputs. Grounding is opt-out via the
 composer and API. Ordinary no-evidence chat retains the existing streaming
 protocol unless an explicit unsupported action claim is detected.
+
+## Explicit current-source extraction
+
+When a user explicitly asks for a literal field value only from the provided
+data/text below, `source_lookup.py` recognizes a bounded, delimited current
+message. Example:
+
+```text
+Ответь только по данным ниже. Верни только значение поля или «Неизвестно».
+Данные:
+Название: Устройство
+Код гарантии: QY-43
+Вопрос: Какой код гарантии?
+```
+
+With a full key/value record, exact field names (case and whitespace
+normalized) return the actual value on CPU, or `Неизвестно` for missing,
+unspecified or contradictory values. Duplicate identical values are fine;
+different fields/values are not guessed. For prose, use `Текст:` and
+`Верни дословное значение или «Неизвестно».`; one schema-constrained model
+pass receives only a JSON source and question, no archive/persona/tool
+schema. Reject malformed, duplicate-key, truncated or unbacked spans;
+short explicitly named identifier questions additionally require one unique
+literal identifier adjacent to the requested label, not a different field;
+indirect or ambiguous identifiers are conservatively unresolved.
+A found value must occur verbatim inside a supporting span that itself
+occurs in the source, not a substring of another identifier. A narrow
+model-directed override-sentence guard rejects directive text as factual
+support. This does not prove semantic relevance, external truth or general
+prompt-injection resistance. Results record found/missing/conflict/unverified
+status, model attempts and original user message provenance; no model-proposed
+citation or memory suggestion is issued. The source cap is 8,000 characters:
+no silent truncation. Ordinary chat, manual, agent, project and attachment
+paths are not replaced. Explicit self-review/native thinking is skipped for
+this dedicated closed/one-pass route.
 
 ## Adaptive turn routing
 

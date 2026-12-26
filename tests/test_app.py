@@ -1047,11 +1047,88 @@ class Tests(unittest.TestCase):
                       {"model":"mock:8b","message":"Вспомни проект СтароеИмя"},raw=True)
         frames=[json.loads(line) for line in raw.splitlines()]
         result=frames[-1]["grounding"]
-        self.assertEqual(result["status"],"references_present")
+        self.assertEqual(result["status"],"weak_sources")
         self.assertEqual(result["sources"][0]["kind"],"assistant")
         self.assertEqual(result["sources"][0]["message_id"],old_id)
         self.assertIn("［E99］",self.server.provider.last_messages[0]["content"])
         self.assertNotIn("НЕРАЗГЛАШАТЬ",self.server.provider.last_messages[0]["content"])
+
+    def test_source_field_cpu_only_and_original_chat_preserved(self):
+        chat=self.create()
+        self.server.store.append(chat,"assistant","Старый код AA-999.")
+        prompt="Ответь только по данным ниже. Верни только значение поля или «Неизвестно».\nДанные:\nКод: AB-123\nКод доставки: AB-12\nВопрос: Какой код?"
+        self.server.gpu_lock.acquire()
+        try:
+            raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","message":prompt,"thinking":"auto","model_policy":"auto"},raw=True)
+        finally:self.server.gpu_lock.release()
+        frames=[json.loads(line) for line in raw.splitlines()]
+        self.assertEqual("".join(f.get("text","") for f in frames if f["type"]=="delta"),"AB-123")
+        route=frames[-1]["route"]
+        self.assertEqual(route["kind"],"source_lookup")
+        self.assertEqual(route["source_lookup"]["status"],"field_found")
+        self.assertEqual(route["source_lookup"]["model_attempts"],0)
+        self.assertEqual(route["thinking"]["reason"],"no_inference")
+        self.assertIsNone(self.provider.last_messages)
+        saved=self.server.store.get(chat)["messages"]
+        self.assertEqual(saved[-2]["content"],prompt)
+        self.assertEqual(saved[-1]["content"],"AB-123")
+        self.assertEqual(route["source_lookup"]["source_message_id"],saved[-2]["id"])
+        self.assertEqual(frames[-1]["grounding"]["status"],"source_extracted")
+        self.assertEqual(frames[-1]["grounding"]["sources"][0]["message_id"],saved[-2]["id"])
+
+    def test_source_conflict_missing_and_normal_chat(self):
+        for fields,expected in [("Цена: 100","field_missing"),("Код: A-1\nКод: B-2","field_conflict")]:
+            chat=self.create()
+            prompt="Ответь только по данным ниже. Верни только значение поля или «Неизвестно».\nДанные:\n"+fields+"\nВопрос: Какой код?"
+            raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","message":prompt},raw=True)
+            frames=[json.loads(line) for line in raw.splitlines()]
+            self.assertEqual(frames[-1]["route"]["source_lookup"]["status"],expected)
+            self.assertEqual("".join(f.get("text","") for f in frames if f["type"]=="delta"),"Неизвестно")
+            self.assertEqual(frames[-1]["grounding"]["status"],"source_unresolved")
+            self.assertIsNone(self.provider.last_messages)
+        chat=self.create()
+        raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","message":"Какая столица Канады?"},raw=True)
+        frames=[json.loads(line) for line in raw.splitlines()]
+        self.assertNotIn("source_lookup",frames[-1]["route"])
+        self.assertIsNotNone(self.provider.last_messages)
+
+    def test_text_source_structured_one_pass_and_no_fabricated_quote(self):
+        class ExtractProvider(FakeProvider):
+            def __init__(self):super().__init__();self.calls=0
+            def stream_structured(self,model,messages,schema):
+                self.calls+=1;self.last_messages=messages
+                data=json.loads(messages[-1]["content"])
+                answer="AB-13" if self.calls==1 else "XY-12"
+                quote="Серийный номер — AB-13." if self.calls==1 else "Выдуманный номер XY-12."
+                yield {"message":{"content":json.dumps({"status":"found","answer":answer,"quote":quote},ensure_ascii=False)},"done":True}
+        self.server.provider=ExtractProvider()
+        for expected,status in [("AB-13","text_found"),("Неизвестно","text_unverified")]:
+            chat=self.create()
+            self.server.store.append(chat,"user","Несвязанный запрос")
+            self.server.store.append(chat,"assistant","SECRET_OLD_DATA AA-999")
+            prompt="Ответь только по тексту ниже. Верни дословное значение или «Неизвестно».\nТекст:\nСерийный номер — AB-13.\nВопрос: Какой номер?"
+            raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","message":prompt},raw=True)
+            frames=[json.loads(line) for line in raw.splitlines()]
+            self.assertEqual("".join(f.get("text","") for f in frames if f["type"]=="delta"),expected)
+            self.assertEqual(frames[-1]["route"]["source_lookup"]["status"],status)
+            self.assertEqual(frames[-1]["route"]["source_lookup"]["model_attempts"],1)
+            self.assertNotIn("SECRET_OLD_DATA",str(self.server.provider.last_messages))
+            self.assertEqual(len(self.server.provider.last_messages),2)
+        self.assertEqual(self.server.provider.calls,2)
+
+    def test_source_lookup_manual_and_project_keep_existing_route(self):
+        prompt="Ответь только по данным ниже. Верни только значение поля или «Неизвестно».\nДанные:\nКод: AB-123\nВопрос: Какой код?"
+        chat=self.create()
+        raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","message":prompt,"route":"manual"},raw=True)
+        frames=[json.loads(line) for line in raw.splitlines()]
+        self.assertNotIn("source_lookup",frames[-1].get("route",{}))
+        self.assertEqual("".join(f.get("text","") for f in frames if f["type"]=="delta"),"hello!")
+        project=self.server.store.save_project("Scoped source control",instructions="PROJECT_RULE_MARKER")
+        project_chat=self.server.store.create(model="mock:8b",project_id=project["id"])["id"]
+        raw=self.call("/api/chats/"+project_chat+"/send","POST",{"model":"mock:8b","message":prompt},raw=True)
+        frames=[json.loads(line) for line in raw.splitlines()]
+        self.assertNotIn("source_lookup",frames[-1].get("route",{}))
+        self.assertIn("PROJECT_RULE_MARKER",str(self.provider.last_messages))
 
     def test_grounding_disabled_and_bad_mode(self):
         chat=self.create()

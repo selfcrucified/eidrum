@@ -22,6 +22,11 @@ DATE = re.compile(r"(?<![\w.])(?:\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{4})(?!\w
 VERSION = re.compile(r"(?<![\w.])(?:v\s*|верси(?:я|и|ю)\s+|version\s+)(\d+\.\d+\.\d+(?:[-+][\w-]+(?:\.[\w-]+)*)?)(?!\w|\.\d)", re.I)
 # Source versions may be bare numbers (e.g. JSON); a bounded token, not a
 # substring of a different version.
+# Only an explicitly labeled, separated letter-digit literal, not a
+# generic number or an arbitrary occurrence of a hyphenated word.
+IDENTIFIER = re.compile(
+    r"(?<!\w)(?:серийный\s+номер|идентификатор|код(?:\s+(?:гарантии|партии|детали|заказа))?|номер\s+партии|serial\s+number|identifier|batch\s+code)\s*(?:[:=—–-]\s*)?"
+    r"([A-Za-zА-Яа-яЁё]{1,12}-[0-9]{1,12}(?:-[A-Za-zА-Яа-яЁё0-9]{1,12})?)(?![\w-])",re.I)
 QUOTE = re.compile(r"(?:цитат[аы]:?\s*|дословно:?\s*|quote:?\s*|verbatim:?\s*)(?:«([^»\n]{8,160})»|\"([^\"\n]{8,160})\")", re.I)
 METRIC = re.compile(
     r"(?<!\w)(?P<metric>ram(?:\s+usage)?|озу|оперативная память|cpu(?:\s+usage)?|цп|процессор)"
@@ -106,6 +111,10 @@ def audit_claims(answer, evidence):
                 value = m[1]
                 pattern = re.compile(r"(?<![\w.])v?" + re.escape(value) + r"(?![\w+-]|\.\w)", re.I)
                 yield "version", value, lambda: any(pattern.search(s["text"]) for s in selected)
+            for m in IDENTIFIER.finditer(plain):
+                value=m[1]
+                pattern=re.compile(r"(?<![\w-])"+re.escape(value)+r"(?![\w-])")
+                yield "identifier",value,lambda: any(pattern.search(s["text"]) for s in selected)
             normalized_sources = None
             for quote in quotes:
                 if normalized_sources is None:

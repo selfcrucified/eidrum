@@ -400,6 +400,7 @@ function routeLabel(route){
   if(route?.dialogue_focus)name=({fact:"Фактический вопрос",correction:"Исправление ответа",creative:"Творческий ответ",reaction:"Реплика диалога",ack:"Подтверждённое предложение",clarify:"Уточнение",selection:"Выбранный вариант",decline:"Отказ от предложения",followup:"Продолжение реплики",creative_repeat:"Новая шутка"})[route.dialogue_focus]||name;
   if(route?.contextual_reasoning)name=({amend:"Пересчёт условий",recheck:"Точная перепроверка",clarify:"Уточнение условий"}[route.contextual_reasoning.operation]||name);
   if(route?.checkpoint_extract)name="Код из памяти · дословно";
+  if(route?.kind==="source_lookup")name=({field_found:"Точное поле записи",field_missing:"Поле не указано",field_conflict:"Противоречивые значения",text_found:"Дословное извлечение из текста",text_unknown:"Источник не даёт однозначного ответа",text_unverified:"Цитата не подтверждена",text_error:"Сбой извлечения",source_invalid:"Некорректный блок источника"})[route?.source_lookup?.status]||"Только текущий источник";
   if(route?.execution_contract?.output_format_normalized)name=[name,"формат уточнён"].filter(Boolean).join(" · ");
   if(route?.kind==="formalize"){
     if(route.plan_status==="fallback")name="План отклонён · обычный ответ";
@@ -430,16 +431,16 @@ function reviewLabel(review){
 const groundingKinds={user:"Сообщено пользователем",assistant:"Архив ответа ИИ · не подтверждён",archive:"Архивная цитата · не подтверждена",fact:"Сохранённая запись",historical:"Историческая версия",retired:"Отменённая запись",document:"Фрагмент документа",attachment:"Переданные вложения",relationship:"Связь · не доказательство",task:"Состояние задачи",tool:"Вызов инструмента",tool_error:"Ошибка инструмента"};
 const groundingActions={tests:"Запуск тестов",web:"Проверка интернета",git:"Публикация в репозитории",system:"Проверка компьютера",file_read:"Чтение файла",file_write:"Запись файла"};
 function groundingLabel(value){
-  return ({warning:"Есть замечания к достоверности",references_present:"Источники ответа",uncited:"Ответ не сослался на доступные источники",no_sources:"Источников нет",incomplete:"Проверка ссылок не завершена",deterministic:"Локальный результат",conditional_result:"Арифметика проверена · интерпретация не подтверждена",formalization_unverified:"Автоматический расчёт не подтверждён",source_unavailable:"Нет актуального источника"})[value?.status]||"";
+  return ({warning:"Есть замечания к достоверности",references_present:"Источники ответа",weak_sources:"Только непроверенные источники",source_extracted:"Извлечено из текущего источника",source_unresolved:"Ответ не установлен по источнику",uncited:"Ответ не сослался на доступные источники",no_sources:"Источников нет",incomplete:"Проверка ссылок не завершена",deterministic:"Локальный результат",conditional_result:"Арифметика проверена · интерпретация не подтверждена",formalization_unverified:"Автоматический расчёт не подтверждён",source_unavailable:"Нет актуального источника"})[value?.status]||"";
 }
 function appendGrounding(parent,value){
   if(!groundingLabel(value))return;
   const detail=document.createElement("details");detail.className="grounding-details";
-  detail.open=["warning","uncited","no_sources","conditional_result","formalization_unverified"].includes(value.status);
+  detail.open=["warning","weak_sources","source_unresolved","uncited","no_sources","conditional_result","formalization_unverified"].includes(value.status);
   const title=document.createElement("summary");title.textContent=groundingLabel(value)+(value.sources?.length?" · "+value.sources.length:"");
   detail.append(title);
   const note=document.createElement("p");note.className="memory-help";
-  note.textContent=value.status==="conditional_result"?"Исходные числа и операции проверены вычислителем. Выбор операций сделан моделью и может не соответствовать задаче.":value.status==="formalization_unverified"?"План вычислений не прошёл проверку; показан обычный ответ модели без автоматического подтверждения.":"Метки указывают на реально переданные фрагменты, но не гарантируют истинность вывода.";
+  note.textContent=value.status==="conditional_result"?"Исходные числа и операции проверены вычислителем. Выбор операций сделан моделью и может не соответствовать задаче.":value.status==="formalization_unverified"?"План вычислений не прошёл проверку; показан обычный ответ модели без автоматического подтверждения.":value.status==="source_extracted"?"Значение найдено в пользовательском фрагменте дословно; это не подтверждает истинность исходных данных.":value.status==="source_unresolved"?"Недостаточно однозначных данных или не удалось подтвердить дословную цитату.":value.status==="weak_sources"?"Ответ ссылается только на неподтверждённые или исторические данные; это может быть пересказом, но не проверкой факта.":"Метки указывают на реально переданные фрагменты, но не гарантируют истинность вывода.";
   detail.append(note);
   if(value.invalid?.length){
     const p=document.createElement("p");p.className="memory-help";p.textContent="Невыданные метки: "+value.invalid.join(", ");detail.append(p);

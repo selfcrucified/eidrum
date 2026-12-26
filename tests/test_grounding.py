@@ -18,7 +18,7 @@ class GroundingTests(unittest.TestCase):
 
     def test_stream_split_and_invalid_marker(self):
         ledger=EvidenceLedger(required=True)
-        ledger.tag("fact","Budget 90","Fact 1",fact_id=1)
+        ledger.render(ledger.tag("fact","Budget 90","Fact 1",fact_id=1))
         filt=CitationFilter(ledger)
         out="".join(filt.feed(t) for t in ["Answer [","E","1] [E","99] tail [","E2"])+filt.finish()
         self.assertEqual(out,"Answer [E1] [неизвестный источник] tail [неполная ссылка]")
@@ -35,10 +35,10 @@ class GroundingTests(unittest.TestCase):
 
     def test_references_are_not_truth_verdict(self):
         ledger=EvidenceLedger(required=True)
-        ledger.tag("assistant","The moon is cheese","Archive")
+        ledger.render(ledger.tag("assistant","The moon is cheese","Archive"))
         filt=CitationFilter(ledger)
         answer=filt.feed("Moon is cheese [E1]")
-        self.assertEqual(ledger.result(answer)["status"],"references_present")
+        self.assertEqual(ledger.result(answer)["status"],"weak_sources")
         self.assertEqual(ledger.result(answer)["sources"][0]["kind"],"assistant")
 
     def test_action_audit_checks_current_successful_tool_only(self):
@@ -66,7 +66,7 @@ class GroundingTests(unittest.TestCase):
 
     def test_url_provenance_warns_only_if_not_in_fragments(self):
         ledger=EvidenceLedger(required=True)
-        ledger.tag("document","Reference https://example.org/a","Doc")
+        ledger.render(ledger.tag("document","Reference https://example.org/a","Doc"))
         value=ledger.result("https://example.org/a. https://unknown.example/fake")
         self.assertEqual(value["unverified_links"],["https://unknown.example/fake"])
         self.assertEqual(value["status"],"warning")
@@ -149,7 +149,9 @@ class ClaimAuditTests(unittest.TestCase):
         self.assertEqual(out["claim_audit"]["weak_only_sources"], ["E1"])
         self.assertEqual(out["claim_audit"]["issues"], [])
         self.assertEqual(out["claim_audit"]["checked"], 0)
-        self.assertEqual(out["status"], "references_present")
+        self.assertEqual(out["status"], "warning")
+        self.assertEqual(out["invalid"],["E2"])
+        self.assertEqual(out["delivered_count"],1)
 
     def test_error_or_multiple_sources_not_treated_as_metrics(self):
         ledger = self.ledger(("archive", "RAM 90%"))
@@ -171,3 +173,47 @@ class ClaimAuditTests(unittest.TestCase):
         self.assertEqual(out["claim_audit"]["skipped_truncated"], 24)
         self.assertTrue(out["claim_audit"]["limited"])
         self.assertEqual(out["claim_audit"]["checked"], 0)
+
+class DeliveredSourceTests(unittest.TestCase):
+    def test_undelivered_marker_and_url_not_authorized(self):
+        ledger=EvidenceLedger(required=True)
+        ledger.tag("document","Secret https://example.test/hidden","not delivered",document_id=4)
+        shown=ledger.tag("document","Public https://example.test/shown","delivered",document_id=5)
+        ledger.render(shown)
+        f=CitationFilter(ledger)
+        answer=f.feed("A [E1] B [E2] https://example.test/hidden https://example.test/shown")+f.finish()
+        result=ledger.result(answer)
+        self.assertIn("[неизвестный источник]",answer)
+        self.assertEqual(result["invalid"],["E1"])
+        self.assertEqual(result["delivered_count"],1)
+        self.assertEqual([x["id"] for x in result["sources"]],["E2"])
+        self.assertEqual(result["unverified_links"],["https://example.test/hidden"])
+
+    def test_local_source_attribution_does_not_issue_model_marker(self):
+        ledger=EvidenceLedger(required=True)
+        ledger.use_local("user","Код: AB-123","Текущий источник",chat_id="c",message_id=2)
+        f=CitationFilter(ledger)
+        self.assertEqual(f.feed("[E1]"),"[неизвестный источник]")
+        result=ledger.result("AB-123",deterministic=True,local_extract=True)
+        self.assertEqual(result["local_source_count"],1)
+        self.assertEqual(result["delivered_count"],0)
+        self.assertEqual(result["sources"][0]["message_id"],2)
+
+    def test_cited_identifier_not_a_substring_or_unrelated_source(self):
+        ledger=EvidenceLedger(required=True)
+        ledger.render(ledger.tag("document","Код партии AB-123; идентификатор ZZ-10","source"))
+        ledger.render(ledger.tag("document","Код партии AB-12","other"))
+        f=CitationFilter(ledger)
+        answer=f.feed("Код партии AB-12 [E1]. Идентификатор ZZ-10 [E1]. Серийный номер ZZ-11 [E1].")
+        result=ledger.result(answer)
+        audit=result["claim_audit"]
+        self.assertEqual(audit["checked"],3)
+        self.assertEqual(audit["matched"],1)
+        self.assertEqual([i["value"] for i in audit["issues"]],["AB-12","ZZ-11"])
+
+    def test_undelivered_source_not_counted_as_available_to_model(self):
+        ledger=EvidenceLedger(required=True)
+        ledger.tag("document","Never passed","Doc")
+        result=ledger.result("No citation")
+        self.assertEqual(result["status"],"no_sources")
+        self.assertEqual(result["delivered_count"],0)

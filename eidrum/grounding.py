@@ -8,7 +8,7 @@ import re
 import secrets
 import math
 
-from .claim_audit import audit_claims, SOURCE_LIMIT
+from .claim_audit import audit_claims, SOURCE_LIMIT, WEAK
 
 STATIC_LIMIT = 18
 TOTAL_LIMIT = 28
@@ -113,7 +113,8 @@ class EvidenceLedger:
         self.tools = []
         self.invalid = []
         self.used = []
-        self.urls = set()
+        self._source_urls = {}
+        self._local_used = set()
         self._nonce = secrets.token_hex(8)
         self._markers = {}
         self._audit_evidence = {}
@@ -136,10 +137,12 @@ class EvidenceLedger:
         self._audit_evidence[ref["id"]] = {"kind": kind, "text": str(text)[:SOURCE_LIMIT],
                                           "truncated": len(str(text)) > SOURCE_LIMIT}
         # Exact URL presence is provenance only, never web verification.
+        urls=set()
         for url in URL.finditer(str(text)):
-            if len(self.urls) >= 128:
+            if len(urls)>=16:
                 break
-            self.urls.add(url[0].rstrip(".,;:!?")[:300])
+            urls.add(url[0].rstrip(".,;:!?")[:300])
+        self._source_urls[ref["id"]]=urls
         return ref
 
     def tag(self, kind, text, label, **refs):
@@ -157,6 +160,14 @@ class EvidenceLedger:
                  "relationship":"связь/гипотеза", "task":"состояние задачи"}
         self._markers[marker] = "[" + source["id"] + "] (" + kinds.get(kind, kind) + ") "
         return marker + text
+
+    def use_local(self, kind, text, label, **refs):
+        """Record a server-selected literal source without issuing a model citation."""
+        source=self._add(kind,text,label,refs)
+        if source is not None:
+            self._local_used.add(source["id"])
+            self.used.append(source["id"])
+        return source
 
     def render(self, text):
         if not self.active:
@@ -198,7 +209,7 @@ class EvidenceLedger:
 
     def _replace(self, match):
         ref = "E" + match[1]
-        if any(s["id"] == ref for s in self.sources):
+        if ref in self._delivered:
             if ref not in self.used:
                 self.used.append(ref)
             return "[" + ref + "]"
@@ -210,7 +221,7 @@ class EvidenceLedger:
         # Exclude quotes and code in which an action is merely being discussed.
         answer = re.sub(r"```[\s\S]*?(?:```|$)|`[^`\n]*`|«[^»]*»|\"[^\"\n]*\"", "", answer)
         successful = {item["name"] for item in self.tools if item["success"]}
-        has_attachment = any(s["kind"] in {"attachment", "document"} for s in self.sources)
+        has_attachment = any(s["kind"] in {"attachment", "document"} and s["id"] in self._delivered for s in self.sources)
         sentences = re.split(r"(?<=[.!?])\s+|\n+", answer)
         return [name for name, pattern, tools in ACTION_PATTERNS
                 if (pattern.search(answer) or (name in PASSIVE_PATTERNS and any(
@@ -229,19 +240,23 @@ class EvidenceLedger:
                 "Не считай эти действия подтверждёнными.")
 
     def result(self, answer, *, complete=True, deterministic=False, unavailable=False,
-               conditional=False, plan_fallback=False):
-        warnings = self.action_warnings(answer) if self.mode != "off" else []
+               conditional=False, plan_fallback=False, local_extract=False):
+        warnings = self.action_warnings(answer) if self.mode != "off" and not local_extract else []
         unknown_urls = []
+        actual_ids=self._delivered | self._local_used
+        if deterministic or conditional or plan_fallback:
+            actual_ids=actual_ids | {s["id"] for s in self.sources if s["kind"] in {"tool","tool_error"}}
+        actual_urls={url for ref in actual_ids for url in self._source_urls.get(ref,())}
         if self.active:
             for url in URL.findall(answer):
                 url = url.rstrip(".,;:!?")[:300]
-                if url not in self.urls and url not in unknown_urls and len(unknown_urls) < 8:
+                if url not in actual_urls and url not in unknown_urls and len(unknown_urls) < 8:
                     unknown_urls.append(url[:300])
         if not (self.active or warnings or deterministic or unavailable or conditional or plan_fallback):
             return {}
         audit = (audit_claims(answer, {key: self._audit_evidence[key] for key in self._delivered
                                        if key in self.used})
-                 if self.active and complete and not (deterministic or unavailable or conditional) else None)
+                 if self.active and complete and not (deterministic or unavailable or conditional or local_extract) else None)
         if unavailable:
             status = "source_unavailable"
         elif not complete:
@@ -255,14 +270,16 @@ class EvidenceLedger:
         elif deterministic:
             status = "deterministic"
         elif self.used:
-            status = "references_present"
+            status = ("weak_sources" if all(self._audit_evidence[ref]["kind"] in WEAK for ref in self.used)
+                      else "references_present")
         elif self.required:
-            status = "uncited" if self.sources else "no_sources"
+            status = "uncited" if actual_ids else "no_sources"
         else:
             status = "available"
         selected = [s for s in self.sources if s["id"] in self.used or
                     ((deterministic or conditional or plan_fallback) and s["kind"] in {"tool", "tool_error"})]
-        result = {"status": status, "available_count": len(self.sources), "sources": selected,
+        result = {"status": status, "available_count": len(self.sources), "delivered_count": len(self._delivered),
+                  "local_source_count": len(self._local_used), "sources": selected,
                 "invalid": list(self.invalid), "action_warnings": warnings,
                 "unverified_links": unknown_urls, "executed_tools": self.tools[:TOTAL_LIMIT]}
         if audit is not None:
