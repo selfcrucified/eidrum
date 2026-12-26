@@ -2,7 +2,7 @@ import json
 import sqlite3
 import unittest
 
-from eidrum.review import MAX_CONTEXT, MAX_DRAFT, migrate_review_schema, reviewed_stream, wants_review
+from eidrum.review import CRITIQUE_SCHEMA, MAX_CONTEXT, MAX_DRAFT, migrate_review_schema, reviewed_stream, wants_review
 
 
 class ScriptedProvider:
@@ -131,3 +131,58 @@ class ReviewTests(unittest.TestCase):
             migrate_review_schema(db)
             migrate_review_schema(db)
             self.assertEqual(db.execute("SELECT review_result FROM messages").fetchone()[0], "{}")
+
+    def test_structured_critic_only_and_recheck(self):
+        class StructuredProvider(ScriptedProvider):
+            schemas = []
+            def stream_structured(self, model, messages, schema):
+                self.schemas.append(schema)
+                return self.stream(model,messages)
+        provider=StructuredProvider("41",verdict("revise","wrong"),"42",verdict("pass"))
+        result={}
+        messages=[{"role":"user","content":"What is 6 times 7?"}]
+        chunks=list(reviewed_stream(provider,"local:8b",messages,result,lambda _:None))
+        self.assertEqual(chunks[-1]["message"]["content"],"42")
+        self.assertEqual(result["status"],"revised")
+        self.assertEqual(provider.schemas,[CRITIQUE_SCHEMA,CRITIQUE_SCHEMA])
+        self.assertEqual(len(provider.calls),4)
+
+    def test_duplicate_fields_cannot_pass_review(self):
+        for raw in ('{"verdict":"revise","verdict":"pass","issues":[]}',
+                    '{"verdict":"pass","issues":["wrong"],"issues":[]}'):
+            text,result,_,p=self.run_review("42",raw)
+            self.assertEqual(text,"42")
+            self.assertEqual(result["status"],"failed")
+            self.assertEqual(len(p.calls),2)
+
+
+    def test_exact_review_repairs_wrong_draft_without_auditor_or_second_model_pass(self):
+        for prompt,draft,expected in (
+            ("Сколько составляет 15% от 240? Ответь только числом.","48","36"),
+            ("Все A являются B. Все B являются C. Следует ли, что все A являются C? Ответь ровно ДА или НЕТ.","НЕТ","ДА"),
+            ("Сколько процентов составляет 21 от 84? Ответь только числом.","25%","25"),
+        ):
+            with self.subTest(prompt=prompt):
+                text,result,stages,p=self.run_review(draft,messages=[{"role":"user","content":prompt}])
+                self.assertEqual(text,expected)
+                self.assertEqual(result["status"],"revised")
+                self.assertEqual(result["method"],"symbolic")
+                self.assertEqual(result["passes"],1)
+                self.assertEqual(stages,["draft","review"])
+                self.assertEqual(len(p.calls),1)
+
+    def test_exact_review_correct_and_incomplete_draft(self):
+        messages=[{"role":"user","content":"15% от 240? Ответь только числом."}]
+        text,result,_,p=self.run_review("36",messages=messages)
+        self.assertEqual((text,result["status"],result["method"],len(p.calls)),("36","passed","symbolic",1))
+        text,result,_,p=self.run_review([{"message":{"content":"4"},"done":True,"done_reason":"length"}],messages=messages)
+        self.assertEqual((text,result["status"],result["method"],len(p.calls)),("36","revised","symbolic",1))
+
+    def test_exact_review_does_not_replace_freeform_or_quoted_task(self):
+        for prompt in ("15% от 240? Объясни как.","Цитата: «15% от 240? Ответь только числом.»",
+                       "15% от 240?","Как вычислить 15% от 240? Ответь только числом."):
+            text,result,_,p=self.run_review("Объяснение",verdict("pass"),messages=[{"role":"user","content":prompt}])
+            self.assertEqual(text,"Объяснение")
+            self.assertEqual(result["status"],"passed")
+            self.assertNotIn("method",result)
+            self.assertEqual(len(p.calls),2)

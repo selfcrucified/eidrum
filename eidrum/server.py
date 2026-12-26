@@ -1579,6 +1579,10 @@ class Handler(BaseHTTPRequestHandler):
             initial_recent = (self.server.store.recent_messages(chat_id, max(RECENT_MESSAGES, 2*MAX_CHAIN+2) if amendment else RECENT_MESSAGES)
                               if route_mode == "auto" and (route.kind == "chat" or amendment) else None)
             contextual = derive_contextual(prompt, initial_recent or []) if amendment else None
+            # The wider replay window only serves the closed parser. Ordinary
+            # inference and correction retrieval keep their original history bound.
+            if initial_recent is not None:
+                initial_recent = initial_recent[:RECENT_MESSAGES]
             if contextual:
                 route = replace(route, kind="reasoning", reason="contextual_" + contextual.operation,
                                 review=False, memory="skip", tool="solve_symbolic", arguments=contextual.result())

@@ -367,6 +367,27 @@ class Tests(unittest.TestCase):
         self.assertEqual(saved[-1]["content"], "Исправленный ответ")
         self.assertEqual(saved[-1]["review_result"], frames[-1]["review"])
 
+    def test_manual_exact_review_corrects_without_second_inference(self):
+        class WrongProvider(FakeProvider):
+            def __init__(self): self.calls=0
+            def stream(self, model, messages, tools=None):
+                self.calls+=1
+                yield {"message":{"content":"48"},"done":True}
+        provider=WrongProvider()
+        self.server.provider=provider
+        chat=self.create()
+        raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b",
+                      "message":"15% от 240? Ответь только числом.","route":"manual",
+                      "review":"on","thinking":"off","grounding":"off"},raw=True)
+        frames=[json.loads(line) for line in raw.splitlines()]
+        self.assertEqual("".join(f["text"] for f in frames if f["type"]=="delta"),"36")
+        self.assertEqual(frames[-1]["review"]["method"],"symbolic")
+        self.assertEqual(frames[-1]["review"]["status"],"revised")
+        self.assertEqual(provider.calls,1)
+        saved=self.call("/api/chats/"+chat)["messages"][-1]
+        self.assertEqual(saved["content"],"36")
+        self.assertEqual(saved["review_result"],frames[-1]["review"])
+
     def test_chat_review_invalid_mode_and_default_fast_reply(self):
         chat = self.create()
         with self.assertRaises(HTTPError) as cm:
@@ -450,6 +471,57 @@ class Tests(unittest.TestCase):
                 self.assertEqual(trace["source_message_ids"][0],root)
                 self.assertEqual(frames[-1]["route"]["kind"],"reasoning")
                 self.assertEqual([m for m in self.call("/api/chats/"+chat)["messages"] if m["role"]=="user"][-1]["content"],prompt)
+            self.assertIsNone(self.provider.last_messages)
+        finally:
+            self.server.gpu_lock.release()
+
+    def test_contextual_clarification_resolution_and_long_replay_without_gpu(self):
+        chat=self.create()
+        root=self.server.store.append(chat,"user","10% от 10?")
+        self.server.store.append(chat,"assistant","900")
+        self.server.gpu_lock.acquire()
+        try:
+            def send(prompt):
+                raw=self.call("/api/chats/"+chat+"/send","POST",
+                              {"model":"mock:8b","message":prompt,"review":"off"},raw=True)
+                frames=[json.loads(line) for line in raw.splitlines()]
+                trace=frames[-1]["route"]["contextual_reasoning"]
+                self.assertEqual(frames[-1]["route"]["kind"],"reasoning")
+                self.assertEqual(trace["source_message_ids"][0],root)
+                saved=self.call("/api/chats/"+chat)["messages"][-1]
+                self.assertEqual(saved["routing_result"],frames[-1]["route"])
+                return saved["content"],trace
+            answer,trace=send("замени 10 на 20")
+            self.assertIn("процент (10%)",answer)
+            self.assertEqual(trace["operation"],"clarify")
+            self.assertEqual(len(trace["pending_options"]),2)
+            answer,trace=send("процент")
+            self.assertEqual(answer,"2")
+            self.assertEqual(trace["operation"],"resolve")
+            self.assertEqual(trace["effective_prompt"],"20% от 10?")
+            for n in range(100,1100,100):
+                answer,trace=send(f"а от {n}?")
+                self.assertEqual(answer,str(n//5))
+            answer,trace=send("перепроверь ответ")
+            self.assertEqual(answer,"200")
+            self.assertGreater(len(trace["source_message_ids"]),8)
+            self.assertIsNone(self.provider.last_messages)
+        finally:
+            self.server.gpu_lock.release()
+
+    def test_contextual_logical_premise_recheck_http(self):
+        chat=self.create()
+        self.server.store.append(chat,"user","Все A являются B. Все B являются C. Следует ли, что все A являются C?")
+        self.server.store.append(chat,"assistant","ДА")
+        self.server.gpu_lock.acquire()
+        try:
+            for prompt in ("Замени условие «Все B являются C» на «Все C являются B»","перепроверь ответ"):
+                raw=self.call("/api/chats/"+chat+"/send","POST",
+                              {"model":"mock:8b","message":prompt,"review":"auto"},raw=True)
+                frames=[json.loads(line) for line in raw.splitlines()]
+                self.assertEqual("".join(f["text"] for f in frames if f["type"]=="delta"),"НЕТ")
+                self.assertEqual(frames[-1]["route"]["kind"],"reasoning")
+                self.assertIn("Все C являются B",frames[-1]["route"]["contextual_reasoning"]["effective_prompt"])
             self.assertIsNone(self.provider.last_messages)
         finally:
             self.server.gpu_lock.release()

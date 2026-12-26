@@ -2,9 +2,32 @@
 import json
 import re
 
+from .reasoning import LEAD, norm, solve_prompt, split_format
+
 MAX_CONTEXT = 26000
 MAX_DRAFT = 10000
 MAX_CRITIQUE = 1800
+# Request constrained JSON and deterministic sampling from supported adapters.
+# The result is still validated locally; the critic is not a truth oracle.
+CRITIQUE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "verdict": {"type": "string", "enum": ["pass", "revise", "uncertain"]},
+        "issues": {"type": "array", "items": {"type": "string", "maxLength": 350},
+                   "maxItems": 3},
+    },
+    "required": ["verdict", "issues"],
+    "additionalProperties": False,
+}
+
+
+def _unique_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate review field")
+        result[key] = value
+    return result
 # Auto mode is intentionally narrow: explicit requests to verify the answer.
 AUTO_REVIEW = re.compile(
     r"\b(?:перепроверь\s+(?:ответ|себя|выводы?|расч[её]ты?)|"
@@ -23,8 +46,10 @@ def wants_review(mode, prompt):
     return mode == "on" or (mode == "auto" and bool(AUTO_REVIEW.search(prompt)))
 
 
-def _collect(provider, model, messages, limit):
-    stream = provider.stream(model, messages)
+def _collect(provider, model, messages, limit, *, schema=None):
+    structured = getattr(provider, "stream_structured", None)
+    stream = (structured(model, messages, schema) if schema is not None and callable(structured)
+              else provider.stream(model, messages))
     parts, size = [], 0
     try:
         for chunk in stream:
@@ -69,8 +94,8 @@ def _critique(provider, model, messages, draft):
         )},
         {"role": "user", "content": payload},
     ]
-    raw, _ = _collect(provider, model, request, MAX_CRITIQUE)
-    value = json.loads(raw)
+    raw, _ = _collect(provider, model, request, MAX_CRITIQUE, schema=CRITIQUE_SCHEMA)
+    value = json.loads(raw, object_pairs_hook=_unique_pairs)
     if not isinstance(value, dict) or set(value) != {"verdict", "issues"}:
         raise ValueError("Invalid review schema")
     verdict, issues = value["verdict"], value["issues"]
@@ -81,6 +106,24 @@ def _critique(provider, model, messages, draft):
     if (verdict == "pass" and issues) or (verdict != "pass" and not issues):
         raise ValueError("Inconsistent review verdict")
     return verdict, issues
+
+
+def _exact_review_answer(messages):
+    """Independently answer a complete, explicitly terse recognized task.
+
+    Do not infer operands from the draft, a quoted archive, attachments, or
+    arbitrary prose; never overwrite explanatory answers or unfamiliar tasks.
+    """
+    if not messages or messages[-1].get("role") != "user":
+        return None
+    content = messages[-1].get("content", "")
+    if not isinstance(content,str):
+        return None
+    _, form = split_format(LEAD.sub("",norm(content),count=1))
+    if form not in {"number","boolean","name","word","terse"}:
+        return None
+    solution = solve_prompt(content)
+    return solution if solution is not None and solution.status=="solved" else None
 
 
 def reviewed_stream(provider, model, messages, metadata, stage):
@@ -121,6 +164,16 @@ def reviewed_stream(provider, model, messages, metadata, stage):
     if final is None:
         raise ValueError("Incomplete draft stream")
     draft = "".join(c.get("message", {}).get("content", "") for c in buffered)
+    exact = _exact_review_answer(messages)
+    if exact is not None:
+        # The model's confidence cannot override a closed, exact result. A
+        # model critic/repair adds cost and may repeat the original mistake.
+        stage("review")
+        complete = final.get("done_reason") != "length" and draft.strip() == exact.answer
+        metadata.update(status="passed" if complete else "revised", reason="", passes=1,
+                        method="symbolic", rule=exact.rule)
+        yield {**final, "message":{"content":exact.answer}, "done":True, "done_reason":"stop"}
+        return
     if not draft.strip() or final.get("done_reason") == "length":
         metadata.update(status="uncertain", reason="Черновик не завершён", passes=1)
         yield from buffered

@@ -423,6 +423,7 @@ function routeLabel(route){
   return name;
 }
 function reviewLabel(review){
+  if(review?.method==="symbolic")return ({passed:"Локальная проверка: ответ совпал",revised:"Локальная проверка: ответ исправлен"})[review.status]||"";
   return ({passed:"Самопроверка: замечаний нет",revised:"Самопроверка: исправлено и повторно проверено",uncertain:"Самопроверка: остались сомнения",failed:"Самопроверка не удалась",skipped:"Самопроверка пропущена"})[review?.status]||"";
 }
 const groundingKinds={user:"Сообщено пользователем",assistant:"Архив ответа ИИ · не подтверждён",archive:"Архивная цитата · не подтверждена",fact:"Сохранённая запись",historical:"Историческая версия",retired:"Отменённая запись",document:"Фрагмент документа",attachment:"Переданные вложения",relationship:"Связь · не доказательство",task:"Состояние задачи",tool:"Вызов инструмента",tool_error:"Ошибка инструмента"};
@@ -514,7 +515,7 @@ function renderMessages(messages){
     }
     if(reviewLabel(m.review_result)){
       const info=document.createElement("p");info.className="memory-help";
-      info.textContent=reviewLabel(m.review_result)+(m.review_result.reason?" · "+m.review_result.reason:"")+(m.review_result.passes===0?"":" (та же модель, без внешней проверки)");
+      info.textContent=reviewLabel(m.review_result)+(m.review_result.reason?" · "+m.review_result.reason:"")+(m.review_result.method==="symbolic"?" (точный вычислитель)":m.review_result.passes===0?"":" (та же модель, без внешней проверки)");
       content.parentElement.append(info);
     }
     appendGrounding(content.parentElement,m.grounding_result);
