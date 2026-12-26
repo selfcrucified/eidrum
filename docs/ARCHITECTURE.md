@@ -379,8 +379,19 @@ Confirmation normalization applies only to the inference message, never stored
 user text. The offer's tail is retained under the bounded context budget.
 Reactions and joke continuations quote nearby roles as unverified data rather
 than model-role examples. An ambiguous confirmation is handled by a closed
-clarification reply before acquiring the GPU slot; it never chooses a variant. Long revisions and
-special/context-sensitive routes stay on the original path. No new classifier
+clarification reply before acquiring the GPU slot; it never chooses a variant.
+A later explicit ordinal or exact label can select from a terminal list of up
+to five options, including across up to two persisted deterministic
+clarifications. The selection trace identifies the original assistant row;
+the cited options are inference data, not verified claims. A clear rejection
+of a terminal offer also requires no inference. Short continuations use only
+the current chat when a recent user/assistant pair exists. The bounded local
+context reserves the original substantive user request, the answer anchor
+and nearby short user turns; long text retains both ends and, when matched,
+a relevant middle excerpt. A recent explicit courtesy exchange may be skipped.
+The rules do not recognize arbitrary implicit intent and are disabled for
+explicit grounding/review, manual, project and attachment routes.
+Long revisions and special/context-sensitive routes stay on the original path. No new classifier
 or model invocation is required for these choices. LeadingEchoFilter buffers
 only a possible initial source marker/label in ungrounded focused automatic
 streams, then emits normal chunks. Existing source mode and explicit literal

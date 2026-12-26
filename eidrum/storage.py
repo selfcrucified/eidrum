@@ -296,11 +296,19 @@ class Store:
                     WHERE memory_mode='shared' OR (memory_mode IN ('personal','mixed')
                     AND persona_profile_id IS NOT NULL))""").rowcount
 
-    def recent_messages(self, chat_id, limit=16):
+    def recent_messages(self, chat_id, limit=16, *, include_routing=False):
+        fields="id,role,content,attachments,persona_name" + (",routing_result" if include_routing else "")
         with self.connect() as db:
-            rows = db.execute("""SELECT id,role,content,attachments,persona_name FROM messages
-                                WHERE chat_id=? ORDER BY id DESC LIMIT ?""", (chat_id, limit)).fetchall()
-            return [{**dict(row), "attachments": json.loads(row["attachments"] or "[]")} for row in rows]
+            rows = db.execute("SELECT "+fields+" FROM messages WHERE chat_id=? ORDER BY id DESC LIMIT ?",(chat_id,limit)).fetchall()
+            result=[{**dict(row),"attachments":json.loads(row["attachments"] or "[]")} for row in rows]
+            if include_routing:
+                for row in result:
+                    try:
+                        trace=json.loads(row["routing_result"] or "{}")
+                        row["routing_result"]=trace if isinstance(trace,dict) else {}
+                    except (ValueError,TypeError):
+                        row["routing_result"]={}
+            return result
 
     def recall_messages(self, chat, terms, before_id=None, limit=8, recent_fallback=False, *, as_of=None, prefer_recent=False):
         """Search current older turns plus scope-compatible other conversations."""

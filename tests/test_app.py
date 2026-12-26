@@ -810,6 +810,77 @@ class Tests(unittest.TestCase):
         frames=[json.loads(line) for line in raw.splitlines()]
         self.assertEqual(frames[-1]["route"]["dialogue_focus"],"ack")
 
+    def test_choice_after_deterministic_clarification_persists_original_prompt(self):
+        chat=self.create()
+        root=self.server.store.append(chat,"user","Подбери устройство до 5000 рублей.")
+        source=self.server.store.append(chat,"assistant","1. Тихое устройство\n2. Быстрое устройство\nКакой вариант выбираешь?")
+        raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","message":"да"},raw=True)
+        frames=[json.loads(line) for line in raw.splitlines()]
+        self.assertEqual(frames[-1]["route"]["dialogue_intent"]["option_count"],2)
+        self.assertEqual(frames[-1]["route"]["dialogue_intent"]["anchor_message_id"],source)
+        self.assertIsNone(self.provider.last_messages)
+        raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","message":"второй"},raw=True)
+        frames=[json.loads(line) for line in raw.splitlines()]
+        self.assertEqual(frames[-1]["route"]["dialogue_focus"],"selection")
+        self.assertEqual(frames[-1]["route"]["dialogue_intent"]["selected_index"],2)
+        self.assertEqual(frames[-1]["route"]["dialogue_intent"]["anchor_message_id"],source)
+        self.assertIn("Быстрое устройство — ВЫБРАН ПОЛЬЗОВАТЕЛЕМ",str(self.provider.last_messages))
+        self.assertIn("до 5000 рублей",str(self.provider.last_messages))
+        self.assertEqual(self.provider.last_messages[-1]["content"],"Выбираю вариант 2.")
+        self.assertEqual(self.server.store.get(chat)["messages"][-2]["content"],"второй")
+
+    def test_declined_offer_is_cpu_only_and_no_memory_suggestion(self):
+        chat=self.create()
+        self.server.store.append(chat,"user","Сравни модели.")
+        self.server.store.append(chat,"assistant","Хочешь, я выведу таблицу?")
+        self.server.gpu_lock.acquire()
+        try:
+            raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","message":"нет"},raw=True)
+        finally:
+            self.server.gpu_lock.release()
+        frames=[json.loads(line) for line in raw.splitlines()]
+        self.assertTrue(frames[-1]["route"]["deterministic_decline"])
+        self.assertEqual(frames[-1]["route"]["dialogue_focus"],"decline")
+        self.assertIsNone(self.provider.last_messages)
+        self.assertEqual(self.server.store.get(chat)["messages"][-2]["content"],"нет")
+
+    def test_long_followup_is_local_and_preserves_task_constraint(self):
+        chat=self.create()
+        other=self.create()
+        self.server.store.append(other,"assistant","Гарантию и устройство обрабатывает ОБЛАЧНЫЙ_МАРКЕР.")
+        self.server.store.append(chat,"user","Другая тема: OLD_UNRELATED")
+        self.server.store.append(chat,"assistant","OLD_ANSWER")
+        self.server.store.append(chat,"user","Сравни устройства, бюджет 5000. "+("описание "*400)+"Только локальные модели.")
+        self.server.store.append(chat,"assistant","НАЧАЛО. "+("наполнитель "*300)+"Гарантию три года. "+("наполнитель "*300)+"КОНЕЦ.")
+        raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","message":"а про гарантию?"},raw=True)
+        frames=[json.loads(line) for line in raw.splitlines()]
+        self.assertEqual(frames[-1]["route"]["dialogue_focus"],"followup")
+        sent=str(self.provider.last_messages)
+        self.assertIn("Гарантию три года",sent)
+        self.assertIn("бюджет 5000",sent)
+        self.assertIn("Только локальные модели",sent)
+        self.assertNotIn("OLD_UNRELATED",sent)
+        self.assertNotIn("ОБЛАЧНЫЙ_МАРКЕР",sent)
+
+    def test_bare_continuation_is_local_only_in_current_dialogue(self):
+        other=self.create()
+        self.server.store.append(other,"user","OLD_ARCHIVE_TASK")
+        self.server.store.append(other,"assistant","Архив.")
+        chat=self.create()
+        self.server.store.append(chat,"user","Новая задача: дай план обучения.")
+        self.server.store.append(chat,"assistant","Следующий этап — составить упражнения.")
+        raw=self.call("/api/chats/"+chat+"/send","POST",{"model":"mock:8b","message":"продолжай"},raw=True)
+        frames=[json.loads(line) for line in raw.splitlines()]
+        self.assertIn(frames[-1]["route"]["dialogue_focus"],("followup","ack"))
+        self.assertEqual(frames[-1]["route"]["memory"],"local")
+        self.assertIn("дай план обучения",str(self.provider.last_messages))
+        self.assertNotIn("OLD_ARCHIVE_TASK",str(self.provider.last_messages))
+        chat2=self.create()
+        raw=self.call("/api/chats/"+chat2+"/send","POST",{"model":"mock:8b","message":"продолжай"},raw=True)
+        frames=[json.loads(line) for line in raw.splitlines()]
+        self.assertEqual(frames[-1]["route"]["kind"],"memory")
+        self.assertNotIn("dialogue_focus",frames[-1]["route"])
+
     def test_reaction_quotes_untrusted_reply_and_strips_emitted_metadata(self):
         class EchoProvider(FakeProvider):
             def stream(self,model,messages,tools=None):

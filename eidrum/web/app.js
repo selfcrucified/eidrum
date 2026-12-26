@@ -397,7 +397,7 @@ function message(role,content,personaName=null){
 function scrollDown(){ $("conversation").scrollTop=$("conversation").scrollHeight; }
 function routeLabel(route){
   let name=({fast:"Быстрый ответ",memory:"Поиск в памяти",review:"Углублённая проверка",tool:"Локальный инструмент",calculate:"Точный расчёт",reasoning:"Символьное решение",formalize:"Формализация задачи",unavailable:"Нет актуального источника",agent:"Агент"})[route?.kind]||"";
-  if(route?.dialogue_focus)name=({fact:"Фактический вопрос",correction:"Исправление ответа",creative:"Творческий ответ",reaction:"Реплика диалога",ack:"Подтверждённое предложение",clarify:"Уточнение",followup:"Продолжение реплики",creative_repeat:"Новая шутка"})[route.dialogue_focus]||name;
+  if(route?.dialogue_focus)name=({fact:"Фактический вопрос",correction:"Исправление ответа",creative:"Творческий ответ",reaction:"Реплика диалога",ack:"Подтверждённое предложение",clarify:"Уточнение",selection:"Выбранный вариант",decline:"Отказ от предложения",followup:"Продолжение реплики",creative_repeat:"Новая шутка"})[route.dialogue_focus]||name;
   if(route?.contextual_reasoning)name=({amend:"Пересчёт условий",recheck:"Точная перепроверка",clarify:"Уточнение условий"}[route.contextual_reasoning.operation]||name);
   if(route?.checkpoint_extract)name="Код из памяти · дословно";
   if(route?.kind==="formalize"){
