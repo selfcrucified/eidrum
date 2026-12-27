@@ -95,7 +95,7 @@ class LogicalRules(unittest.TestCase):
         )
         for p, answer in examples:
             self.assert_answer(p,answer)
-        self.assertIsNone(solve_prompt("Некоторые A являются B. Может ли A являться C?"))
+        self.assert_answer("Некоторые A являются B. Может ли A являться C?", "ДА")
         self.assertIsNone(solve_prompt("Все A являются B. Ни один A не является B. Следует ли, что все A являются C?"))
 
     def test_classes_against_independent_truth_table(self):
@@ -123,10 +123,11 @@ class LogicalRules(unittest.TestCase):
             ("Если A, B. B. Следует ли из этого обязательно, что A?","НЕТ"),
         ):
             self.assert_answer(p, answer, "implication")
+        # These previously unsupported symbolic forms now have exact proofs.
         for p in ("Если A и B, C. C. Следует ли из этого обязательно, что A?",
                   "Если A, B. Не B. Следует ли из этого обязательно, что A?",
                   "Если A, B. C. Следует ли из этого обязательно, что A?"):
-            self.assertIsNone(solve_prompt(p))
+            self.assert_answer(p,"НЕТ","implication")
 
     def test_orders_unique_ambiguous_and_contradiction(self):
         cases = (

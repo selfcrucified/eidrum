@@ -47,6 +47,7 @@ from .continuation import (TASK_CHARS, task_checkpoints, task_reference, resume_
 from .review import migrate_review_schema, reviewed_stream
 from .routing import AUTO_TOOL_NAMES, choose_route, context_limits, migrate_routing_schema
 from .contextual_reasoning import derive_contextual, parse_edit, MAX_CHAIN
+from .reasoning import LOGICAL_RULES
 from .model_routing import Choice, choose_model, get_settings as model_routing_settings, save_settings as save_model_routing
 from .model_calibration import MAX_REPORT_CHARS, installed_digests, recommend as recommend_calibrated_models
 from .thinking import DEPTH_MODES, ThinkingChoice, choose_thinking, thinking_stream
@@ -1787,6 +1788,9 @@ class Handler(BaseHTTPRequestHandler):
                     # from current or recent user text, never from model/tool input.
                     result = route.arguments
                     routing_result.update(tool="solve_symbolic", tool_status="ok")
+                    if result["rule"] in LOGICAL_RULES:
+                        routing_result["logic_proof"] = {"rule": result["rule"], "status": result["status"],
+                                                         "steps": result["steps"]}
                     emit({"type": "tool", "name": "solve_symbolic",
                           "arguments": {"rule": result["rule"]}, "result": result})
                     answer = result["result"]

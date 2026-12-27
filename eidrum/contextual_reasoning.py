@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import re
 from .reasoning import (NUMBER, PERCENT_OF, PERCENT_RATIO, PERCENT_CHANGE,
                         PERCENT_DELTA, BATCH, LINEAR, norm, split_format,
-                        fraction, solve_prompt, Solution, LEAD)
+                        fraction, solve_prompt, Solution, LEAD, LOGICAL_RULES)
 
 MAX_CHAIN = 24
 RULES = (PERCENT_OF, PERCENT_RATIO, PERCENT_CHANGE, PERCENT_DELTA, BATCH, LINEAR)
@@ -20,7 +20,6 @@ PARAMETERS = {
     LINEAR: {"a":("коэффициент при x",("коэффициент","коэффициент при x")), "b":("свободный член",("свободный член","слагаемое")), "c":("правая часть",("правая часть","правую часть","число справа"))},
 }
 LABELS = frozenset(alias for fields in PARAMETERS.values() for _, aliases in fields.values() for alias in aliases)
-LOGICAL_RULES = {"class_possibility", "class_entailment", "implication", "partial_order"}
 
 @dataclass(frozen=True)
 class Edit:

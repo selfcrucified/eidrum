@@ -424,6 +424,9 @@ class Tests(unittest.TestCase):
             ("Из партии в 240 деталей 15% отбраковали, затем вернули в годные 6 из отбракованных. Сколько теперь годных? Ответь только числом.", "210", "batch_yield"),
             ("Все A являются B. Все B являются C. Ни один C не является D. Может ли A являться D?", "НЕТ", "class_possibility"),
             ("A раньше C; B раньше C. Кто первым?", "Недостаточно данных для однозначного ответа.", "partial_order"),
+            ("Если A, B. Не B. Следует ли из этого обязательно, что не A?", "ДА", "implication"),
+            ("Если A, B. A. Не B. Следует ли из этого обязательно, что C?", "Условия противоречат друг другу.", "implication"),
+            ("Все A являются B. Существует A. Ни один A не является B. Совместимы ли условия?", "НЕТ", "class_consistency"),
             ("Из партии в 7 деталей 10% отбраковали. Сколько годных?", "Недостаточно данных: не указано правило округления.", "batch_yield"),
             ("Python 3: print(sum([4,7,2,9,5][1::2])). Какое число напечатает программа? Только число.", "16", "literal_python_expression"),
         ]
@@ -454,6 +457,11 @@ class Tests(unittest.TestCase):
             saved=self.call("/api/chats/"+chat)["messages"][-1]
             self.assertEqual(saved["content"],expected)
             self.assertEqual(saved["routing_result"],frames[-1]["route"])
+            from eidrum.reasoning import LOGICAL_RULES
+            if rule in LOGICAL_RULES:
+                proof=saved["routing_result"]["logic_proof"]
+                self.assertEqual(proof["steps"],tool["result"]["steps"])
+                self.assertEqual(proof["status"],tool["result"]["status"])
             self.assertEqual(saved["grounding_result"],frames[-1]["grounding"])
 
     def test_contextual_replay_without_gpu(self):

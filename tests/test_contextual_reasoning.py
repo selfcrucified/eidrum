@@ -112,8 +112,10 @@ class ContextualTests(unittest.TestCase):
         self.assertEqual(derive_contextual("перепроверь ответ",rows(history)).solution.answer,"НЕТ")
         back='Замени условие "Все C являются B" на "Все B являются C"'
         self.assertEqual(derive_contextual(back,rows(history)).solution.answer,"ДА")
+        existential=derive_contextual("Замени условие «Все C являются B» на «Некоторые C являются B»",rows(history))
+        self.assertEqual((existential.operation,existential.solution.answer),("amend","НЕТ"))
         for bad in ("Замени условие «B» на «C»",
-                    "Замени условие «Все C являются B» на «Некоторые C являются B»",
+                    "Замени условие «Все C являются B» на «Большинство C являются B»",
                     "Замени условие «Следует ли, что все A являются C?» на «Все D являются E»"):
             result=derive_contextual(bad,rows(history))
             self.assertEqual(result.operation,"clarify")

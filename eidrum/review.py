@@ -2,7 +2,7 @@
 import json
 import re
 
-from .reasoning import LEAD, norm, solve_prompt, split_format
+from .reasoning import LEAD, LOGICAL_RULES, norm, solve_prompt, split_format
 
 MAX_CONTEXT = 26000
 MAX_DRAFT = 10000
@@ -123,7 +123,8 @@ def _exact_review_answer(messages):
     if form not in {"number","boolean","name","word","terse"}:
         return None
     solution = solve_prompt(content)
-    return solution if solution is not None and solution.status=="solved" else None
+    return solution if solution is not None and (solution.status=="solved"
+        or solution.status=="inconsistent" and solution.rule in LOGICAL_RULES) else None
 
 
 def reviewed_stream(provider, model, messages, metadata, stage):

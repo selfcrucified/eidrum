@@ -503,6 +503,22 @@ function appendGrounding(parent,value){
   }
   parent.append(detail);
 }
+function appendLogicProof(parent,proof){
+  if(!proof||!Array.isArray(proof.steps)||!proof.steps.length)return;
+  const detail=document.createElement("details");detail.className="grounding-details";
+  detail.open=proof.status==="inconsistent";
+  const title=document.createElement("summary");
+  title.textContent=proof.status==="inconsistent"?"Логическая проверка · противоречие":"Логическая проверка";
+  detail.append(title);
+  const note=document.createElement("p");note.className="memory-help";
+  note.textContent="Вывод по явно заданным условиям, не проверка фактов о мире.";
+  detail.append(note);
+  for(const step of proof.steps){
+    if(typeof step!=="string")continue;
+    const p=document.createElement("p");p.className="memory-help";p.textContent=step;detail.append(p);
+  }
+  parent.append(detail);
+}
 function renderMessages(messages){
   $("messages").replaceChildren();
   $("empty").hidden=messages.length>0;
@@ -521,6 +537,7 @@ function renderMessages(messages){
       info.textContent=reviewLabel(m.review_result)+(m.review_result.reason?" · "+m.review_result.reason:"")+(m.review_result.method==="symbolic"?" (точный вычислитель)":m.review_result.passes===0?"":" (та же модель, без внешней проверки)");
       content.parentElement.append(info);
     }
+    appendLogicProof(content.parentElement,m.routing_result?.logic_proof);
     appendGrounding(content.parentElement,m.grounding_result);
     if(m.memory_conflicts?.length){
       const refs=document.createElement("div");refs.className="document-references";

@@ -114,6 +114,11 @@ const wait=()=>new Promise(resolve=>setImmediate(resolve));
   assert.match(el('messages').textContent,/Не совпадает с текущим показанием: RAM 95% \[E1\]/);
   assert.equal(el('models').value,'mock:8b');
   assert.equal(el('notice').textContent,'');
+  // Persisted logical proof is shown in ordinary readable text after reload.
+  await vm.runInContext('renderMessages([{id:3,role:"assistant",content:"Условия противоречат друг другу.",routing_result:{kind:"reasoning",logic_proof:{status:"inconsistent",steps:["Конфликтующее условие: A."]}}}])',context);
+  assert.match(el('messages').textContent,/Логическая проверка · противоречие/);
+  assert.match(el('messages').textContent,/Конфликтующее условие: A\./);
+  assert.match(el('messages').textContent,/не проверка фактов о мире/);
   assert.ok(mascotEvents.some(([kind,s])=>kind==="sync"&&s.active===true));
   assert.ok(mascotEvents.some(([kind,s])=>kind==="state"&&s==="thinking"));
   assert.deepEqual(mascotEvents.filter(([kind])=>kind==="frame").map(([,s])=>s),["route","thinking","delta","done"]);

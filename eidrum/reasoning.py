@@ -12,6 +12,9 @@ import re
 
 MAX_PROMPT = 1800
 MAX_VALUE = 10**12
+LOGICAL_RULES = frozenset({"class_possibility", "class_entailment", "class_exclusion", "class_existential",
+                           "class_existence", "class_consistency", "implication",
+                           "propositional_possibility", "propositional_consistency", "partial_order"})
 NUMBER = r"[0-9]{1,9}(?:[.,][0-9]{1,6})?"
 INTEGER = r"[0-9]{1,9}"
 IGNORE = re.I
@@ -169,8 +172,9 @@ def solve_math(text):
     return None
 
 
-# A tiny fragment of first-order logic: universal class inclusion/exclusion.
-# No existential premises, negated conclusions, fuzzy category synonyms, etc.
+# Monadic class logic: inclusions/exclusions and explicit existence
+# witnesses. Distinct existential premises may have distinct witnesses;
+# universal premises alone do not imply any class is nonempty.
 CLASS = r"([A-Za-z][A-Za-z0-9_]{0,11})"
 INCLUSIONS = (
     re.compile(rf"все\s+{CLASS}\s+являются\s+{CLASS}", IGNORE),
@@ -180,81 +184,124 @@ EXCLUSIONS = (
     re.compile(rf"ни\s+один\s+{CLASS}\s+не\s+является\s+{CLASS}", IGNORE),
     re.compile(rf"ни\s+одна\s+деталь\s+со\s+свойством\s+{CLASS}\s+не\s+имеет\s+свойства\s+{CLASS}", IGNORE),
 )
+EXISTS_ONE = re.compile(rf"(?:существует|есть хотя бы один)\s+{CLASS}",IGNORE)
+EXISTS_PAIR = re.compile(rf"некоторые\s+{CLASS}\s+(не\s+)?являются\s+{CLASS}",IGNORE)
 POSSIBILITY = re.compile(rf"может\s+ли\s+(?:деталь\s+)?{CLASS}\s+(?:иметь|являться)\s+{CLASS}\?", IGNORE)
-ENTAILMENT = re.compile(rf"следует\s+ли(?:\s+из\s+этого)?(?:\s+обязательно)?\s*,?\s+что\s+все\s+{CLASS}\s+являются\s+{CLASS}\?", IGNORE)
+CLASS_QUERY_LEAD = r"следует\s+ли(?:\s+из\s+этого)?(?:\s+обязательно)?\s*,?\s+что\s+"
+ENTAILMENT = re.compile(CLASS_QUERY_LEAD+rf"все\s+{CLASS}\s+являются\s+{CLASS}\?", IGNORE)
+EXCLUDE_QUERY = re.compile(CLASS_QUERY_LEAD+rf"ни\s+один\s+{CLASS}\s+не\s+является\s+{CLASS}\?",IGNORE)
+EXISTS_QUERY = re.compile(CLASS_QUERY_LEAD+rf"некоторые\s+{CLASS}\s+(не\s+)?являются\s+{CLASS}\?",IGNORE)
+EXISTS_ONE_QUERY = re.compile(CLASS_QUERY_LEAD+rf"(?:существует|есть хотя бы один)\s+{CLASS}\?",IGNORE)
+CLASS_COMPATIBLE = re.compile(r"совместимы ли (?:(?:эти|данные) )?условия\?",IGNORE)
+CLASS_CONTRADICTORY = re.compile(r"противоречат ли (?:(?:эти|данные) )?условия друг другу\?",IGNORE)
 
 
 def solve_classes(text):
     parts = text.split(". ")
     if not 2 <= len(parts) <= 13:
         return None
-    possible = POSSIBILITY.fullmatch(parts[-1])
-    query = possible or ENTAILMENT.fullmatch(parts[-1])
-    if not query:
+    questions = (("class_possibility", POSSIBILITY), ("class_entailment", ENTAILMENT),
+                 ("class_exclusion", EXCLUDE_QUERY), ("class_existential", EXISTS_QUERY),
+                 ("class_existence", EXISTS_ONE_QUERY), ("class_consistency", CLASS_COMPATIBLE),
+                 ("class_contradictory", CLASS_CONTRADICTORY))
+    matched = next(((rule,m) for rule,pattern in questions if (m:=pattern.fullmatch(parts[-1]))),None)
+    if matched is None:
         return None
-    a, b = (s.upper() for s in query.groups())
-    edges, exclusions, labels = [], [], {a, b}
+    rule,query = matched
+    labels = {s.upper() for s in query.groups() if s and not s.isspace() and s.strip().casefold()!="не"}
+    edges, exclusions, witnesses = [], [], []
     for premise in parts[:-1]:
         inc = next((m for pattern in INCLUSIONS if (m := pattern.fullmatch(premise))), None)
         exc = next((m for pattern in EXCLUSIONS if (m := pattern.fullmatch(premise))), None)
-        if not (inc or exc):
+        if inc or exc:
+            x,y = (s.upper() for s in (inc or exc).groups())
+            labels.update((x,y))
+            (edges if inc else exclusions).append((x,y))
+        elif pair := EXISTS_PAIR.fullmatch(premise):
+            x,y = pair[1].upper(),pair[3].upper()
+            labels.update((x,y))
+            witnesses.append(({x} if pair[2] else {x,y}, {y} if pair[2] else set(),premise))
+        elif one := EXISTS_ONE.fullmatch(premise):
+            x=one[1].upper()
+            labels.add(x)
+            witnesses.append(({x},set(),premise))
+        else:
             return None
-        x, y = (s.upper() for s in (inc or exc).groups())
-        labels.update((x, y))
-        (edges if inc else exclusions).append((x, y))
-    if len(labels) > 20:
+    if len(labels)>20:
         return None
-    closure = {x: {x} for x in labels}
-    for x, y in edges:
+    closure={x:{x} for x in labels}
+    for x,y in edges:
         closure[x].add(y)
-    # Transitive closure. At most 20 labels, bounded input.
     for k in sorted(labels):
         for x in sorted(labels):
             if k in closure[x]:
                 closure[x].update(closure[k])
-    def conflict(combined):
-        return next(((x, y) for x, y in exclusions if x in combined and y in combined), None)
-    if possible:
-        combined = closure[a] | closure[b]
-        pair = conflict(combined)
-        valid = pair is None
-        why = (f"Совместное членство в {a} и {b} требует {', '.join(sorted(combined))}."
-               + (f" Но {pair[0]} и {pair[1]} несовместимы." if pair else " Запрещённой пары нет."))
-        return Solution("class_possibility", "ДА" if valid else "НЕТ", (why,))
-    # Impossible source class makes universal entailment vacuous; avoid
-    # surprising answers in ordinary conversation.
-    if conflict(closure[a]):
+
+    def expanded(positive):
+        return set().union(*(closure[x] for x in positive))
+
+    def conflict(positive,negative=frozenset()):
+        combined=expanded(positive)
+        forced=sorted(combined & negative)
+        if forced:
+            return f"{forced[0]} одновременно требуется и запрещено."
+        pair=next(((x,y) for x,y in exclusions if x in combined and y in combined),None)
+        return f"{pair[0]} и {pair[1]} несовместимы." if pair else ""
+
+    consistency=rule in {"class_consistency","class_contradictory"}
+    for positive,negative,source in witnesses:
+        why=conflict(positive,negative)
+        if why:
+            steps=(f"Условие «{source}» требует существования хотя бы одного объекта.",
+                   f"Его обязательные свойства: {', '.join(sorted(expanded(positive)))}. {why}")
+            if consistency:
+                return Solution("class_consistency","ДА" if rule=="class_contradictory" else "НЕТ",steps)
+            return Solution(rule,"Условия противоречат друг другу.",steps,"inconsistent")
+    if consistency:
+        why=("Для каждого явно требуемого объекта существует совместимый набор свойств."
+             if witnesses else "Нет требования существования объектов; классы могут быть пустыми.")
+        return Solution("class_consistency","НЕТ" if rule=="class_contradictory" else "ДА",(why,))
+    if rule in {"class_existential","class_existence"}:
+        a=query[1].upper()
+        target_positive={a}
+        target_negative=set()
+        if rule=="class_existential":
+            b=query[3].upper()
+            (target_negative if query[2] else target_positive).add(b)
+        for positive,negative,source in witnesses:
+            # To avoid the query, at least one required positive or negative
+            # literal must be false. If no such counterexample is feasible
+            # for a particular existential witness, the query is entailed.
+            can_avoid=(any(not conflict(positive,negative|{x}) for x in target_positive)
+                       or any(not conflict(positive|{x},negative) for x in target_negative))
+            if not can_avoid:
+                return Solution(rule,"ДА",(f"Объект из условия «{source}» обязательно удовлетворяет выводу.",))
+        return Solution(rule,"НЕТ",("Ни одно условие существования не вынуждает объект удовлетворять выводу.",
+                                     "Из одних универсальных утверждений существование не следует." if not witnesses
+                                     else "Допустим набор свидетелей, в котором вывод не выполняется."))
+    a,b=(s.upper() for s in query.groups())
+    if rule in {"class_possibility","class_exclusion"}:
+        pair_conflict=conflict({a,b})
+        valid=not pair_conflict
+        why=(f"Совместное членство в {a} и {b} требует {', '.join(sorted(expanded({a,b})))}."
+             + (" "+pair_conflict if pair_conflict else " Запрещённой пары нет."))
+        return Solution(rule,"ДА" if (valid if rule=="class_possibility" else not valid) else "НЕТ",(why,))
+    # Preserve the older conservative treatment of vacuous universal
+    # entailment; don't claim facts about a class that must be empty.
+    if conflict({a}):
         return None
-    valid = b in closure[a]
-    return Solution("class_entailment", "ДА" if valid else "НЕТ",
+    valid=b in closure[a]
+    return Solution(rule,"ДА" if valid else "НЕТ",
                     (f"Из {a} по включениям следуют {', '.join(sorted(closure[a]))}."
                      + ("" if valid else f" Включение в {b} не следует."),))
 
 
-# Propositional implication over elementary, exactly repeated assertions.
-# Avoid compound/negated assertions and relative clauses whose semantics
-# cannot be interpreted reliably. We evaluate only consequence of the
-# supplied implication, not other real-world knowledge.
-CONDITIONAL = re.compile(
-    r"если\s+([^,.!?]{1,90}),\s+([^,.!?]{1,90})\.\s+([^,.!?]{1,90})\.\s+"
-    r"следует\s+ли\s+из\s+этого\s+обязательно,\s+что\s+([^,.!?]{1,90})\?", IGNORE)
-COMPOUND = re.compile(r"\b(?:и|или|либо|если|не|только|когда|потому|котор\w*|все|кажд\w*)\b", IGNORE)
-
-
+# Finite propositional logic, with signed/compound symbolic atoms, multiple
+# premises, counterexamples and inconsistency checks.
 def solve_conditional(text):
-    m = CONDITIONAL.fullmatch(text)
-    if not m:
-        return None
-    p, q, observed, query = (s.strip().casefold() for s in m.groups())
-    atoms = (p, q, observed, query)
-    if any(COMPOUND.search(s) or not re.fullmatch(r"[a-zа-яё0-9_ -]{1,90}", s) for s in atoms):
-        return None
-    if p == q or observed not in {p, q} or query not in {p, q}:
-        return None
-    follows = observed == query or (observed == p and query == q)
-    return Solution("implication", "ДА" if follows else "НЕТ",
-                    (f"Дано: ({p}) → ({q}); истинно ({observed}).",
-                     f"({query}) " + ("следует." if follows else "не обязано быть истинным: импликация не обратима.")))
+    from .premises import solve_propositions
+    proof = solve_propositions(text)
+    return Solution(proof.rule, proof.answer, proof.steps, proof.status) if proof else None
 
 
 # Total/partial order over named participants. Formal labels are exact;

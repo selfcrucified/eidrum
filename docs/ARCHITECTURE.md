@@ -878,3 +878,36 @@ failure instead of retaining the loop. The stream is closed, no implicit
 second invocation is made, and incomplete generations are labelled rather
 than treated as successful grounding. This is not a semantic repetition or
 factual truth checker; long answers can contain a visible prefix before abort.
+
+## Finite logical proof from current user premises
+
+The full-prompt symbolic grammar now accepts multi-premise material
+implications, explicit signed literals, conjunctions and unambiguous inclusive
+disjunctions over Latin labels (`A или B (или оба)`). Up to 16 premises,
+10 atoms (1024 truth assignments), four terms in a compound. Simple natural
+assertions must match exactly; `Неверно, что ...` or the two-word
+subject/predicate negation `лампа не горит` are supported only in this
+closed grammar. No synonym, causal or external factual inference. A bitset
+represents each constraint; entailment means every satisfying assignment
+validates the requested conclusion. Possibility means at least one does.
+For a non-entailed conclusion, a concrete counterexample is returned.
+Inconsistent premises do not prove arbitrary conclusions; the solver derives
+an inclusion-minimal conflicting subset, not a necessarily shortest one.
+
+Monadic class logic additionally accepts `Существует A`, `Некоторые A
+являются B` and `Некоторые A не являются B`, explicit existence,
+existential and exclusion queries, and consistency questions. Universal
+classes may be empty; independent existential premises may have different
+witnesses. Transitive inclusion and exclusion constraints check each witness
+exactly. General first-order quantifiers, cardinalities and vague predicates
+are not supported. The existing conservative rule for vacuous positive
+universal entailment is retained.
+
+For a recognized complete task, the Auto route skips model inference and
+records the proof in the existing routing_result; the client displays it
+after reload, with the original user premise/history preserved. Explicit
+whole-premise replacement is replayed with the same solver. An explicit
+manual short-answer self-review can correct an inconsistent logical draft
+using the independent solver rather than a model critic. Unrecognized or
+ambiguous wording stays on the ordinary route. The proof certifies only
+consequence from supplied assumptions, not factual truth in the real world.
