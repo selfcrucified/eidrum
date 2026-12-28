@@ -4,7 +4,7 @@ let chats=[],projects=[],personas=[],models=[],current=null,busy=false,available
 function notice(message="",bad=false){$("notice").textContent=message;$("notice").classList.toggle("error",bad);}
 function connection(ok,label){available=ok;$("dot").classList.toggle("online",ok);$("connection").textContent=label;controls();}
 function controls(){const disabled=busy||!available;$("models").disabled=busy;$("personas").disabled=busy;$("projects").disabled=busy;$("refresh").disabled=busy;$("new").disabled=busy;$("send").disabled=busy?false:disabled||!$("models").value||!$("prompt").value.trim();$("send").textContent=busy?"■":"↑";$("send").setAttribute("aria-label",busy?"Остановить":"Отправить");}
-function showLogin(){refreshId++;available=false;current=null;chats=[];projects=[];personas=[];models=[];$("messages").replaceChildren();$("chats").replaceChildren();$("prompt").value="";$("shell").hidden=true;$("login").hidden=false;}
+function showLogin(){refreshId++;available=false;current=null;chats=[];projects=[];personas=[];models=[];$("messages").replaceChildren();$("chats").replaceChildren();$("prompt").value="";$("shell").hidden=true;$("login").hidden=false;$("pair-result").hidden=true;$("setup-key").value="";$("login-form").hidden=false;}
 async function api(path,method="GET",body=null,signal){
  const options={method,credentials:"same-origin",cache:"no-store",signal};
  if(method!=="GET"){options.headers={"Content-Type":"application/json"};options.body=JSON.stringify(body??{});}
@@ -109,7 +109,10 @@ async function send(){
   controls();renderChats();options();
  }
 }
-$("login-form").addEventListener("submit",async e=>{e.preventDefault();$("login-error").textContent="";const btn=e.target.querySelector("button");btn.disabled=true;const key=$("key").value.trim();try{await api("/auth/login","POST",{key});$("key").value="";$("login").hidden=true;$("shell").hidden=false;renderMessages();await refresh();}catch(e){$("login-error").textContent=e.message;}finally{btn.disabled=false;}});
+$("login-form").addEventListener("submit",async e=>{e.preventDefault();$("login-error").textContent="";const btn=e.target.querySelector("button");btn.disabled=true;const key=$("key").value.trim();try{const result=await api("/auth/login","POST",{key});$("key").value="";if(result.setupKey){$("login-form").hidden=true;$("setup-key").value=result.setupKey;$("pair-result").hidden=false;}else await enter();}catch(e){$("login-error").textContent=e.message;}finally{btn.disabled=false;}});
+async function enter(){$("setup-key").value="";$("pair-result").hidden=true;$("login").hidden=true;$("shell").hidden=false;renderMessages();await refresh();}
+$("copy-key").onclick=async()=>{try{await navigator.clipboard.writeText($("setup-key").value);$("copy-key").textContent="Скопировано";}catch{$("setup-key").focus();$("setup-key").select();}};
+$("pair-continue").onclick=enter;
 $("logout").onclick=async()=>{if(busy)aborter?.abort();try{await api("/auth/logout","POST",{});}catch{}showLogin();};
 $("new").onclick=startNew;$("filter").oninput=renderChats;$("menu").onclick=()=>drawer(true);$("close").onclick=()=>drawer(false);$("shade").onclick=()=>drawer(false);
 $("refresh").onclick=refresh;$("prompt").oninput=controls;$("models").onchange=controls;$("composer").onsubmit=e=>{e.preventDefault();send();};

@@ -8,6 +8,7 @@ const json=(status,data,extra={})=>new Response(JSON.stringify(data),{status,hea
 const error=(status,message)=>json(status,{error:message});
 function equal(a,b){if(typeof a!=="string"||typeof b!=="string"||a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;}
 function secret(s){return typeof s==="string"&&s.length>=43;}
+function pairValid(key,env){const exp=Number(env.EIDRUM_PAIR_EXPIRES);return secret(env.EIDRUM_PAIR_KEY)&&secret(env.EIDRUM_UI_KEY)&&Number.isSafeInteger(exp)&&exp>Math.floor(Date.now()/1000)&&equal(key,env.EIDRUM_PAIR_KEY)&&!equal(key,env.EIDRUM_UI_KEY);}
 function agentAuth(req,env){return secret(env.EIDRUM_AGENT_KEY)&&equal(req.headers.get("Authorization"),"Bearer "+env.EIDRUM_AGENT_KEY);}
 function hex(bytes){return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");}
 async function signature(key,value){const k=await crypto.subtle.importKey("raw",encoder.encode(key),{name:"HMAC",hash:"SHA-256"},false,["sign"]);return hex(await crypto.subtle.sign("HMAC",k,encoder.encode("eidrum-session:"+value)));}
@@ -46,10 +47,18 @@ export default {async fetch(req,env){
  if(path==="/auth/login"){
   if(method!=="POST"||!sameOrigin(req,url,true))return error(403,"Недопустимый источник");
   let d;try{d=await body(req,1024);}catch{return error(400,"Некорректный запрос");}
-  if(!secret(env.EIDRUM_UI_KEY)||!equal(d.key,env.EIDRUM_UI_KEY))return error(401,"Неверный ключ");
+  if(!secret(env.EIDRUM_UI_KEY))return error(401,"Неверный ключ");
+  let setup=false;
+  if(!equal(d.key,env.EIDRUM_UI_KEY)){
+   if(!pairValid(d.key,env))return error(401,"Неверный или просроченный ключ");
+   const internal=new Request("https://eidrum.internal/pair",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({key:d.key})});
+   const claimed=await env.EIDRUM_BROKER.get(env.EIDRUM_BROKER.idFromName("primary")).fetch(internal);
+   if(!claimed.ok)return error(401,"Одноразовый ключ уже использован или просрочен");
+   setup=true;
+  }
   const expiry=String(Math.floor(Date.now()/1000)+7*86400),nonce=hex(crypto.getRandomValues(new Uint8Array(16)));
   const value=expiry+"."+nonce+"."+await signature(env.EIDRUM_UI_KEY,expiry+"."+nonce);
-  return json(200,{ok:true},{"Set-Cookie":cookie(value,7*86400)});
+  return json(200,setup?{ok:true,setupKey:env.EIDRUM_UI_KEY}:{ok:true},{"Set-Cookie":cookie(value,7*86400)});
  }
  if(path==="/auth/logout"){
   if(method!=="POST"||!sameOrigin(req,url,true))return error(403,"Недопустимый источник");
@@ -82,6 +91,16 @@ export class EidrumBroker {
    if(!agentAuth(req,this.env)||req.headers.get("Upgrade")?.toLowerCase()!=="websocket")return error(401,"Unauthorized");
    for(const old of this.ctx.getWebSockets("agent")){this.failSocket(old);try{old.close(1000,"Replaced");}catch{}}
    const [client,server]=Object.values(new WebSocketPair());this.ctx.acceptWebSocket(server,["agent"]);return new Response(null,{status:101,webSocket:client});
+  }
+  if(path==="/pair"&&req.method==="POST"){
+   let d;try{d=await req.json();}catch{return error(400,"Invalid request");}
+   if(!pairValid(d.key,this.env))return error(401,"Unauthorized");
+   const marker="paired:"+hex(await crypto.subtle.digest("SHA-256",encoder.encode(d.key)));
+   const claimed=await this.ctx.storage.transaction(async txn=>{
+    if(await txn.get(marker))return false;
+    await txn.put(marker,true);return true;
+   });
+   return claimed?json(200,{ok:true}):error(409,"Already paired");
   }
   if(path!=="/request"||req.method!=="POST")return error(404,"Not found");
   const msg=await req.json();if(!permitted(msg.method,msg.path))return error(403,"Маршрут запрещён");

@@ -14,3 +14,22 @@ test("signed cookie, same-origin and deny list",async()=>{const cookie=await log
 test("route parity",()=>{const id="a".repeat(32);assert.ok(permitted("POST","/api/chats/"+id+"/send"));assert.ok(!permitted("POST","/api/agent/tasks"));assert.ok(!permitted("DELETE","/api/chats/"+id));});
 test("broker streams authenticated socket data and isolates other sockets",async()=>{let sent;const socket={readyState:1,send:v=>{sent=JSON.parse(v);}},other={};const broker=new EidrumBroker({getWebSockets:()=>[socket]},env);const pending=broker.fetch(new Request("https://eidrum.internal/request",{method:"POST",body:JSON.stringify({method:"GET",path:"/api/bootstrap",body:null})}));await new Promise(r=>setTimeout(r,5));assert.ok(sent.id);const start={id:sent.id,type:"start",status:200,contentType:"application/json"};broker.webSocketMessage(other,JSON.stringify(start));assert.equal(broker.pending.get(sent.id).started,false);broker.webSocketMessage(socket,JSON.stringify(start));const r=await pending;broker.webSocketMessage(socket,JSON.stringify({id:sent.id,type:"data",data:btoa('{"chats":[]}')}));broker.webSocketMessage(socket,JSON.stringify({id:sent.id,type:"end"}));assert.deepEqual(await r.json(),{chats:[]});assert.equal(broker.pending.size,0);});
 test("broker handles no local PC",async()=>{const broker=new EidrumBroker({getWebSockets:()=>[]},env);const r=await broker.fetch(new Request("https://eidrum.internal/request",{method:"POST",body:JSON.stringify({method:"GET",path:"/api/bootstrap",body:null})}));assert.equal(r.status,503);});
+
+test("pairing is atomic, expires, and reveals permanent key once",async()=>{
+ const code="p".repeat(43),stored=new Map(),pairEnv={...env,EIDRUM_PAIR_KEY:code,EIDRUM_PAIR_EXPIRES:String(Math.floor(Date.now()/1000)+600)};
+ // Serialize mock storage transactions as the real Durable Object does.
+ let tail=Promise.resolve();
+ const storage={transaction(fn){const next=tail.then(()=>fn({get:async k=>stored.get(k),put:async(k,v)=>stored.set(k,v)}));tail=next.catch(()=>{});return next;}};
+ const broker=new EidrumBroker({storage,getWebSockets:()=>[]},pairEnv);
+ pairEnv.EIDRUM_BROKER={idFromName:()=>1,get:()=>({fetch:r=>broker.fetch(r)})};
+ const pair=(value=code,origin=url)=>worker.fetch(new Request(url+"/auth/login",{method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},body:JSON.stringify({key:value})}),pairEnv);
+ assert.equal((await pair(code,"https://other.invalid")).status,403);
+ assert.equal((await pair("wrong")).status,401);
+ const outcomes=await Promise.all([pair(),pair()]);
+ assert.deepEqual(outcomes.map(r=>r.status).sort(),[200,401]);
+ const successful=outcomes.find(r=>r.ok);assert.equal((await successful.json()).setupKey,key);
+ assert.match(successful.headers.get("Set-Cookie"),/HttpOnly/);
+ const permanent=await pair(key);assert.equal(permanent.status,200);assert.equal((await permanent.json()).setupKey,undefined);
+ pairEnv.EIDRUM_PAIR_KEY="z".repeat(43);pairEnv.EIDRUM_PAIR_EXPIRES=String(Math.floor(Date.now()/1000)-1);
+ assert.equal((await pair("z".repeat(43))).status,401);
+});
