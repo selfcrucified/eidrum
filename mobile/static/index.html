@@ -1,16 +1,102 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#050505"><meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="color-scheme" content="dark">
-<title>EIDRUM.</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg"><link rel="apple-touch-icon" href="/icon-192.png"><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#050505">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="color-scheme" content="dark">
+  <title>EIDRUM.</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
 <body>
-<section class="login" id="login" hidden><div class="login-card"><img src="/icon-192.png" width="72" height="72" alt="EIDRUM"><h1>EIDRUM<span>.</span></h1><p>Введите ключ доступа или одноразовый код.</p><form id="login-form"><label for="key">Ключ доступа</label><input id="key" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required><button class="primary" type="submit">Войти</button></form><div id="pair-result" hidden><p>Первый вход. Сохрани этот постоянный ключ в «Паролях» iPhone.</p><label for="setup-key">Постоянный ключ</label><input id="setup-key" type="text" readonly autocomplete="off" autocapitalize="off" spellcheck="false"><button id="copy-key" type="button">Скопировать</button><button id="pair-continue" class="primary" type="button">Продолжить</button></div><p id="login-error" role="status"></p></div></section>
+<svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m15.4 15.4 4 4"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 8v-4M20 8h-4M19.2 7.5a8 8 0 1 0 .4 8.2"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-exit" viewBox="0 0 24 24"><path d="M10 4H5v16h5M9 12h11m-4-4 4 4-4 4"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+</svg>
+<section class="login" id="login" hidden>
+  <div class="login-card">
+    <div class="login-brand">
+      <img class="brand-icon" src="/icon.svg" width="62" height="62" alt="">
+      <h1 class="wordmark">EIDRUM<span>.</span></h1>
+    </div>
+    <p class="login-description" id="login-description">Введите ключ доступа или одноразовый код.</p>
+    <form id="login-form">
+      <label for="key">Ключ доступа</label>
+      <input id="key" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required>
+      <button class="primary" type="submit">Войти</button>
+    </form>
+    <div id="pair-result" class="pair-result" hidden>
+      <p>Первый вход. Сохрани этот постоянный ключ в «Паролях» iPhone.</p>
+      <label for="setup-key">Постоянный ключ</label>
+      <input id="setup-key" type="text" readonly autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div class="pair-actions">
+        <button id="copy-key" type="button"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span id="copy-label">Скопировать</span></button>
+        <button id="pair-continue" class="primary" type="button">Продолжить</button>
+      </div>
+    </div>
+    <p id="login-error" role="status"></p>
+  </div>
+</section>
 <div class="shell" id="shell" hidden>
-<aside id="sidebar" aria-label="История"><header class="side-head"><b>EIDRUM<span>.</span></b><button id="close" aria-label="Закрыть историю">×</button></header><button id="new" class="primary">＋ Новый чат</button><input id="filter" type="search" placeholder="Поиск по названиям" aria-label="Поиск по названиям"><nav id="chats"></nav><button id="logout">Выйти</button></aside>
-<div id="shade" hidden></div>
-<main><header class="top"><button id="menu" aria-label="История чатов">☰</button><div class="top-text"><div id="chat-title">EIDRUM<span>.</span></div><div class="status"><i id="dot"></i><span id="connection">Проверка соединения</span></div></div><button id="refresh" aria-label="Обновить">↻</button></header>
-<section class="selectors" aria-label="Настройки чата"><label>Модель<select id="models"></select></label><div id="new-settings"><label>Персонаж<select id="personas"></select></label><label>Проект<select id="projects"></select></label></div></section>
-<section id="messages" role="log" aria-live="polite"></section>
-<div id="notice" role="status"></div>
-<form id="composer"><textarea id="prompt" rows="2" maxlength="100000" placeholder="Сообщение EIDRUM" aria-label="Сообщение"></textarea><button type="submit" id="send" class="primary" disabled aria-label="Отправить">↑</button></form>
-</main></div></body></html>
+  <aside id="sidebar" aria-label="История чатов">
+    <header class="side-head">
+      <div class="wordmark">EIDRUM<span>.</span></div>
+      <button id="close" class="icon-btn" type="button" aria-label="Закрыть историю"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </header>
+    <button id="new" class="new-chat" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Новый чат</button>
+    <div class="history-heading">История</div>
+    <div class="search-wrap"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input id="filter" type="search" placeholder="Поиск чатов" aria-label="Поиск по названиям"></div>
+    <nav id="chats" aria-label="Список чатов"></nav>
+    <div class="side-footer">
+      <button id="logout" type="button"><svg class="icon" aria-hidden="true"><use href="#i-exit"/></svg>Выйти</button>
+    </div>
+  </aside>
+  <div id="shade" hidden></div>
+  <main>
+    <header class="top">
+      <button id="menu" class="icon-btn" type="button" aria-label="История чатов" aria-controls="sidebar" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></button>
+      <div class="top-text">
+        <div id="chat-title" class="brand-title">EIDRUM<span>.</span></div>
+        <div class="status" id="connection-status" data-state="checking"><i id="dot"></i><span id="connection">Проверка соединения</span></div>
+      </div>
+      <button id="refresh" class="icon-btn" type="button" aria-label="Обновить"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+    </header>
+    <section class="selectors" aria-label="Настройки чата">
+      <div class="model-row">
+        <label for="models">Модель</label>
+        <div class="select-wrap"><select id="models"></select><svg class="icon select-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></div>
+      </div>
+      <div id="new-settings">
+        <div class="setting-row"><label for="personas">Персонаж</label><div class="select-wrap"><select id="personas"></select><svg class="icon select-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></div></div>
+        <div class="setting-row"><label for="projects">Проект</label><div class="select-wrap"><select id="projects"></select><svg class="icon select-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></div></div>
+      </div>
+    </section>
+    <section id="messages" role="log" aria-live="polite"></section>
+    <footer class="compose-area">
+      <div id="notice" role="status"></div>
+      <form id="composer">
+        <textarea id="prompt" rows="1" maxlength="100000" placeholder="Сообщение EIDRUM" aria-label="Сообщение"></textarea>
+        <button type="submit" id="send" class="primary icon-btn" disabled aria-label="Отправить">
+          <svg id="send-icon" class="icon" aria-hidden="true"><use href="#i-send"/></svg>
+          <svg id="stop-icon" class="icon" aria-hidden="true" hidden><use href="#i-stop"/></svg>
+        </button>
+      </form>
+    </footer>
+  </main>
+</div>
+</body>
+</html>
