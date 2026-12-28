@@ -54,3 +54,10 @@ jobs:
 
       - name: Run benchmark smoke tests
         run: python -m unittest discover -s benchmark -p "test_*.py" -v
+
+      - name: Validate mobile PWA and private bridge
+        run: |
+          python -m unittest discover -s mobile/tests -v
+          node --test mobile/tests/worker.test.mjs
+          node --check mobile/static/app.js
+          node --check mobile/static/sw.js

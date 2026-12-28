@@ -107,7 +107,7 @@ def run(provider,models,live=False,cases=CASES):
                     row={"model":model,"case":name,"focus":route.get("dialogue_focus"),"wall_s":elapsed,
                          "inference_calls":calls,"structural_pass":structural,"exact_answer":answer_pass(output,expected) if live or deterministic else None,
                          "answer":output,"execution_contract":route.get("execution_contract",{})}
-                    results.append(row); print(json.dumps(row,ensure_ascii=False),flush=True)
+                    results.append(row); print(json.dumps(row,ensure_ascii=True),flush=True)
             finally:
                 server.shutdown(); server.server_close(); thread.join(3)
         if live and model!=models[-1]: time.sleep(24)
