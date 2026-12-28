@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050505"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="color-scheme" content="dark">
+<title>EIDRUM.</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg"><link rel="apple-touch-icon" href="/icon-192.png"><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<body>
+<section class="login" id="login" hidden><div class="login-card"><img src="/icon-192.png" width="72" height="72" alt="EIDRUM"><h1>EIDRUM<span>.</span></h1><p>Введите личный ключ доступа к Dude.</p><form id="login-form"><label for="key">Ключ доступа</label><input id="key" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required><button class="primary" type="submit">Войти</button></form><p id="login-error" role="status"></p></div></section>
+<div class="shell" id="shell" hidden>
+<aside id="sidebar" aria-label="История"><header class="side-head"><b>EIDRUM<span>.</span></b><button id="close" aria-label="Закрыть историю">×</button></header><button id="new" class="primary">＋ Новый чат</button><input id="filter" type="search" placeholder="Поиск по названиям" aria-label="Поиск по названиям"><nav id="chats"></nav><button id="logout">Выйти</button></aside>
+<div id="shade" hidden></div>
+<main><header class="top"><button id="menu" aria-label="История чатов">☰</button><div class="top-text"><div id="chat-title">EIDRUM<span>.</span></div><div class="status"><i id="dot"></i><span id="connection">Проверка соединения</span></div></div><button id="refresh" aria-label="Обновить">↻</button></header>
+<section class="selectors" aria-label="Настройки чата"><label>Модель<select id="models"></select></label><div id="new-settings"><label>Персонаж<select id="personas"></select></label><label>Проект<select id="projects"></select></label></div></section>
+<section id="messages" role="log" aria-live="polite"></section>
+<div id="notice" role="status"></div>
+<form id="composer"><textarea id="prompt" rows="2" maxlength="100000" placeholder="Сообщение EIDRUM" aria-label="Сообщение"></textarea><button type="submit" id="send" class="primary" disabled aria-label="Отправить">↑</button></form>
+</main></div></body></html>

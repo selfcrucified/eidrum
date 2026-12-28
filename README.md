@@ -346,3 +346,8 @@ node --check eidrum/web/app.js
 ### Project memory boundaries
 
 Existing conversations, facts and work plans are initially unassigned. Unassigned chats recall other unassigned chats only; facts outside projects are global according to the character's memory mode. Selecting all chats in the sidebar creates unassigned new chats; use a specific project to create within it. Moving a chat explicitly reclassifies its whole conversation archive, without moving saved facts, proposals, plans or files. The memory manager and task board allow separate fact/plan moves; a fact's complete version history follows it. Archived projects retain existing conversations, files and memory; new chats and plans and incoming moves are blocked until restoration. Existing facts can still be corrected. Workspace materials are shared within a project, not private per NPC. The project is a memory namespace, not a multi-user security sandbox; manual owner interfaces can inspect all scopes, and read-only source tools continue to inspect EIDRUM's own allowed source tree. No automatic project classification of old chat history or arbitrary disk ingestion is performed. Sent documents belong to their originating chat and its first user-turn memory scope; moving the chat moves the document recall namespace, while reusing the attachment never changes its original persona scope. Unsent uploads are not catalogued or recalled. Document exclusion stops automatic recall from other chats without deleting the original or previously saved responses.
+
+
+## Мобильный доступ
+
+Подготовленная отдельная PWA и защищённый исходящий мост Cloudflare Workers: [инструкция EIDRUM Mobile](mobile/README.md). Публикация и ключи настраиваются отдельно; локальная база и модели не переносятся.
