@@ -33,6 +33,16 @@ class DialogueTests(unittest.TestCase):
             with self.subTest(prompt=prompt):
                 self.assertEqual(choose_focus(prompt, [], route=Route()), "reaction")
 
+    def test_roast_requests_use_creative_focus(self):
+        prompts = (
+            "\u043f\u0440\u043e\u0436\u0430\u0440\u044c \u043c\u0435\u043d\u044f \u043a\u043e\u0440\u043e\u0442\u043a\u043e \u0438 \u0437\u043b\u043e",
+            "\u043f\u043e\u0434\u043a\u043e\u043b\u0438 \u043c\u0435\u043d\u044f",
+            "roast me",
+        )
+        for prompt in prompts:
+            with self.subTest(prompt=prompt):
+                self.assertEqual(choose_focus(prompt, [], route=Route()), "creative")
+
     def test_echo_stripped_from_inference_only_and_disputed_context(self):
         self.assertEqual(strip_model_echo(RECENT[0]["content"]),"Sydney is the capital.")
         text=disputed_context(RECENT)
