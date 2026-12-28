@@ -1,0 +1,21 @@
+name = "eidrum"
+main = "worker.mjs"
+compatibility_date = "2026-12-28"
+workers_dev = true
+preview_urls = false
+
+[assets]
+directory = "./static"
+binding = "ASSETS"
+run_worker_first = true
+
+[[durable_objects.bindings]]
+name = "EIDRUM_BROKER"
+class_name = "EidrumBroker"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["EidrumBroker"]
+
+[observability]
+enabled = false

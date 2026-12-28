@@ -447,12 +447,11 @@ text remain untouched.
 
 ## Conversational characters
 
-Ordinary characters are separate from the five task specialists. Shunt (Шунт),
-the sarcastic black pixel-cat persona of HX Bureau, is the sole factory character
-and the default for new chats. Its name is fixed, its prompt and optional model
-are editable, and its original instructions can be restored. All other characters
-are created manually.
-
+Ordinary characters are separate from the five task specialists. EIDRUM is the
+factory base identity and default for new chats. It is not a mascot or a role-play
+character. The Shunt pixel-cat rig remains an optional, dormant character asset
+and will be introduced later as a separate NPC profile. Other characters are
+created manually.
 - Reusable `persona_profiles` carry a name, character prompt, optional preferred
   local model, default flag and long-term memory mode. The task specialist registry is not involved.
 - The sidebar selects a character for a new conversation. The character manager
@@ -463,12 +462,12 @@ are created manually.
   replies. The model receives the active name and labels previous characters' replies.
 - The optional preferred model is selected only when available in the UI;
   otherwise the current chat model is used. A character does not grant tool permissions.
-- Old untouched EIDRUM profiles migrate to Shunt. Custom legacy profiles and existing
+- Legacy factory Shunt profiles migrate to the EIDRUM default. Custom legacy profiles and existing chat prompts/history are preserved. Character data is included in backup/restore.
   chat prompts/history are preserved. Character data is included in backup/restore.
 - Long-term memory is scoped by stable profile ID, not display name. Shared
   mode reads/writes global facts; personal reads/writes only its own facts;
   mixed reads both but writes personal facts; off reads/writes neither.
-  Shunt and older profiles/chats retain shared memory; newly created NPCs start
+  EIDRUM and older profiles/chats retain shared memory; newly created NPCs start
   with personal memory. Existing facts migrate as shared. Pending suggestions
   retain their destination on approval. Deleting a profile archives its memory
   scope without assigning its facts to a different character.

@@ -18,6 +18,13 @@ class MathTests(unittest.TestCase):
         if rule:
             self.assertEqual(solution.rule, rule)
 
+    def test_natural_language_arithmetic_is_exact(self):
+        self.assert_answer("\u043f\u043e\u0441\u0447\u0438\u0442\u0430\u0439 \u0441\u043a\u043e\u043b\u044c\u043a\u043e \u0431\u0443\u0434\u0435\u0442 299 \u0443\u043c\u043d\u043e\u0436\u0438\u0442\u044c \u043d\u0430 30 \u043c\u0438\u043d\u0443\u0441 643", "8327", "natural_arithmetic")
+        self.assert_answer("\u0412\u044b\u0447\u0438\u0441\u043b\u0438 12 \u043f\u043b\u044e\u0441 8 \u0443\u043c\u043d\u043e\u0436\u0438\u0442\u044c \u043d\u0430 3", "36", "natural_arithmetic")
+        self.assert_answer("\u041f\u043e\u0441\u0447\u0438\u0442\u0430\u0439 (12 \u043f\u043b\u044e\u0441 8) \u0443\u043c\u043d\u043e\u0436\u0438\u0442\u044c \u043d\u0430 3", "60", "natural_arithmetic")
+        self.assertEqual(solve_prompt("\u041f\u043e\u0441\u0447\u0438\u0442\u0430\u0439 8 \u0440\u0430\u0437\u0434\u0435\u043b\u0438\u0442\u044c \u043d\u0430 0").status, "undefined")
+        self.assertIsNone(solve_prompt("\u041f\u043e\u0441\u0447\u0438\u0442\u0430\u0439 8 \u044f\u0431\u043b\u043e\u043a \u043f\u043b\u044e\u0441 3 \u0433\u0440\u0443\u0448\u0438"))
+
     def test_exact_percentages_and_changes(self):
         for prompt, answer in (
             ("15% от 240?", "36"),

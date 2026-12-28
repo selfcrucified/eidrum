@@ -33,8 +33,8 @@ class Option extends Element {constructor(label,value){super('option');this.text
 const elements=new Map([...html.matchAll(/<([a-z]+)\b[^>]*\bid="([^"]+)"/g)].map(m=>[m[2],new Element(m[1])]));
 const el=id=>elements.get(id);
 el('route-mode').value='auto';el('review-mode').value='off';el('thinking-mode').value='auto';el('thinking-depth').value='quick';el('grounding-mode').checked=true;
-const profile={id:1,is_default:true,name:'Шунт',persona:'Характер',model:'',memory_mode:'shared'};
-const chat={id:'a'.repeat(32),model:'mock:8b',title:'Тест',persona_name:'Шунт',persona_profile_id:1,project_id:null,memory_mode:'shared',messages:[]};
+const profile={id:1,is_default:true,name:'EIDRUM',persona:'Характер',model:'',memory_mode:'shared'};
+const chat={id:'a'.repeat(32),model:'mock:8b',title:'Тест',persona_name:'EIDRUM',persona_profile_id:1,project_id:null,memory_mode:'shared',messages:[]};
 let created=false,sendPayload=null,sendFailure=false;
 let preferences={enabled:false,roles:{fast:'',code:'',deep:'',vision:''}};
 const ground={status:'warning',sources:[{id:'E1',kind:'tool',label:'get_system_status',preview:'RAM 37%'}],claim_audit:{checked:2,matched:1,issues:[{kind:'metric',value:'RAM 95%',sources:['E1']}],weak_only_sources:[],skipped_truncated:0,limited:false}};
@@ -42,7 +42,7 @@ const route={kind:'chat',reason:'ordinary_chat',model_selection:{base_model:'moc
 const response=data=>new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
 async function fetch(url,options={}){
   const method=options.method||'GET';const payload=options.body?JSON.parse(options.body):null;
-  if(url==='/api/bootstrap')return response({token:'test-token',default_persona:'Характер',default_persona_id:1,default_persona_name:'Шунт',chats:created?[chat]:[],projects:[]});
+  if(url==='/api/bootstrap')return response({token:'test-token',default_persona:'Характер',default_persona_id:1,default_persona_name:'EIDRUM',chats:created?[chat]:[],projects:[]});
   assert.equal(options.headers['X-Eidrum-Token'],'test-token');
   if(url==='/api/models')return response({online:true,models:['mock:8b','coder:7b','mock-vl:8b']});
   if(url==='/api/personas')return response({personas:[profile]});
@@ -119,13 +119,13 @@ const wait=()=>new Promise(resolve=>setImmediate(resolve));
   assert.match(el('messages').textContent,/Логическая проверка · противоречие/);
   assert.match(el('messages').textContent,/Конфликтующее условие: A\./);
   assert.match(el('messages').textContent,/не проверка фактов о мире/);
-  assert.ok(mascotEvents.some(([kind,s])=>kind==="sync"&&s.active===true));
+  assert.ok(mascotEvents.some(([kind,s])=>kind==="sync"&&s.active===false));
   assert.ok(mascotEvents.some(([kind,s])=>kind==="state"&&s==="thinking"));
   assert.deepEqual(mascotEvents.filter(([kind])=>kind==="frame").map(([,s])=>s),["route","thinking","delta","done"]);
   await vm.runInContext('current={...current,persona_profile_id:2,persona_name:"Другой"};controls()',context);
   assert.equal(mascotEvents.filter(([kind])=>kind==="sync").at(-1)[1].active,false);
-  await vm.runInContext('current={...current,persona_profile_id:1,persona_name:"Шунт"};controls()',context);
-  assert.equal(mascotEvents.filter(([kind])=>kind==="sync").at(-1)[1].active,true);
+  await vm.runInContext('current={...current,persona_profile_id:1,persona_name:"EIDRUM"};controls()',context);
+  assert.equal(mascotEvents.filter(([kind])=>kind==="sync").at(-1)[1].active,false);
   sendFailure=true;el('prompt').value='Проверка ошибки';
   assert.equal(await vm.runInContext('send()',context),false);
   assert.ok(mascotEvents.some(([kind,s])=>kind==="state"&&s==="error"));

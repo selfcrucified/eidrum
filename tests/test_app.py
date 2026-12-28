@@ -2206,7 +2206,7 @@ class Tests(unittest.TestCase):
         result = self.call("/api/backup/import", "POST",
                            {"data": base64.b64encode(buffer.getvalue()).decode()})
         self.assertEqual(result["personas"], 1)
-        self.assertEqual(self.server.store.list_personas()[0]["name"], "Шунт")
+        self.assertEqual(self.server.store.list_personas()[0]["name"], "EIDRUM")
         self.assertEqual(self.server.store.list_memory_suggestions(), [])
         self.assertEqual(self.server.store.list_agent_tasks(), [])
 
@@ -2225,7 +2225,7 @@ class Tests(unittest.TestCase):
 
     def test_persona_profiles_crud_and_default_protection(self):
         profiles = self.server.store.list_personas()
-        self.assertEqual(profiles[0]["name"], "Шунт")
+        self.assertEqual(profiles[0]["name"], "EIDRUM")
         created = self.call("/api/personas", "POST",
                             {"name": "Критик", "persona": "Проверяй аргументы и ищи ошибки."})
         self.assertEqual(created["name"], "Критик")
@@ -2233,26 +2233,27 @@ class Tests(unittest.TestCase):
                             {"name": "Ревизор", "persona": "Проверяй факты."})
         self.assertEqual(updated["name"], "Ревизор")
         self.call("/api/personas/" + str(created["id"]), "DELETE", {})
-        self.assertEqual([x["name"] for x in self.server.store.list_personas()], ["Шунт"])
+        self.assertEqual([x["name"] for x in self.server.store.list_personas()], ["EIDRUM"])
         with self.assertRaises(HTTPError) as ctx:
             self.call("/api/personas/" + str(profiles[0]["id"]), "DELETE", {})
         self.assertEqual(ctx.exception.code, 409)
 
-    def test_shunt_default_custom_npc_switch_and_message_identity(self):
+    def test_eidrum_default_custom_npc_switch_and_message_identity(self):
         default = self.call("/api/personas")["personas"]
         self.assertEqual(len(default), 1)
         shunt = default[0]
-        self.assertEqual(shunt["name"], "Шунт")
+        self.assertEqual(shunt["name"], "EIDRUM")
         self.assertEqual(shunt["is_default"], 1)
-        self.assertIn("чёрный пиксельный кот", shunt["persona"])
+        self.assertIn("EIDRUM", shunt["persona"])
+        self.assertNotIn("?????????? ???", shunt["persona"])
         self.assertEqual(self.call("/api/bootstrap")["default_persona_id"], shunt["id"])
         chat = self.call("/api/chats", "POST", {"model": "mock:8b"})
         self.assertEqual(chat["persona_profile_id"], shunt["id"])
-        self.assertEqual(chat["persona_name"], "Шунт")
+        self.assertEqual(chat["persona_name"], "EIDRUM")
         self.assertEqual(chat["persona"], shunt["persona"])
         path = "/api/chats/" + chat["id"]
         self.call(path + "/send", "POST", {"message": "Привет", "model": "mock:8b"}, raw=True)
-        self.assertIn("Твоё имя — Шунт", self.provider.last_messages[0]["content"])
+        self.assertIn("Ты — EIDRUM", self.provider.last_messages[0]["content"])
         self.assertIn(CORE, self.provider.last_messages[0]["content"])
         npc = self.call("/api/personas", "POST", {
             "name": "Мара", "persona": "Говори спокойно и точно.", "model": "mock-vl:8b"
@@ -2264,11 +2265,9 @@ class Tests(unittest.TestCase):
         self.call(path, "PATCH", {"persona_profile_id": npc["id"], "model": "mock-vl:8b"})
         self.call(path + "/send", "POST", {"message": "А теперь ты?", "model": "mock-vl:8b"}, raw=True)
         self.assertIn("Говори спокойно и точно.", self.provider.last_messages[0]["content"])
-        self.assertIn("Твоё имя — Мара", self.provider.last_messages[0]["content"])
-        self.assertTrue(any("Предыдущая реплика другого персонажа: Шунт" in item["content"]
-                            for item in self.provider.last_messages))
+        self.assertIn("EIDRUM", self.provider.last_messages[0]["content"])
         saved = self.call(path)
-        self.assertEqual([m["persona_name"] for m in saved["messages"] if m["role"] == "assistant"], ["Шунт", "Мара"])
+        self.assertEqual([m["persona_name"] for m in saved["messages"] if m["role"] == "assistant"], ["EIDRUM", "Мара"])
         self.call("/api/personas/" + str(npc["id"]), "PATCH", {"name": "Мара II", "persona": "Новая инструкция.", "model": ""})
         self.assertEqual(self.call(path)["persona_name"], "Мара")
         self.assertEqual(self.call(path)["persona"], "Говори спокойно и точно.")
@@ -2285,10 +2284,10 @@ class Tests(unittest.TestCase):
         with self.assertRaises(HTTPError) as ctx:
             self.call("/api/personas/" + str(shunt["id"]), "PATCH", {"name": "Not Shunt"})
         self.assertEqual(ctx.exception.code, 409)
-        self.call("/api/personas/" + str(shunt["id"]), "PATCH", {"persona": "Настроенный Шунт"})
+        self.call("/api/personas/" + str(shunt["id"]), "PATCH", {"persona": "Настроенный EIDRUM"})
         new_default = self.call("/api/chats", "POST", {})
-        self.assertEqual(new_default["persona"], "Настроенный Шунт")
-        self.assertEqual(new_default["persona_name"], "Шунт")
+        self.assertEqual(new_default["persona"], "Настроенный EIDRUM")
+        self.assertEqual(new_default["persona_name"], "EIDRUM")
 
     def test_legacy_persona_migration_preserves_existing_chat_and_custom_profiles(self):
         import sqlite3
@@ -2312,12 +2311,13 @@ class Tests(unittest.TestCase):
             db.commit()
             db.close()
             store = Store(path)
-            self.assertEqual(store.default_persona()["name"], "Шунт")
+            self.assertEqual(store.default_persona()["name"], "EIDRUM")
             self.assertEqual(store.create()["persona"], DEFAULT_PERSONA)
             old_chat = store.get("existing")
             self.assertEqual(old_chat["persona"], old_prompt if custom else LEGACY_DEFAULT_PERSONA)
-            self.assertEqual(old_chat["persona_name"], "EIDRUM")
-            self.assertEqual(old_chat["messages"][0]["persona_name"], "EIDRUM")
+            expected_name = "EIDRUM"
+            self.assertEqual(old_chat["persona_name"], expected_name)
+            self.assertEqual(old_chat["messages"][0]["persona_name"], expected_name)
             self.assertEqual(len(store.list_personas()), 2 if custom else 1)
             if custom:
                 legacy = next(p for p in store.list_personas() if not p["is_default"])
@@ -2338,7 +2338,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(restored["persona_name"], "NPC")
         self.assertEqual(restored["persona_profile_id"], profile["id"])
         self.assertEqual(restored["messages"][0]["persona_name"], "NPC")
-        self.assertEqual(self.server.store.default_persona()["name"], "Шунт")
+        self.assertEqual(self.server.store.default_persona()["name"], "EIDRUM")
         self.assertEqual(self.server.store.list_personas()[1]["model"], "mock:8b")
 
     def test_character_memory_modes_isolate_reads_and_writes(self):

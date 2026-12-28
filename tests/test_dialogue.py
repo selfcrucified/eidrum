@@ -22,6 +22,17 @@ class DialogueTests(unittest.TestCase):
         self.assertEqual(choose_focus("кто убил кенеди",RECENT,route=Route("memory")),"")
         self.assertEqual(choose_focus("пиздец ты что несешь",[],route=Route()),"")
 
+    def test_connection_checks_are_social_reactions(self):
+        prompts = (
+            "\u043f\u0440\u043e\u0432\u0435\u0440\u043a\u0430",
+            "\u0430\u0443",
+            "\u0442\u044b \u0442\u0443\u0442?",
+            "\u0435\u0441\u0442\u044c \u0441\u0432\u044f\u0437\u044c?",
+        )
+        for prompt in prompts:
+            with self.subTest(prompt=prompt):
+                self.assertEqual(choose_focus(prompt, [], route=Route()), "reaction")
+
     def test_echo_stripped_from_inference_only_and_disputed_context(self):
         self.assertEqual(strip_model_echo(RECENT[0]["content"]),"Sydney is the capital.")
         text=disputed_context(RECENT)
@@ -32,11 +43,12 @@ class DialogueTests(unittest.TestCase):
         self.assertNotIn("Unrelated prior answer",text)
 
     def test_core_overrides_style_but_keeps_custom_profile(self):
-        factual=dialogue_system("Шунт",DEFAULT_PERSONA,"fact")
-        social=dialogue_system("Шунт",DEFAULT_PERSONA,"reaction")
+        factual=dialogue_system("EIDRUM",DEFAULT_PERSONA,"fact")
+        social=dialogue_system("EIDRUM",DEFAULT_PERSONA,"reaction")
         self.assertIn("без шуток",factual)
         self.assertNotIn("подколы",factual)
-        self.assertIn("подколы",social)
+        self.assertIn("EIDRUM",social)
+        self.assertNotIn("Шунт",social)
         self.assertIn("Мои инструкции",dialogue_system("НПС","Мои инструкции","fact"))
 
 

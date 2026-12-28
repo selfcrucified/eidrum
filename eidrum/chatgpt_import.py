@@ -273,7 +273,7 @@ def import_chatgpt_export(store, payload):
                 persona_name, memory_mode = profile["name"], profile["memory_mode"]
             else:
                 model, persona, profile_id = "", "", None
-                persona_name, memory_mode = "Shunt", "shared"
+                persona_name, memory_mode = "EIDRUM", "shared"
             chat = {"id": chat_id, "persona_profile_id": profile_id,
                     "persona_name": persona_name, "memory_mode": memory_mode}
             scope = Store.recall_scope(chat)

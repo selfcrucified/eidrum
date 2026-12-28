@@ -1,6 +1,6 @@
 "use strict";
 const $=id=>document.getElementById(id);
-let token="", defaultPersona="", defaultPersonaId=null, defaultPersonaName="Шунт", personaProfiles=[], selectedPersonaId=null, chats=[], current=null, models=[], online=false, busy=false, aborter=null, pendingFiles=[], recorder=null, recordingChunks=[];
+let token="", defaultPersona="", defaultPersonaId=null, defaultPersonaName="EIDRUM", personaProfiles=[], selectedPersonaId=null, chats=[], current=null, models=[], online=false, busy=false, aborter=null, pendingFiles=[], recorder=null, recordingChunks=[];
 const hint="Enter — отправить · Shift+Enter — новая строка";
 function notice(text=""){ $("notice").textContent=text; }
 async function api(path,method="GET",body) {
@@ -1734,7 +1734,7 @@ $("default-persona").onclick=()=>{
   $("persona").value=defaultPersona;
   $("persona-model").value="";
   $("persona-memory-mode").value="shared";
-  personaStatus("Заводской характер Шунта восстановлен в редакторе. Сохрани профиль, чтобы применить изменения.");
+  personaStatus("Базовый профиль EIDRUM восстановлен в редакторе. Сохрани профиль, чтобы применить изменения.");
 };
 $("persona-save").onclick=async()=>{
   const name=$("persona-name").value.trim(),persona=$("persona").value.trim(),model=$("persona-model").value,memory_mode=$("persona-memory-mode").value;

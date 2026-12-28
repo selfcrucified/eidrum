@@ -63,7 +63,7 @@ class EpisodeTests(unittest.TestCase):
         self.assertLessEqual(len("\n".join(lines)), EPISODE_CHARS)
         self.assertIn(f"возможное продолжение записи #{decision}", lines[-1])
         self.assertEqual([s["message_id"] for s in sources], [decision, action, failed, outcome])
-        self.assertIn("Шунт", lines[-1])
+        self.assertIn("EIDRUM", lines[-1])
         self.store.delete(source["id"])
         self.assertEqual(recall_episodes(self.store, self.store.create(), "Хронология Cudy"), [])
 

@@ -107,6 +107,65 @@ LINEAR = re.compile(
     rf"(?P<a>[+-]?(?:{NUMBER})?)\s*x\s*(?P<op>[+-])\s*(?P<b>{NUMBER})\s*=\s*(?P<c>[+-]?{NUMBER})[?!.]?", IGNORE)
 
 
+NATURAL_MATH_PREFIX = re.compile(r"^(?:(?:\u043f\u043e\u0441\u0447\u0438\u0442\u0430\u0439|\u0432\u044b\u0447\u0438\u0441\u043b\u0438|\u0440\u0430\u0441\u0441\u0447\u0438\u0442\u0430\u0439)(?:\s+\u0441\u043a\u043e\u043b\u044c\u043a\u043e\s+\u0431\u0443\u0434\u0435\u0442)?|\u0441\u043a\u043e\u043b\u044c\u043a\u043e\s+\u0431\u0443\u0434\u0435\u0442|calculate|compute|what\s+is)\s*[:=]?\s*", re.I)
+NATURAL_MATH_OPERATORS = (
+    (r"\u0443\u043c\u043d\u043e\u0436\u0438\u0442\u044c\s+\u043d\u0430|\u0443\u043c\u043d\u043e\u0436\u0438\u0442\u044c|\u043f\u043e\u043c\u043d\u043e\u0436\u0438\u0442\u044c\s+\u043d\u0430|\u043f\u043e\u043c\u043d\u043e\u0436\u0438\u0442\u044c|multiplied\s+by|multiply\s+by|times", "*"),
+    (r"\u0440\u0430\u0437\u0434\u0435\u043b\u0438\u0442\u044c\s+\u043d\u0430|\u0434\u0435\u043b\u0438\u0442\u044c\s+\u043d\u0430|divided\s+by|divide\s+by", "/"),
+    (r"\u043f\u043b\u044e\u0441|plus", "+"),
+    (r"\u043c\u0438\u043d\u0443\u0441|minus", "-"),
+)
+
+def solve_natural_math(text):
+    if not any(re.search(pattern, text, re.I) for pattern, _ in NATURAL_MATH_OPERATORS):
+        return None
+    source = NATURAL_MATH_PREFIX.sub("", norm(text), count=1)
+    source = source.replace(chr(0x00D7), "*").replace(chr(0x00F7), "/").replace(chr(0x2212), "-")
+    for pattern, symbol in NATURAL_MATH_OPERATORS:
+        source = re.sub(r"(?<!\w)(?:" + pattern + r")(?!\w)", symbol, source, flags=re.I)
+    source = source.replace(",", ".")
+    if len(source) > 180 or not re.fullmatch(r"[0-9.()+*/\-\s]+", source): return None
+    tokens = re.findall(r"(?:[0-9]+(?:\.[0-9]+)?|[()+*/-])", source)
+    if not tokens or "".join(tokens) != re.sub(r"\s+", "", source): return None
+    if not any(t in {"+", "-", "*", "/"} for t in tokens) or len(tokens) > 100: return None
+    index = 0
+    def atom():
+        nonlocal index
+        if index >= len(tokens): raise ValueError("missing operand")
+        token = tokens[index]
+        if token in {"+", "-"}:
+            index += 1; value = atom(); return value if token == "+" else -value
+        if token == "(":
+            index += 1; value = expression_sum()
+            if index >= len(tokens) or tokens[index] != ")": raise ValueError("unclosed parenthesis")
+            index += 1; return value
+        if token in {"*", "/", ")"}: raise ValueError("unexpected operator")
+        index += 1; return fraction(token)
+    def product():
+        nonlocal index
+        value = atom()
+        while index < len(tokens) and tokens[index] in {"*", "/"}:
+            op = tokens[index]; index += 1; right = atom()
+            if op == "/" and right == 0: raise ZeroDivisionError
+            value = value * right if op == "*" else value / right
+            if abs(value) > MAX_VALUE: raise OverflowError
+        return value
+    def expression_sum():
+        nonlocal index
+        value = product()
+        while index < len(tokens) and tokens[index] in {"+", "-"}:
+            op = tokens[index]; index += 1; right = product()
+            value = value + right if op == "+" else value - right
+            if abs(value) > MAX_VALUE: raise OverflowError
+        return value
+    try:
+        value = expression_sum()
+        if index != len(tokens): return None
+    except ZeroDivisionError:
+        return Solution("natural_arithmetic", "Undefined: division by zero.", ("Division by zero.",), "undefined")
+    except (ValueError, OverflowError, ArithmeticError): return None
+    return numeric("natural_arithmetic", value, (f"Normalized expression: {' '.join(tokens)}", f"Exact result: {display(value)}."))
+
+
 def solve_math(text):
     m = PERCENT_OF.fullmatch(text)
     if m:
@@ -486,7 +545,7 @@ def solve_prompt(prompt):
     text, terse = split_format(LEAD.sub("", norm(prompt), count=1))
     # Solve only the current complete prompt, never quotations, documents,
     # archive records, model suggestions, or substrings of larger requests.
-    solvers = ((solve_math, {"number"}), (solve_classes, {"boolean","word"}),
+    solvers = ((solve_math, {"number"}), (solve_natural_math, {None, "number"}), (solve_classes, {"boolean","word"}),
                (solve_conditional, {"boolean","word"}), (solve_order, {"name","word"}),
                (solve_python_shape, {"number"}))
     for solve, formats in solvers:
