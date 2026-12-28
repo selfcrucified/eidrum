@@ -269,7 +269,7 @@ class ThinkingCalibrationTests(unittest.TestCase):
             self.assertEqual(result["summary"]["on"]["passed"],12)
             self.assertEqual(result["summary"]["off"]["passed"],12)
             self.assertEqual(result["summary"]["on"]["observed_thinking"],12)
-            self.assertNotIn("private", path.read_text())
+            self.assertNotIn("private", path.read_text(encoding="utf-8"))
             self.assertFalse(provider.live)
             payloads = [x for path,x in provider.calls if path == "/api/chat" and x["messages"]]
             self.assertEqual([x["think"] for x in payloads[:4]], [False,True,True,False])
@@ -284,7 +284,7 @@ class ThinkingCalibrationTests(unittest.TestCase):
             self.assertEqual(r["summary"]["suggestions"]["code"]["reason"],"no_quality_gain")
             self.assertIsNone(r["summary"]["suggestions"]["deep"]["depth"])
             self.assertFalse(p.live)
-            self.assertNotIn("private",path.read_text())
+            self.assertNotIn("private",path.read_text(encoding="utf-8"))
             self.assertEqual([x["depth"] for x in r["results"][:8]],["off","quick","standard","deep","quick","standard","deep","off"])
             self.assertEqual([x["budget"] for x in r["results"][:4]],[2048,512,1024,2048])
 
