@@ -4,9 +4,10 @@ import sys
 import threading
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from mobile.host import run_bridge
+from eidrum.server import Server
 
 
 class BridgeMaintenanceTests(unittest.TestCase):
@@ -78,6 +79,77 @@ class BridgeMaintenanceTests(unittest.TestCase):
                 stop.set()
                 release.set()
                 thread.join(3)
+
+class LifecycleDrainTests(unittest.TestCase):
+    def setUp(self):
+        self.events = []
+        self.server = Mock()
+        self.server.agent_runner.thread = None
+        self.server.curator.worker = None
+        self.server.knowledge.thread = None
+        self.server.summaries.thread = None
+        self.server.semantic.worker = None
+        self.server.begin_maintenance.side_effect = lambda: self.events.append("gate") or True
+        self.server.shutdown.side_effect = lambda: self.events.append("shutdown")
+        self.server.server_close.side_effect = lambda: self.events.append("close")
+        self.http = self.thread("http")
+        self.backup = self.thread("backup")
+        self.bridge = self.thread("bridge")
+        self.backup_stop = Mock()
+        self.backup_stop.set.side_effect = lambda: self.events.append("backup_stop")
+        self.bridge_stop = Mock()
+        self.bridge_stop.set.side_effect = lambda: self.events.append("bridge_stop")
+
+    def thread(self, name):
+        thread = Mock()
+        thread.is_alive.return_value = True
+        def join(timeout):
+            self.events.append(name + "_join")
+            thread.is_alive.return_value = False
+        thread.join.side_effect = join
+        return thread
+
+    def stop(self, **kwargs):
+        return Server.shutdown_for_maintenance(
+            self.server, self.http, self.backup_stop, self.backup, **kwargs)
+
+    def test_transport_drains_before_http_shutdown(self):
+        self.assertEqual(self.stop(bridge_stop=self.bridge_stop,
+                                   bridge_thread=self.bridge)["state"], "quiescent")
+        self.assertEqual(self.events, ["gate", "bridge_stop", "bridge_join",
+                                        "backup_stop", "shutdown", "http_join",
+                                        "close", "backup_join"])
+
+    def test_busy_does_not_signal_any_workers(self):
+        self.server.begin_maintenance.side_effect = None
+        self.server.begin_maintenance.return_value = False
+        self.assertEqual(self.stop(bridge_stop=self.bridge_stop,
+                                   bridge_thread=self.bridge)["state"], "busy")
+        self.assertEqual(self.events, [])
+
+    def test_incomplete_or_unstarted_bridge_is_not_ready(self):
+        self.assertEqual(self.stop(bridge_stop=self.bridge_stop)["state"], "not_ready")
+        self.bridge.is_alive.return_value = False
+        self.assertEqual(self.stop(bridge_stop=self.bridge_stop,
+                                   bridge_thread=self.bridge)["state"], "not_ready")
+        self.assertEqual(self.events, [])
+        self.server.begin_maintenance.assert_not_called()
+
+    def test_stalled_bridge_blocks_install_and_http_shutdown(self):
+        self.bridge.join.side_effect = lambda timeout: self.events.append("bridge_timeout")
+        self.assertEqual(self.stop(bridge_stop=self.bridge_stop,
+                                   bridge_thread=self.bridge)["state"], "not_quiescent")
+        self.assertEqual(self.events, ["gate", "bridge_stop", "bridge_timeout"])
+        self.bridge.join.assert_called_once_with(timeout=10)
+        self.server.shutdown.assert_not_called()
+        self.backup_stop.set.assert_not_called()
+
+    def test_bridge_failure_blocks_install(self):
+        self.bridge.join.side_effect = RuntimeError("fixture")
+        self.assertEqual(self.stop(bridge_stop=self.bridge_stop,
+                                   bridge_thread=self.bridge)["state"], "not_quiescent")
+        self.server.shutdown.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
