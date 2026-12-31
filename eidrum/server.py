@@ -357,6 +357,9 @@ class Server(ThreadingHTTPServer):
         self.provider = provider or OllamaProvider()
         self.token = secrets.token_urlsafe(32)
         self.active = set()
+        self._maintenance_guard = threading.Lock()
+        self._request_count = 0
+        self._maintenance = False
         self.guard = threading.Lock()
         self.gpu_lock = threading.Lock()
         self.summary_lock = threading.Lock()
@@ -376,6 +379,56 @@ class Server(ThreadingHTTPServer):
                                         autostart=background_workers, policy=self.background_policy)
         self.curator = MemoryCurator(self.store,self.provider,self.gpu_lock,self.active,
                                      autostart=background_workers, policy=self.background_policy)
+
+    def enter_request(self):
+        """Atomically admit a request or refuse it during local maintenance."""
+        with self._maintenance_guard:
+            if self._maintenance:
+                return False
+            self._request_count += 1
+            return True
+
+    def leave_request(self):
+        with self._maintenance_guard:
+            self._request_count -= 1
+
+    def begin_maintenance(self):
+        """Internal, one-way reservation. No HTTP or mobile bridge route."""
+        with self._maintenance_guard:
+            thread = self.agent_runner.thread
+            if (self._maintenance or self._request_count or self.active
+                    or (thread is not None and thread.is_alive())):
+                return False
+            self._maintenance = True
+            return True
+
+    def shutdown_for_maintenance(self, serve_thread, backup_stop, backup_thread):
+        """Called only by a local lifecycle owner, not a request handler.
+
+        Refuse if foreground work is active. Stop accepting requests before
+        closing the listener and workers. A timeout is not a successful stop.
+        The caller must not install while any worker is still alive.
+        """
+        current = threading.current_thread()
+        if (serve_thread is current or backup_thread is current
+                or not serve_thread.is_alive()):
+            return {"state": "not_ready"}
+        if not self.begin_maintenance():
+            return {"state": "busy"}
+        backup_stop.set()
+        try:
+            self.shutdown()
+            serve_thread.join(timeout=5)
+            self.server_close()
+            backup_thread.join(timeout=15)
+        except Exception:
+            return {"state": "not_quiescent"}
+        workers = (serve_thread, backup_thread, self.agent_runner.thread,
+                   self.curator.worker, self.knowledge.thread,
+                   self.summaries.thread, self.semantic.worker)
+        if any(thread is not None and thread.is_alive() for thread in workers):
+            return {"state": "not_quiescent"}
+        return {"state": "quiescent"}
 
     def server_close(self):
         if hasattr(self,"curator"):
@@ -2503,7 +2556,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.curator.notify()
 
     def dispatch(self, method):
+        admitted = False
         try:
+            self.check_host()
+            admitted = self.server.enter_request()
+            if not admitted:
+                raise RequestError(503, "EIDRUM находится в режиме обслуживания")
             self.handle_api(method)
         except RequestError as exc:
             self.json({"error": str(exc)}, exc.status)
@@ -2513,6 +2571,9 @@ class Handler(BaseHTTPRequestHandler):
             pass
         except Exception as exc:
             self.json({"error": f"Локальная ошибка: {exc}"}, 500)
+        finally:
+            if admitted:
+                self.server.leave_request()
 
     def do_GET(self): self.dispatch("GET")
     def do_POST(self): self.dispatch("POST")
