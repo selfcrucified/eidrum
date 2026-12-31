@@ -119,19 +119,20 @@ class Forwarder:
                 else:failure(503,"Локальный EIDRUM недоступен")
         finally:conn.close()
 
-def run_bridge(server,cfg):
+def run_bridge(server,cfg,stop_event=None):
     import websocket
+    stop_event = stop_event if stop_event is not None else threading.Event()
     forwarder=Forwarder(server.server_port,server.token)
     backoff=2
     slots=threading.BoundedSemaphore(4)
-    while True:
+    while not stop_event.is_set():
         jobs={}
         mutex=threading.Lock()
         send_lock=threading.Lock()
-        def send(ws,message):
+        def send(ws,message,send_lock=send_lock):
             with send_lock:ws.send(json.dumps(message,ensure_ascii=False,separators=(",",":")))
         def on_message(ws,raw):
-            if not isinstance(raw,str) or len(raw)>MAX_BODY+2048:return
+            if stop_event.is_set() or not isinstance(raw,str) or len(raw)>MAX_BODY+2048:return
             try:m=json.loads(raw)
             except ValueError:return
             if not isinstance(m,dict) or not isinstance(m.get("id"),str) or not ID.fullmatch(m["id"]):return
@@ -146,7 +147,7 @@ def run_bridge(server,cfg):
                     except (OSError,websocket.WebSocketException):pass
                     return
                 event=threading.Event();jobs[rid]=event
-            def work():
+            def work(m=m,ws=ws,event=event,rid=rid,jobs=jobs,mutex=mutex,send=send):
                 try:forwarder.forward(m,lambda msg:send(ws,msg),event)
                 except (OSError,websocket.WebSocketException):pass
                 finally:
@@ -157,15 +158,36 @@ def run_bridge(server,cfg):
             with mutex:
                 for event in jobs.values():event.set()
             logging.info("Mobile bridge disconnected")
+        def opened(ws):
+            if stop_event.is_set():ws.close()
+            else:logging.info("Mobile bridge connected")
         app=websocket.WebSocketApp(cfg["url"],header={"Authorization":"Bearer "+cfg["agent_key"]},
-            on_message=on_message,on_close=disconnected,on_open=lambda _:logging.info("Mobile bridge connected"),
+            on_message=on_message,on_close=disconnected,on_open=opened,
             on_error=lambda _,error:logging.warning("Mobile transport error: %s",type(error).__name__))
+        connection_done=threading.Event()
+        def watch_stop(connection,done):
+            while not done.wait(0.1):
+                if stop_event.is_set():
+                    try:connection.close()
+                    except (OSError,websocket.WebSocketException):pass
+                    return
+        watcher=threading.Thread(target=watch_stop,args=(app,connection_done),daemon=True,name="eidrum-bridge-stop")
+        watcher.start()
         started=time.monotonic()
         try:app.run_forever(ping_interval=25,ping_timeout=10,sslopt={"cert_reqs":ssl.CERT_REQUIRED,"check_hostname":True})
         except (OSError,websocket.WebSocketException):pass
-        finally:disconnected()
+        finally:
+            connection_done.set()
+            disconnected()
+            watcher.join()
         if time.monotonic()-started>60:backoff=2
-        time.sleep(backoff);backoff=min(backoff*2,60)
+        if stop_event.wait(backoff):break
+        backoff=min(backoff*2,60)
+    # No new connection or callback can admit work. Wait for all admitted
+    # forwarding workers, including workers left from earlier connections.
+    # A slow worker must keep local maintenance blocked rather than be killed.
+    for _ in range(4):slots.acquire()
+    for _ in range(4):slots.release()
 
 def main():
     logging.basicConfig(level=logging.INFO,format="%(asctime)s %(levelname)s %(message)s",handlers=[RotatingFileHandler(ROOT/"data"/"mobile-bridge.log",maxBytes=512*1024,backupCount=2,encoding="utf-8")])
