@@ -151,5 +151,134 @@ class LifecycleDrainTests(unittest.TestCase):
         self.server.shutdown.assert_not_called()
 
 
+class LifecycleOwnerIntegrationTests(unittest.TestCase):
+    def test_pending_gate_blocks_new_requests_until_existing_request_drains(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import Mock
+
+        with tempfile.TemporaryDirectory() as folder:
+            server = Server(Path(folder) / "chat.sqlite3", provider=Mock(), background_workers=False)
+            try:
+                self.assertTrue(server.enter_request())
+                self.assertTrue(server.reserve_maintenance())
+                self.assertFalse(server.enter_request())
+                self.assertFalse(server.wait_for_requests(timeout=0.01))
+                server.leave_request()
+                self.assertTrue(server.wait_for_requests(timeout=0.1))
+                self.assertTrue(server.begin_maintenance())
+                self.assertFalse(server.enter_request())
+            finally:
+                server.server_close()
+
+    def test_control_endpoint_drains_and_verifies_fresh_backup(self):
+        import json
+        import tempfile
+        import urllib.request
+        from pathlib import Path
+        from unittest.mock import Mock
+        from eidrum.lifecycle import LifecycleOwner
+
+        with tempfile.TemporaryDirectory() as folder:
+            server = Server(Path(folder) / "chat.sqlite3", provider=Mock(), background_workers=False)
+            owner = LifecycleOwner(server).start()
+            request = urllib.request.Request(
+                server.url + "/api/admin/maintenance",
+                data=b'{"action":"prepare"}',
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Eidrum-Control-Token": server.control_token,
+                },
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=5) as response:
+                    self.assertEqual(response.status, 202)
+                    self.assertEqual(json.loads(response.read()), {
+                        "accepted": True, "state": "draining"
+                    })
+                self.assertTrue(owner.stopped.wait(8), "maintenance did not finish")
+                state = json.loads((Path(folder) / "maintenance-state.json").read_text())
+                self.assertEqual(state["state"], "quiescent")
+                backup = Path(state["backup"]["path"])
+                self.assertTrue(backup.is_file())
+                self.assertEqual(len(state["backup"]["sha256"]), 64)
+            finally:
+                if not owner.stopped.is_set():
+                    owner.close_normal()
+
+    def test_busy_maintenance_can_be_retried_after_agent_finishes(self):
+        import json
+        import tempfile
+        import time
+        from pathlib import Path
+        from threading import Event, Thread
+        from unittest.mock import Mock
+        from eidrum.lifecycle import LifecycleOwner
+
+        with tempfile.TemporaryDirectory() as folder:
+            server = Server(Path(folder) / "chat.sqlite3", provider=Mock(), background_workers=False)
+            release = Event()
+            agent = Thread(target=release.wait, daemon=True)
+            server.agent_runner.thread = agent
+            agent.start()
+            owner = LifecycleOwner(server).start()
+            state_path = Path(folder) / "maintenance-state.json"
+            try:
+                self.assertEqual(json.loads(state_path.read_text())["state"], "running")
+                self.assertTrue(owner.request_maintenance())
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    if state_path.exists() and json.loads(state_path.read_text()).get("state") == "busy":
+                        break
+                    time.sleep(0.02)
+                self.assertEqual(json.loads(state_path.read_text())["state"], "busy")
+                self.assertTrue(server.enter_request())
+                server.leave_request()
+                release.set()
+                agent.join(2)
+                self.assertTrue(owner.request_maintenance())
+                self.assertTrue(owner.stopped.wait(8))
+                self.assertEqual(json.loads(state_path.read_text())["state"], "quiescent")
+            finally:
+                release.set()
+                agent.join(2)
+                if not owner.stopped.is_set():
+                    owner.close_normal_blocking()
+
+    def test_control_endpoint_rejects_invalid_token(self):
+        import tempfile
+        import urllib.error
+        import urllib.request
+        from pathlib import Path
+        from unittest.mock import Mock
+        from eidrum.lifecycle import LifecycleOwner
+
+        with tempfile.TemporaryDirectory() as folder:
+            server = Server(Path(folder) / "chat.sqlite3", provider=Mock(), background_workers=False)
+            owner = LifecycleOwner(server).start()
+            request = urllib.request.Request(
+                server.url + "/api/admin/maintenance",
+                data=b'{"action":"prepare"}',
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Eidrum-Control-Token": "0" * 64,
+                },
+                method="POST",
+            )
+            try:
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    urllib.request.urlopen(request, timeout=5)
+                self.assertEqual(error.exception.code, 403)
+                self.assertFalse(server._maintenance_pending)
+                self.assertFalse(owner.stopped.is_set())
+            finally:
+                owner.close_normal()
+
+    def test_mobile_bridge_does_not_expose_control_route(self):
+        from mobile.host import permitted
+        self.assertFalse(permitted("POST", "/api/admin/maintenance"))
+
+
 if __name__ == "__main__":
     unittest.main()

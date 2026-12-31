@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 from eidrum.server import Server
-from eidrum.__main__ import start_auto_backup
+from eidrum.lifecycle import LifecycleOwner
 
 ROOT=Path(__file__).resolve().parents[1]
 CONFIG=ROOT/"data"/"mobile-bridge.json"
@@ -202,11 +202,10 @@ def main():
                 raise RuntimeError("Close the existing EIDRUM instance before starting mobile host.")
         except (psutil.NoSuchProcess,psutil.AccessDenied):pass
     server=Server(ROOT/"data"/"chat.sqlite3",port=PORT)
-    worker=threading.Thread(target=server.serve_forever,daemon=True,name="eidrum-mobile-server")
-    worker.start()
-    stop,backup=start_auto_backup(server)
+    owner=LifecycleOwner(server,bridge_target=run_bridge,bridge_config=cfg).start()
     logging.info("EIDRUM local backend listening on 127.0.0.1:%s",PORT)
-    try:run_bridge(server,cfg)
-    finally:
-        stop.set();backup.join(timeout=2);server.shutdown();server.server_close()
+    try:
+        owner.stopped.wait()
+    except KeyboardInterrupt:
+        owner.close_normal_blocking()
 if __name__=="__main__":main()

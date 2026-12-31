@@ -3,26 +3,9 @@ import os
 import threading
 import webbrowser
 from pathlib import Path
-from .server import Server, write_auto_backup
+from .server import Server
+from .lifecycle import LifecycleOwner, start_auto_backup
 from .brand import default_bureau_data_path
-
-def start_auto_backup(server):
-    stop = threading.Event()
-
-    def loop():
-        while not stop.is_set():
-            try:
-                path = write_auto_backup(server, keep=7)
-                if path:
-                    print("EIDRUM backup:", path, flush=True)
-            except Exception as exc:
-                print("EIDRUM automatic backup failed:", exc, flush=True)
-            if stop.wait(24 * 60 * 60):
-                break
-
-    thread = threading.Thread(target=loop, name="eidrum-auto-backup", daemon=True)
-    thread.start()
-    return stop, thread
 
 
 def main():
@@ -37,35 +20,33 @@ def main():
         args.data_dir = default_bureau_data_path(data_base, migrate=True)
     server = Server(args.data_dir / "chat.sqlite3", port=args.port)
     print(f"EIDRUM: {server.url}\nData: {args.data_dir}", flush=True)
+
     if args.desktop:
         try:
             import webview
         except ImportError:
             server.server_close()
             parser.error("Install pywebview or launch without --desktop")
-        worker = threading.Thread(target=server.serve_forever, daemon=True)
-        worker.start()
-        backup_stop, backup_thread = start_auto_backup(server)
-        webview.create_window("EIDRUM", server.url, width=1100, height=760, min_size=(620, 480))
+        window = webview.create_window(
+            "EIDRUM", server.url, width=1100, height=760, min_size=(620, 480)
+        )
+        owner = LifecycleOwner(server, on_stopped=window.destroy).start()
         try:
             webview.start()
-        finally:
-            backup_stop.set()
-            backup_thread.join(timeout=2)
-            server.shutdown()
-            server.server_close()
-    else:
-        backup_stop, backup_thread = start_auto_backup(server)
-        if not args.no_browser:
-            threading.Timer(0.25, lambda: webbrowser.open(server.url)).start()
-        try:
-            server.serve_forever()
         except KeyboardInterrupt:
             pass
         finally:
-            backup_stop.set()
-            backup_thread.join(timeout=2)
-            server.server_close()
+            if not owner.stopped.is_set():
+                owner.close_normal_blocking()
+    else:
+        owner = LifecycleOwner(server).start()
+        if not args.no_browser:
+            threading.Timer(0.25, lambda: webbrowser.open(server.url)).start()
+        try:
+            owner.stopped.wait()
+        except KeyboardInterrupt:
+            owner.close_normal_blocking()
+
 
 if __name__ == "__main__":
     main()
