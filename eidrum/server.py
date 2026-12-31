@@ -356,10 +356,33 @@ class Server(ThreadingHTTPServer):
         self.store.recover_interrupted_agent_tasks()
         self.provider = provider or OllamaProvider()
         self.token = secrets.token_urlsafe(32)
+        control_path = Path(path).parent / "maintenance-control.key"
+        if control_path.is_symlink():
+            raise RuntimeError("Unsafe EIDRUM maintenance control key")
+        if control_path.exists():
+            control_token = control_path.read_text(encoding="ascii").strip()
+            if not re.fullmatch(r"[a-f0-9]{64}", control_token):
+                raise RuntimeError("Invalid EIDRUM maintenance control key")
+        else:
+            control_token = secrets.token_hex(32)
+            try:
+                descriptor = os.open(str(control_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            except FileExistsError:
+                control_token = control_path.read_text(encoding="ascii").strip()
+                if not re.fullmatch(r"[a-f0-9]{64}", control_token):
+                    raise RuntimeError("Invalid EIDRUM maintenance control key")
+            else:
+                with os.fdopen(descriptor, "w", encoding="ascii") as stream:
+                    stream.write(control_token + "\n")
+                    stream.flush()
+                    os.fsync(stream.fileno())
+        self.control_token = control_token
+        self.lifecycle_owner = None
         self.active = set()
-        self._maintenance_guard = threading.Lock()
+        self._maintenance_guard = threading.Condition()
         self._request_count = 0
         self._maintenance = False
+        self._maintenance_pending = False
         self.guard = threading.Lock()
         self.gpu_lock = threading.Lock()
         self.summary_lock = threading.Lock()
@@ -381,9 +404,9 @@ class Server(ThreadingHTTPServer):
                                      autostart=background_workers, policy=self.background_policy)
 
     def enter_request(self):
-        """Atomically admit a request or refuse it during local maintenance."""
+        """Atomically admit a request or refuse it during/pending maintenance."""
         with self._maintenance_guard:
-            if self._maintenance:
+            if self._maintenance or self._maintenance_pending:
                 return False
             self._request_count += 1
             return True
@@ -391,15 +414,37 @@ class Server(ThreadingHTTPServer):
     def leave_request(self):
         with self._maintenance_guard:
             self._request_count -= 1
+            self._maintenance_guard.notify_all()
+
+    def reserve_maintenance(self):
+        """Close admission before the control request itself leaves dispatch."""
+        with self._maintenance_guard:
+            if self._maintenance or self._maintenance_pending:
+                return False
+            self._maintenance_pending = True
+            return True
+
+    def cancel_maintenance_reservation(self):
+        with self._maintenance_guard:
+            if not self._maintenance:
+                self._maintenance_pending = False
+                self._maintenance_guard.notify_all()
+
+    def wait_for_requests(self, timeout=30):
+        with self._maintenance_guard:
+            return self._maintenance_guard.wait_for(
+                lambda: self._request_count == 0, timeout=max(0, timeout)
+            )
 
     def begin_maintenance(self):
-        """Internal, one-way reservation. No HTTP or mobile bridge route."""
+        """One-way internal reservation after request admission has drained."""
         with self._maintenance_guard:
             thread = self.agent_runner.thread
             if (self._maintenance or self._request_count or self.active
                     or (thread is not None and thread.is_alive())):
                 return False
             self._maintenance = True
+            self._maintenance_pending = False
             return True
 
     def shutdown_for_maintenance(self, serve_thread, backup_stop, backup_thread,
@@ -586,6 +631,26 @@ class Handler(BaseHTTPRequestHandler):
     def handle_api(self, method):
         self.check_host()
         path = urlsplit(self.path).path
+        if method == "POST" and path == "/api/admin/maintenance":
+            if (self.client_address[0] != "127.0.0.1"
+                    or self.headers.get("X-Eidrum-Control-Token") != self.server.control_token):
+                raise RequestError(403, "CONTROL authorization required")
+            if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+                raise RequestError(415, "JSON required")
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 1 <= length <= 1024:
+                    raise ValueError()
+                command = json.loads(self.rfile.read(length))
+            except (ValueError, TypeError, json.JSONDecodeError):
+                raise RequestError(400, "Invalid maintenance request")
+            if command != {"action": "prepare"}:
+                raise RequestError(400, "Unsupported maintenance action")
+            owner = self.server.lifecycle_owner
+            if owner is None or not owner.request_maintenance():
+                raise RequestError(409, "Maintenance is unavailable or already pending")
+            self.json({"accepted": True, "state": "draining"}, 202)
+            return
         if method == "GET" and path in ASSETS:
             filename, ctype = ASSETS[path]
             body = (WEB / filename).read_bytes()
