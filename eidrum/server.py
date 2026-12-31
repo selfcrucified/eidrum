@@ -402,30 +402,41 @@ class Server(ThreadingHTTPServer):
             self._maintenance = True
             return True
 
-    def shutdown_for_maintenance(self, serve_thread, backup_stop, backup_thread):
+    def shutdown_for_maintenance(self, serve_thread, backup_stop, backup_thread,
+                                 *, bridge_stop=None, bridge_thread=None):
         """Called only by a local lifecycle owner, not a request handler.
 
-        Refuse if foreground work is active. Stop accepting requests before
-        closing the listener and workers. A timeout is not a successful stop.
-        The caller must not install while any worker is still alive.
+        Reserve the gate before requesting a transport drain. All supplied
+        threads are owned by the caller. A partial stop is never quiescent.
         """
         current = threading.current_thread()
         if (serve_thread is current or backup_thread is current
-                or not serve_thread.is_alive()):
+                or not serve_thread.is_alive()
+                or (bridge_stop is None) != (bridge_thread is None)):
+            return {"state": "not_ready"}
+        if bridge_thread is not None and (
+                bridge_thread in (current, serve_thread, backup_thread)
+                or not bridge_thread.is_alive()):
             return {"state": "not_ready"}
         if not self.begin_maintenance():
             return {"state": "busy"}
-        backup_stop.set()
         try:
+            if bridge_thread is not None:
+                bridge_stop.set()
+                bridge_thread.join(timeout=10)
+                if bridge_thread.is_alive():
+                    return {"state": "not_quiescent"}
+            backup_stop.set()
             self.shutdown()
             serve_thread.join(timeout=5)
             self.server_close()
             backup_thread.join(timeout=15)
         except Exception:
             return {"state": "not_quiescent"}
-        workers = (serve_thread, backup_thread, self.agent_runner.thread,
-                   self.curator.worker, self.knowledge.thread,
-                   self.summaries.thread, self.semantic.worker)
+        workers = (serve_thread, backup_thread, bridge_thread,
+                   self.agent_runner.thread, self.curator.worker,
+                   self.knowledge.thread, self.summaries.thread,
+                   self.semantic.worker)
         if any(thread is not None and thread.is_alive() for thread in workers):
             return {"state": "not_quiescent"}
         return {"state": "quiescent"}
