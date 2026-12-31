@@ -138,6 +138,71 @@ class Tests(unittest.TestCase):
         return self.call("/api/chats", "POST",
                          {"model": "mock:8b", "persona": "be concise"})["id"]
 
+    def wait_for_maintenance_idle(self):
+        import time
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            with self.server._maintenance_guard:
+                if self.server._request_count == 0:
+                    return
+            time.sleep(0.01)
+        self.fail("HTTP fixture did not become idle")
+
+    def test_maintenance_gate_refuses_busy_and_blocks_new_requests(self):
+        chat = self.create()
+        self.wait_for_maintenance_idle()
+        self.assertTrue(self.server.enter_request())
+        try:
+            self.assertFalse(self.server.begin_maintenance())
+        finally:
+            self.server.leave_request()
+        self.server.acquire(chat)
+        try:
+            self.assertFalse(self.server.begin_maintenance())
+        finally:
+            self.server.release(chat)
+        stop = threading.Event()
+        agent = threading.Thread(target=stop.wait)
+        agent.start()
+        self.server.agent_runner.thread = agent
+        try:
+            self.assertFalse(self.server.begin_maintenance())
+        finally:
+            stop.set()
+            agent.join(timeout=2)
+            self.server.agent_runner.thread = None
+        before = len(self.server.store.list_chats())
+        self.assertTrue(self.server.begin_maintenance())
+        self.assertFalse(self.server.begin_maintenance())
+        self.assertFalse(self.server.enter_request())
+        for path, method in (("/api/bootstrap", "GET"), ("/api/chats", "POST")):
+            with self.assertRaises(HTTPError) as err:
+                self.call(path, method)
+            self.assertEqual(err.exception.code, 503)
+        self.assertEqual(len(self.server.store.list_chats()), before)
+
+    def test_local_maintenance_shutdown_refuses_busy_and_drains(self):
+        self.wait_for_maintenance_idle()
+        stop = threading.Event()
+        backup = threading.Thread(target=stop.wait)
+        backup.start()
+        try:
+            self.assertTrue(self.server.enter_request())
+            try:
+                result = self.server.shutdown_for_maintenance(self.thread, stop, backup)
+                self.assertEqual(result["state"], "busy")
+                self.assertFalse(stop.is_set())
+            finally:
+                self.server.leave_request()
+            result = self.server.shutdown_for_maintenance(self.thread, stop, backup)
+            self.assertEqual(result["state"], "quiescent")
+            self.assertFalse(self.thread.is_alive())
+            self.assertFalse(backup.is_alive())
+            self.assertFalse(self.server.enter_request())
+        finally:
+            stop.set()
+            backup.join(timeout=2)
+
     def test_calibration_preview_does_not_change_role_settings(self):
         from test_model_calibration import TAGS, fixture
         self.provider.model_digests = lambda: TAGS
